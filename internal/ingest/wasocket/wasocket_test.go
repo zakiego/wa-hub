@@ -43,7 +43,7 @@ func (k *sink) take() []ingest.SocketEvent {
 
 func newTestSocket(t *testing.T) (*socket, *sink) {
 	t.Helper()
-	c, err := Open(context.Background(), t.TempDir(), "error")
+	c, err := Open(context.Background(), t.TempDir(), "error", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +56,11 @@ func newTestSocket(t *testing.T) (*socket, *sink) {
 	t.Cleanup(s.Close)
 	return s.(*socket), k
 }
+
+// testClock is what testNow returns, epoch ms.
+var testClock = time.Date(2026, 11, 13, 2, 0, 0, 0, time.UTC).UnixMilli()
+
+func testNow() int64 { return testClock }
 
 func jid(t *testing.T, s string) types.JID {
 	t.Helper()
@@ -116,6 +121,24 @@ func TestLifecycleTranslation(t *testing.T) {
 			(c.want.Reason != "" && got[0].Reason != c.want.Reason) {
 			t.Errorf("%T: got %+v, want %+v", c.evt, got, c.want)
 		}
+	}
+}
+
+// New: whatsmeow only resets a silent connection itself when its own
+// reconnect is on, which it isn't here. A keepalive that has failed for over
+// 3 minutes closes the socket, so the backoff redials; a shorter outage
+// doesn't.
+func TestKeepAliveTimeoutClosesAfterThreeMinutes(t *testing.T) {
+	s, k := newTestSocket(t)
+	now := time.UnixMilli(testClock)
+	s.handle(&events.KeepAliveTimeout{ErrorCount: 2, LastSuccess: now.Add(-time.Minute)})
+	if got := k.take(); len(got) != 0 {
+		t.Fatalf("closed after a minute: %v", got)
+	}
+	s.handle(&events.KeepAliveTimeout{ErrorCount: 7, LastSuccess: now.Add(-3*time.Minute - time.Second)})
+	got := k.take()
+	if len(got) != 1 || got[0].Type != ingest.EventClosed || got[0].Code != 0 || got[0].Reason != "keepalive timeout" {
+		t.Fatalf("got %+v", got)
 	}
 }
 
@@ -202,7 +225,7 @@ func TestNameAndGroupTranslation(t *testing.T) {
 }
 
 func TestLIDLookupEmitsTheMappingFirst(t *testing.T) {
-	c, err := Open(context.Background(), t.TempDir(), "error")
+	c, err := Open(context.Background(), t.TempDir(), "error", testNow)
 	if err != nil {
 		t.Fatal(err)
 	}

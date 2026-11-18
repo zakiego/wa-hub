@@ -51,6 +51,12 @@ func (s *socket) handle(raw any) {
 		s.closed(0, "stream error "+evt.Code)
 	case *events.ManualLoginReconnect:
 		s.closed(515, "restart required")
+	case *events.KeepAliveTimeout:
+		// A black-holed connection gets no FIN or RST; without this it would
+		// read as open until the kernel gives up on it.
+		if s.now()-evt.LastSuccess.UnixMilli() > KeepAliveDeadMs {
+			s.closed(0, "keepalive timeout")
+		}
 	case *events.Message:
 		s.message(evt)
 	case *events.HistorySync:

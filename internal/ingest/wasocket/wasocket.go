@@ -33,17 +33,24 @@ const displayName = "Chrome (Mac OS)"
 
 const pictureTimeout = 30 * time.Second
 
+// KeepAliveDeadMs: keepalives failing this long close the socket so the
+// backoff redials. whatsmeow's own reset after the same time only runs with
+// its auto reconnect, which is off.
+const KeepAliveDeadMs int64 = 3 * 60_000
+
 // Container is the device store: one file per account under DATA_DIR. It
 // never goes to Lumbung (ADR 0007).
 type Container struct {
 	c   *sqlstore.Container
 	log *logger
+	now func() int64
 }
 
 var fingerprint sync.Once
 
-// Open opens (and migrates) DATA_DIR/whatsmeow.db.
-func Open(ctx context.Context, dataDir, logLevel string) (*Container, error) {
+// Open opens (and migrates) DATA_DIR/whatsmeow.db. now is the clock in epoch
+// milliseconds.
+func Open(ctx context.Context, dataDir, logLevel string, now func() int64) (*Container, error) {
 	// The fingerprint goes into the pairing (README rule 3): a desktop Chrome
 	// on macOS that asks for the full history on link.
 	fingerprint.Do(func() {
@@ -58,7 +65,7 @@ func Open(ctx context.Context, dataDir, logLevel string) (*Container, error) {
 	if err != nil {
 		return nil, fmt.Errorf("whatsmeow device store: %w", err)
 	}
-	return &Container{c: c, log: log}, nil
+	return &Container{c: c, log: log, now: now}, nil
 }
 
 func (c *Container) Close() error { return c.c.Close() }
@@ -70,12 +77,13 @@ func (c *Container) NewSocket(emit func(ingest.SocketEvent)) (ingest.Socket, err
 	if err != nil {
 		return nil, err
 	}
-	return newSocket(whatsmeow.NewClient(dev, c.log.Sub("client")), emit), nil
+	return newSocket(whatsmeow.NewClient(dev, c.log.Sub("client")), emit, c.now), nil
 }
 
 type socket struct {
 	cli  *whatsmeow.Client
 	emit func(ingest.SocketEvent)
+	now  func() int64
 	// ctx is for store lookups inside event handlers; cancelled on Close.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -88,7 +96,7 @@ type socket struct {
 	sendRetry func(ctx context.Context, info *types.MessageInfo, mediaKey []byte) error
 }
 
-func newSocket(cli *whatsmeow.Client, emit func(ingest.SocketEvent)) *socket {
+func newSocket(cli *whatsmeow.Client, emit func(ingest.SocketEvent), now func() int64) *socket {
 	// The ingestor's backoff decides when to redial, not whatsmeow.
 	cli.EnableAutoReconnect = false
 	// The same for the restart WhatsApp asks for right after a pairing (stream
@@ -104,7 +112,7 @@ func newSocket(cli *whatsmeow.Client, emit func(ingest.SocketEvent)) *socket {
 	cli.EmitAppStateEventsOnFullSync = true
 	// Never set here: presence, forced active delivery receipts.
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &socket{cli: cli, emit: emit, ctx: ctx, cancel: cancel, waiters: map[string]chan *events.MediaRetry{}}
+	s := &socket{cli: cli, emit: emit, now: now, ctx: ctx, cancel: cancel, waiters: map[string]chan *events.MediaRetry{}}
 	cli.AddEventHandler(s.handle)
 	return s
 }

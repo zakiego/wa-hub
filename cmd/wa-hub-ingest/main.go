@@ -116,7 +116,7 @@ func run(ctx context.Context, e env) int {
 
 	newSocket := e.newSocket
 	if newSocket == nil {
-		c, err := wasocket.Open(ctx, dataDir, getenv("LOG_LEVEL"))
+		c, err := wasocket.Open(ctx, dataDir, getenv("LOG_LEVEL"), nowMs)
 		if err != nil {
 			logf("[ingest] %v", err)
 			return 1
