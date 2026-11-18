@@ -461,7 +461,8 @@ func TestSortsAndFiltersTheList(t *testing.T) {
 	eq(t, "all oldest", order(ListOptions{Tab: "all", Sort: "oldest"}), "a,b2,g,c")
 	eq(t, "all groups", order(ListOptions{Tab: "all", Kind: "group"}), "g")
 	eq(t, "all dms oldest", order(ListOptions{Tab: "all", Kind: "dm", Sort: "oldest"}), "a,b2,c")
-	eq(t, "name sort runs", len(f.listWith(ListOptions{Tab: "all", Sort: "name"})), 4)
+	// Without saved names, DMs sort by number, ahead of the group.
+	eq(t, "all by name", order(ListOptions{Tab: "all", Sort: "name"}), "a,b2,c,g")
 
 	// A non-default order pages by offset.
 	p1, next, err := ListChats(bg, f.db, "vorneo", ListOptions{Tab: "all", Sort: "oldest", Now: NOW, Limit: 2})

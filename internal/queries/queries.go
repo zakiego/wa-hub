@@ -191,6 +191,9 @@ type ListOptions struct {
 // LateMs is how long a chat waits before the dashboard calls it late.
 const LateMs = 2 * 3_600_000
 
+// displayName is the name the dashboard shows (chatName in web/src/lib/format.ts).
+const displayName = "(CASE WHEN c.kind = 'group' THEN nullif(trim(c.title), '') ELSE coalesce(nullif(trim(saved_name), ''), nullif(trim(profile_name), ''), c.wa_id, nullif(trim(c.title), '')) END)"
+
 var listOrders = map[string]map[string]string{
 	"unanswered": {
 		"oldest": "c.awaiting_since ASC, c.id",
@@ -199,7 +202,7 @@ var listOrders = map[string]map[string]string{
 	},
 	"all": {
 		"oldest": "c.last_message_at ASC, c.id",
-		"name":   "coalesce(saved_name, profile_name, c.title, c.wa_id, c.lid) COLLATE NOCASE, c.id",
+		"name":   displayName + " IS NULL, " + displayName + " COLLATE NOCASE, c.id",
 	},
 }
 
