@@ -602,8 +602,19 @@ export function InboxView({
           />
           </Suspense>
         ) : (
-          <div className="flex flex-1 items-center justify-center bg-canvas/40">
-            <Empty icon={<ChatsCircleIcon />}>Pilih chat untuk membaca</Empty>
+          <div className="flex flex-1 items-center justify-center">
+            <Empty
+              icon={<ChatsCircleIcon />}
+              action={
+                <p className="flex items-center gap-1.5 text-xs text-subtle max-md:hidden">
+                  <Kbd>J</Kbd>
+                  <Kbd>K</Kbd>
+                  pindah chat
+                </p>
+              }
+            >
+              Pilih chat untuk membaca
+            </Empty>
           </div>
         )}
       </section>
