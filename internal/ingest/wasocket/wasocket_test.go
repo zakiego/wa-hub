@@ -142,6 +142,16 @@ func TestKeepAliveTimeoutClosesAfterThreeMinutes(t *testing.T) {
 	}
 }
 
+// New: a pairing that never completed left no device in the store, and
+// whatsmeow refuses to delete one without an id. That's nothing to clear,
+// not an error to log on every failed attempt.
+func TestClearDeviceOnAnUnsavedDevice(t *testing.T) {
+	s, _ := newTestSocket(t)
+	if err := s.ClearDevice(context.Background()); err != nil {
+		t.Fatalf("ClearDevice on a fresh device: %v", err)
+	}
+}
+
 func TestMessageTranslation(t *testing.T) {
 	s, k := newTestSocket(t)
 	ts := time.Date(2026, 11, 13, 1, 0, 0, 0, time.UTC)

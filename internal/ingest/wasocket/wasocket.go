@@ -138,7 +138,15 @@ func (s *socket) PairCode(ctx context.Context, phone string) (string, error) {
 	return s.cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, displayName)
 }
 
-func (s *socket) ClearDevice(ctx context.Context) error { return s.cli.Store.Delete(ctx) }
+// ClearDevice deletes the device store's device. One that was never saved
+// (the pairing never got as far as an id) is nothing to clear: whatsmeow
+// refuses to delete it, and the next socket starts fresh anyway.
+func (s *socket) ClearDevice(ctx context.Context) error {
+	if s.cli.Store.ID == nil {
+		return nil
+	}
+	return s.cli.Store.Delete(ctx)
+}
 
 // RequestHistory asks the phone for count messages before the given one.
 // whatsmeow reads the timestamp as seconds despite the field's name.
