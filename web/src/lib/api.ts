@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
 
 export const API = "/app/api";
 
@@ -74,45 +74,101 @@ export type Resource<T> = {
   error: ApiError | null;
   loading: boolean;
   reload: () => Promise<void>;
-  set: (next: T | ((prev: T | null) => T)) => void;
 };
 
-/** One GET, refetched when the path changes; the last answer stays on screen while the next loads. */
-export function useResource<T>(path: string | null, { poll }: { poll?: number } = {}): Resource<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-  const [loading, setLoading] = useState(path != null);
-  const current = useRef(path);
-  current.current = path;
+type Entry = { data?: unknown; error?: ApiError; at: number; inflight?: Promise<void> };
 
-  const load = useCallback(async () => {
-    if (path == null) return;
-    setLoading(true);
-    try {
-      const next = await api<T>(path);
-      if (current.current !== path) return;
-      setData(next);
-      setError(null);
-    } catch (e) {
-      if (current.current !== path) return;
-      setError(e as ApiError);
-    } finally {
-      if (current.current === path) setLoading(false);
-    }
-  }, [path]);
+// One answer per GET path, shared by every view, so going back to a page paints at once.
+const cache = new Map<string, Entry>();
+const watchers = new Map<string, Set<() => void>>();
+
+function notify(path: string) {
+  watchers.get(path)?.forEach((w) => w());
+}
+
+function watch(path: string, w: () => void) {
+  let set = watchers.get(path);
+  if (!set) watchers.set(path, (set = new Set()));
+  set.add(w);
+  return () => {
+    set.delete(w);
+  };
+}
+
+export function peek<T>(path: string): T | undefined {
+  return cache.get(path)?.data as T | undefined;
+}
+
+/** Fetch through the cache (sharing a request already on its way) and return the answer. */
+export async function load<T>(path: string): Promise<T> {
+  await revalidate(path);
+  const e = cache.get(path);
+  if (e?.error) throw e.error;
+  return e!.data as T;
+}
+
+/** Fetch into the cache; a request already on its way is shared. */
+export function revalidate(path: string): Promise<void> {
+  const have = cache.get(path);
+  if (have?.inflight) return have.inflight;
+  const inflight = api<unknown>(path).then(
+    (data) => {
+      cache.set(path, { data, at: Date.now() });
+      notify(path);
+    },
+    (e: unknown) => {
+      const cur = cache.get(path);
+      cache.set(path, { data: cur?.data, error: e as ApiError, at: cur?.at ?? 0 });
+      notify(path);
+    },
+  );
+  cache.set(path, { ...have, at: have?.at ?? 0, inflight });
+  notify(path);
+  return inflight;
+}
+
+/** Warm a path a view is about to read (on hover, focus or idle). */
+export function prefetch(path: string, maxAge = 15_000) {
+  const have = cache.get(path);
+  if (have?.inflight || (have?.data !== undefined && Date.now() - have.at < maxAge)) return;
+  void revalidate(path);
+}
+
+export function clearCache() {
+  cache.clear();
+}
+
+/**
+ * One GET, refetched when the path changes. A cached answer paints at once and refreshes
+ * quietly; with nothing cached, the last answer stays on screen while the next loads.
+ */
+export function useResource<T>(path: string | null, { poll, maxAge = 5_000 }: { poll?: number; maxAge?: number } = {}): Resource<T> {
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const last = useRef<T | null>(null);
+
+  useEffect(() => (path == null ? undefined : watch(path, rerender)), [path]);
+
+  const entry = path != null ? cache.get(path) : undefined;
+  if (entry?.data !== undefined) last.current = entry.data as T;
+  const data = (entry?.data as T | undefined) ?? last.current;
+
+  const reload = useCallback(() => (path == null ? Promise.resolve() : revalidate(path)), [path]);
 
   useEffect(() => {
-    void load();
+    if (path == null) return;
+    const have = cache.get(path);
+    if (!(have?.data !== undefined && Date.now() - have.at < maxAge)) void revalidate(path);
     if (!poll) return;
     const t = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState === "visible") void revalidate(path);
     }, poll);
     return () => clearInterval(t);
-  }, [load, poll]);
+  }, [path, poll, maxAge]);
 
-  const set = useCallback((next: T | ((prev: T | null) => T)) => {
-    setData((prev) => (typeof next === "function" ? (next as (p: T | null) => T)(prev) : next));
-  }, []);
-
-  return { data, error, loading, reload: load, set };
+  return {
+    data,
+    error: entry?.error ?? null,
+    loading: path != null && (entry?.inflight != null || (entry?.data === undefined && entry?.error == null)),
+    reload,
+  };
 }

@@ -3,6 +3,7 @@ import { ArrowDownIcon, ArrowLeftIcon, InfoIcon, LockSimpleIcon, WarningCircleIc
 import { clsx } from "clsx";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, useResource } from "../lib/api.ts";
+import { THREAD_PAGE, threadPath } from "../lib/paths.ts";
 import { chatName, dayLabel, dayOf, waMe, waNumber } from "../lib/format.ts";
 import { linkClick, navigate } from "../lib/router.ts";
 import type { Chat, ChatEvent, ExternalRef, Media, Message, Thread as ThreadData } from "../lib/types.ts";
@@ -13,7 +14,7 @@ import { Spinner } from "./media.tsx";
 import { Bubble, SystemLine } from "./message.tsx";
 import { TriageActions } from "./triage.tsx";
 
-const PAGE = 60;
+const PAGE = THREAD_PAGE;
 
 const SKELETON = [
   { w: "56%", out: false },
@@ -52,7 +53,7 @@ export function ThreadView({
   newestHref: string;
   onChanged: () => void;
 }) {
-  const first = useResource<ThreadData>(`/accounts/${account}/chats/${chatId}?limit=${PAGE}${around ? `&around=${around}` : ""}`);
+  const first = useResource<ThreadData>(threadPath(account, chatId, around));
   const [chat, setChat] = useState<Chat | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [events, setEvents] = useState<ChatEvent[]>([]);
@@ -68,16 +69,32 @@ export function ThreadView({
   const keep = useRef<number | null>(null);
   const landed = useRef(false);
 
+  // The first answer (often from cache) sets the thread; a fresher one merges in, so
+  // older pages already loaded and the scroll position stay put.
+  const applied = useRef(false);
+  const shown = useRef(messages);
+  shown.current = messages;
   useEffect(() => {
     const d = first.data;
     if (!d) return;
     setChat(d.chat);
-    setMessages(d.messages);
     setEvents(d.events);
     setRefs(d.refs);
+    setNow(d.now);
+    const seen = new Set(shown.current.map((m) => m.id));
+    // Merge only when the pages overlap; a cached page from long ago would leave a hole.
+    if (applied.current && d.messages.some((m) => seen.has(m.id))) {
+      setMessages((have) => {
+        const byId = new Map(have.map((m) => [m.id, m]));
+        for (const m of d.messages) byId.set(m.id, m);
+        return [...byId.values()].sort((a, b) => a.sentAt - b.sentAt || a.id - b.id);
+      });
+      return;
+    }
+    applied.current = true;
+    setMessages(d.messages);
     setHasOlder(d.hasOlder);
     setHasNewer(d.hasNewer);
-    setNow(d.now);
     landed.current = false;
   }, [first.data]);
 
@@ -184,7 +201,7 @@ export function ThreadView({
   let prev: Message | null = null;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-canvas">
-      <header className="flex h-[58px] shrink-0 items-center gap-2 border-b border-line bg-canvas px-2 pt-[env(safe-area-inset-top)] md:px-4">
+      <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline bg-surface px-2 pt-[env(safe-area-inset-top)] md:px-4">
         <IconButton aria-label="Kembali ke daftar chat" className="md:hidden" render={<a href={backHref} />} onClick={linkClick}>
           <ArrowLeftIcon />
         </IconButton>
@@ -291,7 +308,7 @@ export function ThreadView({
         </IconButton>
       )}
 
-      <footer className="flex min-h-[52px] shrink-0 items-center gap-3 border-t border-line bg-canvas px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <footer className="flex min-h-[52px] shrink-0 items-center gap-3 border-t border-hairline bg-surface px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <LockSimpleIcon aria-hidden="true" className="size-4 shrink-0 text-subtle" />
         <p className="min-w-0 flex-1 text-[13px] text-label">Hanya baca</p>
         {link && (
