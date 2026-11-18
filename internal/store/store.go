@@ -237,8 +237,10 @@ func (s *Store) apply(ctx context.Context, kind string, payload []byte, now int6
 				}
 			}
 		}
+		if err := s.historyFirst(ctx, h, now, &res); err != nil {
+			return res, err
+		}
 		err = s.applyMessages(ctx, outs, "history", now, rawID, &res, hooks{
-			first: func(t *tx) error { return t.historyFirst(h, now) },
 			// Last, so a crash partway through and a replay count the chunk once.
 			last: func(t *tx) error { return t.historyProgress(h, part, parts, len(outs), now) },
 		})
@@ -291,7 +293,7 @@ func decode(kind string, payload []byte, v any) error {
 }
 
 type hooks struct {
-	first, last func(t *tx) error
+	last func(t *tx) error
 }
 
 // applyMessages applies outs in transactions of TxMessages, oldest first.
@@ -308,11 +310,6 @@ func (s *Store) applyMessages(ctx context.Context, outs []normalize.Out, mode st
 	}
 	for i, chunk := range chunks {
 		out, err := s.inTx(ctx, func(t *tx) error {
-			if i == 0 && h.first != nil {
-				if err := h.first(t); err != nil {
-					return err
-				}
-			}
 			for _, o := range chunk {
 				switch o.Kind {
 				case normalize.KindSkip:
@@ -919,21 +916,44 @@ func (t *tx) upsertContact(pn, lid string, n names, now int64) error {
 
 /* ------------------------------------------------------------------- history */
 
-// historyFirst runs in a blob's first transaction, before its messages: the
-// LID pairs, so its messages resolve to the right chats, then the push names
-// and the chat titles.
-func (t *tx) historyFirst(h *waHistorySync.HistorySync, now int64) error {
+// historyFirst applies what a blob carries besides its messages, before
+// them: the LID pairs, so its messages resolve to the right chats, then the
+// push names and the chat titles. A bootstrap blob can carry thousands of
+// each, and each pair takes several statements, so they go in transactions of
+// TxMessages items: one transaction for all of them outlives Lumbung's 60 s
+// transaction limit and is rolled back. Every step is an upsert, so a stop
+// partway through and a replay apply them again harmlessly.
+func (s *Store) historyFirst(ctx context.Context, h *waHistorySync.HistorySync, now int64, res *Result) error {
+	var steps []func(t *tx) error
 	for _, m := range h.GetPhoneNumberToLidMappings() {
-		if err := t.learnFrom(m.GetLidJID(), m.GetPnJID(), now); err != nil {
-			return err
-		}
+		steps = append(steps, func(t *tx) error { return t.learnFrom(m.GetLidJID(), m.GetPnJID(), now) })
 	}
 	for _, p := range h.GetPushnames() {
-		if err := t.applyName(event.KindPushName, event.Name{JID: p.GetID(), Name: p.GetPushname()}, now); err != nil {
-			return err
+		steps = append(steps, func(t *tx) error {
+			return t.applyName(event.KindPushName, event.Name{JID: p.GetID(), Name: p.GetPushname()}, now)
+		})
+	}
+	for _, c := range h.GetConversations() {
+		if c.GetName() != "" || c.GetDisplayName() != "" {
+			steps = append(steps, func(t *tx) error { return t.applyTitles([]*waHistorySync.Conversation{c}) })
 		}
 	}
-	return t.applyTitles(h.GetConversations())
+	for i := 0; i < len(steps); i += TxMessages {
+		chunk := steps[i:min(i+TxMessages, len(steps))]
+		out, err := s.inTx(ctx, func(t *tx) error {
+			for _, step := range chunk {
+				if err := step(t); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		res.add(out)
+	}
+	return nil
 }
 
 // historyProgress counts the chunk's messages. Only the syncs that report

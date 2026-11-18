@@ -419,3 +419,25 @@ func mustEncode(v any) []byte {
 	}
 	return b
 }
+
+// A bootstrap blob can carry thousands of LID pairs and push names. They go in
+// transactions of TxMessages, before the messages, so no one transaction runs
+// past Lumbung's 60 s limit.
+func TestHistoryPairsAndNamesLandInTransactionsOfTen(t *testing.T) {
+	f := fresh(t)
+	ts := w.At("2026-10-01T02:00:00Z")
+	var opts w.HistoryOpts
+	for i := 0; i < 25; i++ {
+		opts.Mappings = append(opts.Mappings, [2]string{fmt.Sprintf("1900000%05d@lid", i), fmt.Sprintf("6281000%05d@s.whatsapp.net", i)})
+		opts.Pushes = append(opts.Pushes, [2]string{fmt.Sprintf("6281000%05d@s.whatsapp.net", i), fmt.Sprintf("Push %d", i)})
+	}
+	h := w.History([]w.Msg{w.Text(w.DMPN(false), "Lama", ts)}, opts)
+	h.Conversations[0].Name = nil
+	before := f.db.txs.Load()
+	r := f.history(h)
+	eq(t, "inserted", r.Inserted, 1)
+	// 50 steps in 5 transactions, then 1 for the message.
+	eq(t, "transactions", f.db.txs.Load()-before, int64(50/TxMessages+1))
+	eq(t, "lid_map", f.n("SELECT count(*) AS n FROM lid_map"), 25)
+	eq(t, "push names", f.n("SELECT count(*) AS n FROM contacts WHERE profile_name LIKE 'Push %'"), 25)
+}

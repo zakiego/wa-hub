@@ -200,3 +200,27 @@ func TestPlainPayloadsUseLowerCamel(t *testing.T) {
 		t.Error("IsHandled")
 	}
 }
+
+// A part is measured as it is stored: json.Marshal turns each <, > and & into
+// six bytes, so text full of links must still pack parts under the limit.
+func TestEscapedTextStillSplitsUnderTheLimit(t *testing.T) {
+	h := bigHistory(12, 10, 0)
+	body := strings.Repeat("https://a.b/?x=1&y=<2>", 200)
+	for _, c := range h.Conversations {
+		for _, m := range c.Messages {
+			m.Message.Message = &waE2E.Message{Conversation: proto.String(body)}
+		}
+	}
+	parts, err := event.SplitHistory(h, 100_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) < 4 {
+		t.Fatalf("got %d parts", len(parts))
+	}
+	for i, p := range parts {
+		if len(p) > 100_000 {
+			t.Errorf("part %d is %d bytes", i+1, len(p))
+		}
+	}
+}
