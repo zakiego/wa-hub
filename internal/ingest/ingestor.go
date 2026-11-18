@@ -1,0 +1,452 @@
+package ingest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	"github.com/zakiego/wa-hub/internal/store"
+)
+
+// Port of src/ingest/ingestor.ts: the socket's lifecycle, written against the
+// Socket seam so tests drive it with a fake. The rules it enforces (README,
+// socket rules):
+//
+//  1. Read-only toward people. Nothing here sends a message, receipt or
+//     presence; internal/guard and internal/ingest/wasocket's guard fail if a
+//     write call shows up. The only requests out are history and media
+//     re-upload from the account's own phone and read-only profile photo
+//     lookups, all on the shared pace.
+//  4. Calm reconnects (backoff.go).
+//  5. Park on 401, 403, 405, 440 and 463: close, record why, and idle until a
+//     person re-pairs. The process never exits, so no restart policy can loop it.
+//  8. A heartbeat at most every 10 minutes, never on start.
+//
+// Every socket event goes through one queue and one worker goroutine (Run),
+// so events apply in the order they arrived, as Node's promise queue did.
+
+const (
+	HeartbeatMs        int64 = 10 * 60_000
+	MaxPairingAttempts       = 5
+	QueueSize                = 8192
+)
+
+const notPairedReason = "not paired: set WA_PAIR_NUMBER to the account's number and restart its ingest container"
+
+// IngestStore is what the ingestor writes. *store.Store implements it.
+type IngestStore interface {
+	Ingest(ctx context.Context, kind string, payload []byte, now int64) (store.Result, error)
+	SetMe(ctx context.Context, pn, lid string) error
+	SetSocket(ctx context.Context, socket string, detail *string, now int64) error
+	Heartbeat(ctx context.Context, now int64) error
+	HistoryComplete(ctx context.Context, now int64) error
+}
+
+// Waker is a loop that can be told there is work.
+type Waker interface{ Wake() }
+
+// Answerer is the backfill: told when the socket opens and when an on-demand
+// history page is stored.
+type Answerer interface {
+	Wake()
+	Answered()
+}
+
+type Deps struct {
+	Store    IngestStore
+	Media    Waker    // may be nil
+	Backfill Answerer // may be nil
+	// NewSocket makes a socket that reports through emit. emit may be called
+	// from any goroutine and never blocks once the ingestor has stopped.
+	NewSocket  func(emit func(SocketEvent)) (Socket, error)
+	PairNumber string
+	Log        func(string)
+	Now        func() int64
+	// AfterFunc runs fn after ms milliseconds. Nil means time.AfterFunc.
+	AfterFunc func(ms int64, fn func())
+	Backoff   *Backoff
+	// QueueSize is the event queue's capacity; 0 means QueueSize.
+	QueueSize int
+}
+
+type Ingestor struct {
+	d     Deps
+	ctx   context.Context
+	stop  context.CancelFunc
+	queue chan SocketEvent
+
+	mu              sync.Mutex
+	socket          Socket
+	gen             uint64 // the current socket's generation; events from others are dropped
+	state           string // idle, connecting, open, closed, parked, stopped
+	parkedReason    string
+	openedAt        int64
+	pairingAttempts int
+	askedForCode    bool
+}
+
+func NewIngestor(d Deps) *Ingestor {
+	if d.Log == nil {
+		d.Log = func(m string) { log.Print(m) }
+	}
+	if d.Now == nil {
+		panic("ingest: Deps.Now is required")
+	}
+	if d.AfterFunc == nil {
+		d.AfterFunc = func(ms int64, fn func()) { time.AfterFunc(time.Duration(ms)*time.Millisecond, fn) }
+	}
+	if d.Backoff == nil {
+		d.Backoff = NewBackoff(nil)
+	}
+	if d.QueueSize <= 0 {
+		d.QueueSize = QueueSize
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Ingestor{d: d, ctx: ctx, stop: cancel, queue: make(chan SocketEvent, d.QueueSize), state: "idle"}
+}
+
+// State is the lifecycle state, and the park reason when parked.
+func (i *Ingestor) State() (string, string) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.state, i.parkedReason
+}
+
+func (i *Ingestor) logf(format string, a ...any) { i.d.Log(fmt.Sprintf(format, a...)) }
+
+// emitter is the emit func handed to the socket of generation gen.
+func (i *Ingestor) emitter(gen uint64) func(SocketEvent) {
+	return func(ev SocketEvent) {
+		ev.gen = gen
+		select {
+		case i.queue <- ev:
+		case <-i.ctx.Done():
+		}
+	}
+}
+
+// Connect makes a fresh socket and dials it. Without a device and without a
+// pair number it parks at once, without dialing.
+func (i *Ingestor) Connect(ctx context.Context) error {
+	i.mu.Lock()
+	if i.state == "parked" || i.state == "stopped" {
+		i.mu.Unlock()
+		return nil
+	}
+	i.state = "connecting"
+	i.askedForCode = false
+	i.gen++
+	gen := i.gen
+	i.mu.Unlock()
+
+	sock, err := i.d.NewSocket(i.emitter(gen))
+	if err != nil {
+		return err
+	}
+	i.mu.Lock()
+	if gen != i.gen || i.state != "connecting" {
+		i.mu.Unlock()
+		sock.Close()
+		return nil
+	}
+	i.socket = sock
+	if !sock.Paired() && i.d.PairNumber == "" {
+		i.park(ctx, notPairedReason)
+		i.mu.Unlock()
+		return nil
+	}
+	i.mu.Unlock()
+	return sock.Connect(ctx)
+}
+
+// Run hands queued events to the ingestor one at a time until Stop, then
+// applies what is still queued and returns.
+func (i *Ingestor) Run(ctx context.Context) {
+	for {
+		select {
+		case ev := <-i.queue:
+			i.handle(ctx, ev)
+		case <-i.ctx.Done():
+			for {
+				select {
+				case ev := <-i.queue:
+					i.handle(ctx, ev)
+				default:
+					return
+				}
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (i *Ingestor) handle(ctx context.Context, ev SocketEvent) {
+	i.mu.Lock()
+	current := ev.gen == i.gen && i.socket != nil
+	if !current {
+		i.mu.Unlock()
+		return
+	}
+	if ev.Type == EventArchive {
+		i.mu.Unlock()
+		i.archive(ctx, ev)
+		return
+	}
+	defer i.mu.Unlock()
+	if i.state == "parked" || i.state == "stopped" {
+		return
+	}
+	switch ev.Type {
+	case EventPairingReady:
+		i.pairingReady(ctx)
+	case EventOpen:
+		i.opened(ctx)
+	case EventClosed:
+		i.closed(ctx, ev)
+	case EventPairFailed:
+		i.pairingFailed(ctx, "pairing failed: "+ev.Reason)
+	case EventHistoryIdle:
+		if err := i.d.Store.HistoryComplete(ctx, i.d.Now()); err != nil {
+			i.logf("[ingest] history status failed: %s", err)
+		}
+	}
+}
+
+// archive stores one event. A failure leaves the raw row with its error, for
+// replay after a fix.
+func (i *Ingestor) archive(ctx context.Context, ev SocketEvent) {
+	res, err := i.d.Store.Ingest(ctx, ev.Kind, ev.Payload, i.d.Now())
+	if err != nil {
+		i.logf("[ingest] %s failed: %s", ev.Kind, err)
+		return
+	}
+	if len(res.Media) > 0 && i.d.Media != nil {
+		i.d.Media.Wake()
+	}
+	// An answer to a history request, now stored: the backfill checks what came.
+	if ev.OnDemand && i.d.Backfill != nil {
+		i.d.Backfill.Answered()
+	}
+}
+
+func (i *Ingestor) pairingReady(ctx context.Context) {
+	if i.socket.Paired() || i.askedForCode {
+		return
+	}
+	if i.d.PairNumber == "" {
+		i.park(ctx, notPairedReason)
+		return
+	}
+	i.askedForCode = true
+	code, err := i.socket.PairCode(ctx, i.d.PairNumber)
+	if err != nil {
+		i.logf("[ingest] pairing code request failed: %s", err)
+		return
+	}
+	i.logf("[ingest] PAIRING CODE for %s: %s", i.d.PairNumber, code)
+	i.d.Log("[ingest] On the phone: Linked devices > Link a device > Link with phone number instead")
+}
+
+func (i *Ingestor) opened(ctx context.Context) {
+	now := i.d.Now()
+	i.state = "open"
+	i.openedAt = now
+	i.pairingAttempts = 0
+	pn, lid := i.socket.Me()
+	i.record(i.d.Store.SetMe(ctx, pn, lid))
+	i.record(i.d.Store.SetSocket(ctx, "open", nil, now))
+	if pn == "" {
+		pn = "?"
+	}
+	i.logf("[ingest] connected as %s", pn)
+	if i.d.Backfill != nil {
+		i.d.Backfill.Wake()
+	}
+}
+
+func (i *Ingestor) closed(ctx context.Context, ev SocketEvent) {
+	now := i.d.Now()
+	i.d.Backoff.Opened(i.openedAt, now)
+	i.openedAt = 0
+	if !i.socket.Paired() {
+		// The pairing never completed (code expired or nobody typed it).
+		i.pairingFailed(ctx, "")
+		return
+	}
+	if reason, ok := ParkCodes[ev.Code]; ok {
+		i.park(ctx, reason)
+		return
+	}
+	if ev.Code == 515 {
+		// Restart required: WhatsApp's normal request right after a pairing.
+		i.scheduleReconnect(ctx, 1_000, "restart required after pairing")
+		return
+	}
+	why := "unknown"
+	switch {
+	case ev.Code != 0:
+		why = fmt.Sprint(ev.Code)
+	case ev.Reason != "":
+		why = ev.Reason
+	}
+	i.scheduleReconnect(ctx, i.d.Backoff.Next(now), fmt.Sprintf("closed (%s)", why))
+}
+
+// pairingFailed counts a failed pairing and parks past MaxPairingAttempts.
+// What's in the device store is a half-written attempt WhatsApp will reject
+// again, so it is cleared before the redial.
+func (i *Ingestor) pairingFailed(ctx context.Context, detail string) {
+	i.pairingAttempts++
+	if i.pairingAttempts > MaxPairingAttempts {
+		i.park(ctx, fmt.Sprintf("pairing failed %d times; check WA_PAIR_NUMBER and restart", MaxPairingAttempts))
+		return
+	}
+	if detail != "" {
+		i.logf("[ingest] %s", detail)
+	}
+	if err := i.socket.ClearDevice(ctx); err != nil {
+		i.logf("[ingest] could not clear the half-finished pairing: %s", err)
+	}
+	i.scheduleReconnect(ctx, i.d.Backoff.Next(i.d.Now()), fmt.Sprintf("pairing did not complete (attempt %d)", i.pairingAttempts))
+}
+
+// record logs a socket state the database couldn't write, never returns it:
+// the socket's own lifecycle must go on even while the database is unreachable.
+func (i *Ingestor) record(err error) {
+	if err != nil {
+		i.logf("[ingest] could not record socket state: %s", err)
+	}
+}
+
+// detach closes the current socket and drops whatever it still reports.
+// Called with mu held.
+func (i *Ingestor) detach() {
+	if i.socket != nil {
+		i.socket.Close()
+	}
+	i.socket = nil
+	i.gen++
+}
+
+// scheduleReconnect is called with mu held.
+func (i *Ingestor) scheduleReconnect(ctx context.Context, ms int64, why string) {
+	i.detach()
+	i.state = "closed"
+	// The timer is set before the write, so a slow database never delays a redial.
+	i.d.AfterFunc(ms, i.redial)
+	secs := (ms + 500) / 1000
+	detail := fmt.Sprintf("%s; reconnecting in %d s", why, secs)
+	i.logf("[ingest] %s", detail)
+	i.record(i.d.Store.SetSocket(ctx, "closed", &detail, i.d.Now()))
+}
+
+func (i *Ingestor) redial() {
+	if i.ctx.Err() != nil {
+		return
+	}
+	if err := i.Connect(i.ctx); err != nil {
+		i.logf("[ingest] connect failed: %s", err)
+		i.mu.Lock()
+		defer i.mu.Unlock()
+		if i.state == "parked" || i.state == "stopped" {
+			return
+		}
+		i.scheduleReconnect(i.ctx, i.d.Backoff.Next(i.d.Now()), "connect threw")
+	}
+}
+
+// Park stops talking to WhatsApp until a person acts. The process stays up and idle.
+func (i *Ingestor) Park(ctx context.Context, reason string) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.park(ctx, reason)
+}
+
+func (i *Ingestor) park(ctx context.Context, reason string) {
+	i.state = "parked"
+	i.parkedReason = reason
+	i.detach()
+	i.logf(`[ingest] PARKED: %s. See wa-inbox/README.md, "Re-pair".`, reason)
+	i.record(i.d.Store.SetSocket(ctx, "parked", &reason, i.d.Now()))
+}
+
+// Heartbeat is the throttled pulse: called every HeartbeatMs by the command,
+// never at start.
+func (i *Ingestor) Heartbeat(ctx context.Context) {
+	if err := i.d.Store.Heartbeat(ctx, i.d.Now()); err != nil {
+		i.logf("[ingest] heartbeat failed: %s", err)
+	}
+}
+
+// Stop closes the socket and cancels pending redials. Run then applies what
+// is still queued and returns. Archive events already queued from the
+// current socket still land.
+func (i *Ingestor) Stop() {
+	i.mu.Lock()
+	if i.socket != nil {
+		i.socket.Close()
+	}
+	if i.state != "parked" {
+		i.state = "stopped"
+	}
+	i.mu.Unlock()
+	i.stop()
+}
+
+// open is the current socket while the state is open, else nil.
+func (i *Ingestor) open() Socket {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.state != "open" {
+		return nil
+	}
+	return i.socket
+}
+
+// ErrOffline is what a request taken while open returns once the socket has
+// gone away.
+var ErrOffline = errors.New("socket is not open")
+
+// HistoryRequest is the open socket's history request, for the backfill; nil
+// while it's down.
+func (i *Ingestor) HistoryRequest() HistoryRequest {
+	s := i.open()
+	if s == nil {
+		return nil
+	}
+	return s.RequestHistory
+}
+
+// PictureRequest is the open socket's profile photo lookup, for the photo
+// loop; nil while it's down.
+func (i *Ingestor) PictureRequest() PictureRequest {
+	s := i.open()
+	if s == nil {
+		return nil
+	}
+	return s.PictureURL
+}
+
+// ReuploadRequest is the open socket's media re-upload request, for the
+// re-upload loop; nil while it's down.
+func (i *Ingestor) ReuploadRequest() ReuploadRequest {
+	s := i.open()
+	if s == nil {
+		return nil
+	}
+	return s.RequestReupload
+}
+
+// Download is the open socket's media download, for the media queue. It
+// fails with ErrOffline while the socket is down.
+func (i *Ingestor) Download(ctx context.Context, source []byte) ([]byte, error) {
+	s := i.open()
+	if s == nil {
+		return nil, ErrOffline
+	}
+	return s.Download(ctx, source)
+}
