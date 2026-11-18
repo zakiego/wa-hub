@@ -1,0 +1,75 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/status",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "health": {
+      "ok": true,
+      "socket": "open",
+      "socketAt": 1794538800000,
+      "detail": null,
+      "heartbeatAt": 1794549360000,
+      "lastEventAt": 1794549600000,
+      "stale": false,
+      "now": 1794549600000
+    },
+    "account": {
+      "label": "Vorneo",
+      "meWaId": "6280000000001",
+      "status": "open",
+      "statusReason": null,
+      "statusAt": 1794538800000,
+      "historySync": "done",
+      "historySyncAt": 1794549600000,
+      "historyMessages": 28
+    },
+    "totals": {
+      "chats": 23,
+      "groups": 1,
+      "messages": 48,
+      "contacts": 22,
+      "rawEvents": 31,
+      "rawErrors": 0,
+      "pendingPatches": 0,
+      "backfillPending": 23,
+      "avatarsStored": 12,
+      "avatarsNone": 3,
+      "avatarsPending": 8,
+      "dbBytes": 212992
+    },
+    "media": {
+      "pending": 0,
+      "stored": 2,
+      "placeholder": 0,
+      "failed": 1,
+      "deferred": 0
+    },
+    "policy": {
+      "timezone": "Asia/Makassar",
+      "businessHours": {
+        "open": 8,
+        "close": 21
+      },
+      "quietHours": {
+        "from": 23,
+        "until": 6
+      },
+      "media": "all",
+      "groups": true,
+      "transcription": null
+    }
+  }
+}

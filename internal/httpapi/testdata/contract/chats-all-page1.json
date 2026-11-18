@@ -1,0 +1,164 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/chats?tab=all&limit=5",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "chats": [
+      {
+        "id": 5,
+        "kind": "dm",
+        "jid": "190000000000205@lid",
+        "waId": null,
+        "lid": "190000000000205",
+        "title": null,
+        "savedName": null,
+        "profileName": "Nadia",
+        "lastMessageAt": 1794548100000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Halo kak, ruko di Banjarbaru disewakan per tahun berapa?",
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": "Nadia",
+          "senderJid": null
+        },
+        "awaitingSince": 1794548100000,
+        "needsReply": true,
+        "unansweredCount": 1,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": "avatars/vorneo/b65e92ec5e8455971be0b81a5ff1a59d7e4a278896f82fcc1cfda656db5ceadc"
+      },
+      {
+        "id": 4,
+        "kind": "dm",
+        "jid": "6280000000204@s.whatsapp.net",
+        "waId": "6280000000204",
+        "lid": null,
+        "title": null,
+        "savedName": null,
+        "profileName": "Pembeli Uji",
+        "lastMessageAt": 1794547320000,
+        "lastPreview": {
+          "type": "audio",
+          "body": null,
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": true,
+          "senderName": "Pembeli Uji",
+          "senderJid": null
+        },
+        "awaitingSince": 1794547200000,
+        "needsReply": true,
+        "unansweredCount": 2,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": null
+      },
+      {
+        "id": 9,
+        "kind": "group",
+        "jid": "120363000000000777@g.us",
+        "waId": null,
+        "lid": null,
+        "title": "Info Properti Banjarbaru",
+        "savedName": null,
+        "profileName": null,
+        "lastMessageAt": 1794545700000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Ada, Pak. Japri ya",
+          "direction": "out",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": null,
+          "senderJid": null
+        },
+        "awaitingSince": null,
+        "needsReply": false,
+        "unansweredCount": 0,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": "avatars/vorneo/ba7157ea19e7cf98f40507d8fc8dc97b34134e5b610b8a895d0ca8fbfcad0758"
+      },
+      {
+        "id": 3,
+        "kind": "dm",
+        "jid": "6280000000203@s.whatsapp.net",
+        "waId": "6280000000203",
+        "lid": null,
+        "title": null,
+        "savedName": null,
+        "profileName": "Pak Gusti",
+        "lastMessageAt": 1794543960000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Harga 1,2 M nego",
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": "Pak Gusti",
+          "senderJid": null
+        },
+        "awaitingSince": 1794543900000,
+        "needsReply": true,
+        "unansweredCount": 2,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": null
+      },
+      {
+        "id": 6,
+        "kind": "dm",
+        "jid": "6280000000206@s.whatsapp.net",
+        "waId": "6280000000206",
+        "lid": null,
+        "title": null,
+        "savedName": null,
+        "profileName": "Rina",
+        "lastMessageAt": 1794538800000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Baik Bu, kami tunggu kabarnya",
+          "direction": "out",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": null,
+          "senderJid": null
+        },
+        "awaitingSince": null,
+        "needsReply": false,
+        "unansweredCount": 0,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": "avatars/vorneo/e93880997e9fdee856df3f29d886b7c5632afc61a6b8f197bda383407a6100e0"
+      }
+    ],
+    "nextCursor": "1794538800000:6",
+    "counts": {
+      "unanswered": 5,
+      "snoozed": 1,
+      "all": 23
+    },
+    "now": 1794549600000
+  }
+}

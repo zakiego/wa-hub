@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/accounts/vorneo/chats/1/state",
+    "headers": {
+      "x-actor": "contract",
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk",
+      "content-type": "application/json"
+    },
+    "body": "{\"state\":\"nope\"}"
+  },
+  "status": 400,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "error": "state must be open, done or snoozed"
+  }
+}

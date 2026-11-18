@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/chats/6?before=16&limit=2",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "chat": {
+      "id": 6,
+      "kind": "dm",
+      "jid": "6280000000206@s.whatsapp.net",
+      "waId": "6280000000206",
+      "lid": null,
+      "title": null,
+      "savedName": null,
+      "profileName": "Rina",
+      "lastMessageAt": 1794538800000,
+      "lastPreview": {
+        "type": "text",
+        "body": "Baik Bu, kami tunggu kabarnya",
+        "direction": "out",
+        "revoked": false,
+        "voiceNote": false,
+        "senderName": null,
+        "senderJid": null
+      },
+      "awaitingSince": null,
+      "needsReply": false,
+      "unansweredCount": 0,
+      "state": "open",
+      "stateAt": null,
+      "snoozedUntil": null,
+      "avatarKey": "avatars/vorneo/e93880997e9fdee856df3f29d886b7c5632afc61a6b8f197bda383407a6100e0"
+    },
+    "messages": [
+      {
+        "id": 13,
+        "waMessageId": "3EB0000000000000000D",
+        "direction": "out",
+        "origin": "phone_app",
+        "senderJid": null,
+        "senderName": null,
+        "type": "text",
+        "body": "Rp 450 jt, Bu. Sudah termasuk pagar dan kanopi",
+        "originalBody": "Rp 405 jt, Bu. Sudah termasuk pagar",
+        "editedAt": 1794532920000,
+        "revokedAt": null,
+        "sentAt": 1794532800000,
+        "quoted": null,
+        "media": null,
+        "reactions": [
+          {
+            "emoji": "🙏",
+            "fromMe": false,
+            "senderName": null
+          }
+        ]
+      },
+      {
+        "id": 15,
+        "waMessageId": "3EB00000000000000010",
+        "direction": "in",
+        "origin": "customer",
+        "senderJid": null,
+        "senderName": "Rina",
+        "type": "text",
+        "body": "Nomor rekening saya 1234xxxx (salah kirim)",
+        "originalBody": null,
+        "editedAt": null,
+        "revokedAt": 1794535260000,
+        "sentAt": 1794535200000,
+        "quoted": null,
+        "media": null,
+        "reactions": []
+      }
+    ],
+    "hasOlder": true,
+    "hasNewer": true,
+    "events": [],
+    "refs": [],
+    "now": 1794549600000
+  }
+}

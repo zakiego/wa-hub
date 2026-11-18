@@ -1,0 +1,98 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/search?q=%22harga",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "q": "\"harga",
+    "chats": [],
+    "messages": [
+      {
+        "id": 8,
+        "chatId": 3,
+        "chat": {
+          "id": 3,
+          "kind": "dm",
+          "jid": "6280000000203@s.whatsapp.net",
+          "waId": "6280000000203",
+          "lid": null,
+          "title": null,
+          "savedName": null,
+          "profileName": "Pak Gusti",
+          "lastMessageAt": 1794543960000,
+          "lastPreview": {
+            "type": "text",
+            "body": "Harga 1,2 M nego",
+            "direction": "in",
+            "revoked": false,
+            "voiceNote": false,
+            "senderName": "Pak Gusti",
+            "senderJid": null
+          },
+          "awaitingSince": 1794543900000,
+          "needsReply": true,
+          "unansweredCount": 2,
+          "state": "open",
+          "stateAt": null,
+          "snoozedUntil": null,
+          "avatarKey": null
+        },
+        "direction": "in",
+        "type": "text",
+        "sentAt": 1794543960000,
+        "senderName": "Pak Gusti",
+        "revoked": false,
+        "snippet": "\u0002Harga\u0003 1,2 M nego"
+      },
+      {
+        "id": 12,
+        "chatId": 6,
+        "chat": {
+          "id": 6,
+          "kind": "dm",
+          "jid": "6280000000206@s.whatsapp.net",
+          "waId": "6280000000206",
+          "lid": null,
+          "title": null,
+          "savedName": null,
+          "profileName": "Rina",
+          "lastMessageAt": 1794538800000,
+          "lastPreview": {
+            "type": "text",
+            "body": "Baik Bu, kami tunggu kabarnya",
+            "direction": "out",
+            "revoked": false,
+            "voiceNote": false,
+            "senderName": null,
+            "senderJid": null
+          },
+          "awaitingSince": null,
+          "needsReply": false,
+          "unansweredCount": 0,
+          "state": "open",
+          "stateAt": null,
+          "snoozedUntil": null,
+          "avatarKey": "avatars/vorneo/e93880997e9fdee856df3f29d886b7c5632afc61a6b8f197bda383407a6100e0"
+        },
+        "direction": "in",
+        "type": "text",
+        "sentAt": 1794531600000,
+        "senderName": "Rina",
+        "revoked": false,
+        "snippet": "\u0002Harga\u0003 rumah type 45 di Gambut berapa ya?"
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/health/nope",
+    "headers": {},
+    "body": null
+  },
+  "status": 404,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "error": "not found"
+  }
+}

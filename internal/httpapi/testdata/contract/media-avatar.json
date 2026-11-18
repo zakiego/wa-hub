@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/media/avatars/vorneo/b65e92ec5e8455971be0b81a5ff1a59d7e4a278896f82fcc1cfda656db5ceadc",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "image/png",
+    "www-authenticate": null,
+    "cache-control": "private, max-age=86400",
+    "content-range": null,
+    "etag": "\"6a3f6df6e69ec1260d567f795db67b9c\""
+  },
+  "bodyLength": 5600,
+  "bodySha256": "848d4b6ab9306556270a3a39027d2c4eefefa3d8a852493b6584434ce162f053"
+}

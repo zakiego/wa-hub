@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/media/media/vorneo/2026/11/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "headers": {
+      "if-none-match": "\"8c20de25c8be78c4585f53c977c069e2\"",
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 304,
+  "headers": {
+    "content-type": null,
+    "www-authenticate": null,
+    "cache-control": "private, max-age=86400",
+    "content-range": null,
+    "etag": "\"8c20de25c8be78c4585f53c977c069e2\""
+  },
+  "bodyLength": 0,
+  "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

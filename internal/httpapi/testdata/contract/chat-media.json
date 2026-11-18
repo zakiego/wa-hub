@@ -1,0 +1,100 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/chats/3",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "chat": {
+      "id": 3,
+      "kind": "dm",
+      "jid": "6280000000203@s.whatsapp.net",
+      "waId": "6280000000203",
+      "lid": null,
+      "title": null,
+      "savedName": null,
+      "profileName": "Pak Gusti",
+      "lastMessageAt": 1794543960000,
+      "lastPreview": {
+        "type": "text",
+        "body": "Harga 1,2 M nego",
+        "direction": "in",
+        "revoked": false,
+        "voiceNote": false,
+        "senderName": "Pak Gusti",
+        "senderJid": null
+      },
+      "awaitingSince": 1794543900000,
+      "needsReply": true,
+      "unansweredCount": 2,
+      "state": "open",
+      "stateAt": null,
+      "snoozedUntil": null,
+      "avatarKey": null
+    },
+    "messages": [
+      {
+        "id": 7,
+        "waMessageId": "3EB00000000000000007",
+        "direction": "in",
+        "origin": "customer",
+        "senderJid": null,
+        "senderName": "Pembeli Uji",
+        "type": "image",
+        "body": "Ini lokasi kebun sawit yang saya tawarkan, 12 ha",
+        "originalBody": null,
+        "editedAt": null,
+        "revokedAt": null,
+        "sentAt": 1794543900000,
+        "quoted": null,
+        "media": {
+          "id": 1,
+          "kind": "image",
+          "mime": "image/jpeg",
+          "bytes": 48213,
+          "filename": null,
+          "seconds": null,
+          "width": 1280,
+          "height": 720,
+          "voiceNote": false,
+          "status": "stored",
+          "objectKey": "media/vorneo/2026/11/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "reactions": []
+      },
+      {
+        "id": 8,
+        "waMessageId": "3EB00000000000000008",
+        "direction": "in",
+        "origin": "customer",
+        "senderJid": null,
+        "senderName": "Pak Gusti",
+        "type": "text",
+        "body": "Harga 1,2 M nego",
+        "originalBody": null,
+        "editedAt": null,
+        "revokedAt": null,
+        "sentAt": 1794543960000,
+        "quoted": null,
+        "media": null,
+        "reactions": []
+      }
+    ],
+    "hasOlder": false,
+    "hasNewer": false,
+    "events": [],
+    "refs": [],
+    "now": 1794549600000
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/livez",
+    "headers": {},
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "text/plain;charset=UTF-8",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "text": "ok"
+}

@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/app/api/accounts",
+    "headers": {},
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "accounts": [
+      {
+        "id": "vorneo",
+        "label": "vorneo",
+        "policy": {
+          "timezone": "Asia/Makassar",
+          "media": "all",
+          "groups": true
+        },
+        "scopes": [
+          "read",
+          "triage"
+        ],
+        "health": {
+          "ok": true,
+          "socket": "open",
+          "stale": false,
+          "socketAt": 1794538800000,
+          "heartbeatAt": 1794549360000,
+          "lastEventAt": 1794549600000
+        },
+        "counts": {
+          "unanswered": 5,
+          "snoozed": 1,
+          "all": 23
+        }
+      }
+    ],
+    "now": 1794549600000
+  }
+}

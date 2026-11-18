@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/chats?tab=unanswered&limit=2&cursor=2",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "chats": [
+      {
+        "id": 3,
+        "kind": "dm",
+        "jid": "6280000000203@s.whatsapp.net",
+        "waId": "6280000000203",
+        "lid": null,
+        "title": null,
+        "savedName": null,
+        "profileName": "Pak Gusti",
+        "lastMessageAt": 1794543960000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Harga 1,2 M nego",
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": "Pak Gusti",
+          "senderJid": null
+        },
+        "awaitingSince": 1794543900000,
+        "needsReply": true,
+        "unansweredCount": 2,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": null
+      },
+      {
+        "id": 4,
+        "kind": "dm",
+        "jid": "6280000000204@s.whatsapp.net",
+        "waId": "6280000000204",
+        "lid": null,
+        "title": null,
+        "savedName": null,
+        "profileName": "Pembeli Uji",
+        "lastMessageAt": 1794547320000,
+        "lastPreview": {
+          "type": "audio",
+          "body": null,
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": true,
+          "senderName": "Pembeli Uji",
+          "senderJid": null
+        },
+        "awaitingSince": 1794547200000,
+        "needsReply": true,
+        "unansweredCount": 2,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": null
+      }
+    ],
+    "nextCursor": "4",
+    "counts": {
+      "unanswered": 5,
+      "snoozed": 1,
+      "all": 23
+    },
+    "now": 1794549600000
+  }
+}

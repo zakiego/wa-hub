@@ -1,0 +1,88 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/chats/1",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "chat": {
+      "id": 1,
+      "kind": "dm",
+      "jid": "6280000000201@s.whatsapp.net",
+      "waId": "6280000000201",
+      "lid": null,
+      "title": null,
+      "savedName": "Bu Rahmah (Kayutangi)",
+      "profileName": "Hj. Rahmah",
+      "lastMessageAt": 1794456180000,
+      "lastPreview": {
+        "type": "text",
+        "body": "Kalau masih, boleh minta foto bagian dapur",
+        "direction": "in",
+        "revoked": false,
+        "voiceNote": false,
+        "senderName": "Hj. Rahmah",
+        "senderJid": null
+      },
+      "awaitingSince": 1794456000000,
+      "needsReply": true,
+      "unansweredCount": 2,
+      "state": "open",
+      "stateAt": null,
+      "snoozedUntil": null,
+      "avatarKey": null
+    },
+    "messages": [
+      {
+        "id": 1,
+        "waMessageId": "3EB00000000000000001",
+        "direction": "in",
+        "origin": "customer",
+        "senderJid": null,
+        "senderName": "Hj. Rahmah",
+        "type": "text",
+        "body": "Assalamualaikum, rumah di Jl. A. Yani km 7 yang 2 lantai masih ada?",
+        "originalBody": null,
+        "editedAt": null,
+        "revokedAt": null,
+        "sentAt": 1794456000000,
+        "quoted": null,
+        "media": null,
+        "reactions": []
+      },
+      {
+        "id": 2,
+        "waMessageId": "3EB00000000000000002",
+        "direction": "in",
+        "origin": "customer",
+        "senderJid": null,
+        "senderName": "Hj. Rahmah",
+        "type": "text",
+        "body": "Kalau masih, boleh minta foto bagian dapur",
+        "originalBody": null,
+        "editedAt": null,
+        "revokedAt": null,
+        "sentAt": 1794456180000,
+        "quoted": null,
+        "media": null,
+        "reactions": []
+      }
+    ],
+    "hasOlder": false,
+    "hasNewer": false,
+    "events": [],
+    "refs": [],
+    "now": 1794549600000
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/chats",
+    "headers": {},
+    "body": null
+  },
+  "status": 401,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": "Bearer realm=\"wa-hub\"",
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "error": "unauthorized"
+  }
+}

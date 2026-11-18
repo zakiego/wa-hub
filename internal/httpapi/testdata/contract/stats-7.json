@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/stats?days=7",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "days": 7,
+    "from": 1793980800000,
+    "businessHours": {
+      "open": 8,
+      "close": 21,
+      "tz": "Asia/Makassar"
+    },
+    "totals": {
+      "in": 17,
+      "out": 6,
+      "newChats": 8,
+      "medianResponseMs": 1440000,
+      "responses": 4,
+      "waitingOver2h": 2
+    },
+    "historyPending": 3,
+    "series": [
+      {
+        "day": "2026-11-07",
+        "in": 1,
+        "out": 1,
+        "newChats": 0,
+        "medianResponseMs": 1980000,
+        "responses": 1
+      },
+      {
+        "day": "2026-11-08",
+        "in": 0,
+        "out": 0,
+        "newChats": 0,
+        "medianResponseMs": null,
+        "responses": 0
+      },
+      {
+        "day": "2026-11-09",
+        "in": 1,
+        "out": 1,
+        "newChats": 0,
+        "medianResponseMs": 1620000,
+        "responses": 1
+      },
+      {
+        "day": "2026-11-10",
+        "in": 0,
+        "out": 0,
+        "newChats": 0,
+        "medianResponseMs": null,
+        "responses": 0
+      },
+      {
+        "day": "2026-11-11",
+        "in": 2,
+        "out": 1,
+        "newChats": 1,
+        "medianResponseMs": 1260000,
+        "responses": 1
+      },
+      {
+        "day": "2026-11-12",
+        "in": 2,
+        "out": 1,
+        "newChats": 2,
+        "medianResponseMs": null,
+        "responses": 0
+      },
+      {
+        "day": "2026-11-13",
+        "in": 11,
+        "out": 2,
+        "newChats": 5,
+        "medianResponseMs": 1200000,
+        "responses": 1
+      }
+    ]
+  }
+}

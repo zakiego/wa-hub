@@ -1,0 +1,164 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/chats?tab=all&limit=5&cursor=1794538800000%3A6",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "chats": [
+      {
+        "id": 2,
+        "kind": "dm",
+        "jid": "6280000000202@s.whatsapp.net",
+        "waId": "6280000000202",
+        "lid": null,
+        "title": null,
+        "savedName": null,
+        "profileName": "Andi Saputra",
+        "lastMessageAt": 1794538260000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Saya rencana survei hari Sabtu",
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": "Andi Saputra",
+          "senderJid": null
+        },
+        "awaitingSince": 1794538080000,
+        "needsReply": true,
+        "unansweredCount": 3,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": null
+      },
+      {
+        "id": 8,
+        "kind": "dm",
+        "jid": "6280000000208@s.whatsapp.net",
+        "waId": "6280000000208",
+        "lid": null,
+        "title": null,
+        "savedName": null,
+        "profileName": "Yusuf",
+        "lastMessageAt": 1794520800000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Minta pricelist kavling Sungai Tabuk",
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": "Yusuf",
+          "senderJid": null
+        },
+        "awaitingSince": 1794520800000,
+        "needsReply": true,
+        "unansweredCount": 1,
+        "state": "snoozed",
+        "stateAt": 1794549000000,
+        "snoozedUntil": 1794607200000,
+        "avatarKey": "avatars/vorneo/7cd86fdd7f3446d7487f4b12d35a7727aae4e63ffdab5ceb3db646860a5c8e31"
+      },
+      {
+        "id": 1,
+        "kind": "dm",
+        "jid": "6280000000201@s.whatsapp.net",
+        "waId": "6280000000201",
+        "lid": null,
+        "title": null,
+        "savedName": "Bu Rahmah (Kayutangi)",
+        "profileName": "Hj. Rahmah",
+        "lastMessageAt": 1794456180000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Kalau masih, boleh minta foto bagian dapur",
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": "Hj. Rahmah",
+          "senderJid": null
+        },
+        "awaitingSince": 1794456000000,
+        "needsReply": true,
+        "unansweredCount": 2,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": null
+      },
+      {
+        "id": 7,
+        "kind": "dm",
+        "jid": "6280000000207@s.whatsapp.net",
+        "waId": "6280000000207",
+        "lid": null,
+        "title": null,
+        "savedName": null,
+        "profileName": "Pak Hendra",
+        "lastMessageAt": 1794376800000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Ok makasih infonya",
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": "Pak Hendra",
+          "senderJid": null
+        },
+        "awaitingSince": 1794376800000,
+        "needsReply": true,
+        "unansweredCount": 1,
+        "state": "done",
+        "stateAt": 1794546000000,
+        "snoozedUntil": null,
+        "avatarKey": "avatars/vorneo/7410533b4bebcd21a7f7ac85a792fc3245c56454204d18ca0173fae16d7c3350"
+      },
+      {
+        "id": 10,
+        "kind": "dm",
+        "jid": "6280000000209@s.whatsapp.net",
+        "waId": "6280000000209",
+        "lid": null,
+        "title": null,
+        "savedName": null,
+        "profileName": "Calon pembeli 2",
+        "lastMessageAt": 1794370860000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Silakan, Pak/Bu",
+          "direction": "out",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": null,
+          "senderJid": null
+        },
+        "awaitingSince": null,
+        "needsReply": false,
+        "unansweredCount": 0,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": null
+      }
+    ],
+    "nextCursor": "1794370860000:10",
+    "counts": {
+      "unanswered": 5,
+      "snoozed": 1,
+      "all": 23
+    },
+    "now": 1794549600000
+  }
+}
