@@ -116,7 +116,7 @@ export function chatName(c: Pick<Chat, "kind" | "title" | "savedName" | "profile
 }
 
 export function initials(name: string): string {
-  const words = name.replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
+  const words = name.replace(/\(.*?\)/g, " ").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter((w) => /^\p{L}/u.test(w));
   if (words.length === 0) return "";
   const first = [...words[0]!][0] ?? "";
   const last = words.length > 1 ? ([...words.at(-1)!][0] ?? "") : "";

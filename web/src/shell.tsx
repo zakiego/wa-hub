@@ -39,7 +39,7 @@ function AccountSwitcher({ accounts, current, route }: { accounts: Account[]; cu
       </SelectTrigger>
       <SelectContent
         sideOffset={6}
-        className="popup z-50 w-(--anchor-width) min-w-56 rounded-lg bg-control p-1.5 shadow-[0_0_0_1px_var(--line),var(--shadow-lg)] outline-none"
+        className="popup switcher z-50 w-(--anchor-width) min-w-56 rounded-lg bg-control p-1.5 shadow-[0_0_0_1px_var(--line),var(--shadow-lg)] outline-none"
       >
         {accounts.map((a) => (
           <SelectItem

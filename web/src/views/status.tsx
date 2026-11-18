@@ -45,7 +45,7 @@ function SyncRow({ label, done, total, doneText }: { label: string; done: number
         <ProgressLabel className="text-label">{label}</ProgressLabel>
         <ProgressValue className="text-text tabular-nums" />
         <ProgressTrack className="col-span-2 h-1.5 overflow-hidden rounded-full bg-fill">
-          <ProgressIndicator className="h-full rounded-full bg-brand transition-[width] duration-300 motion-reduce:transition-none" />
+          <ProgressIndicator className="h-full rounded-full bg-brand transition-[width] duration-200 ease-out motion-reduce:transition-none" />
         </ProgressTrack>
       </Progress>
     </div>

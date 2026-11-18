@@ -281,7 +281,7 @@ export function ThreadView({
         <IconButton
           variant="secondary"
           aria-label="Ke pesan terbaru"
-          className="absolute right-4 bottom-[4.5rem] z-20 size-9 rounded-full shadow-lg"
+          className="fade-in absolute right-4 bottom-[4.5rem] z-20 size-9 rounded-full shadow-lg"
           onClick={() => {
             if (hasNewer) navigate(newestHref, { replace: true });
             else scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });

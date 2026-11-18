@@ -162,6 +162,36 @@
     opacity: 0;
     scale: 0.95;
   }
+  /* Leaving is quicker than arriving; a tooltip right after another skips the fade. */
+  .popup[data-ending-style] {
+    transition-duration: 100ms;
+  }
+  .popup[data-instant] {
+    transition-duration: 0ms;
+  }
+  .switcher {
+    transition-duration: 100ms;
+  }
+  .disclose {
+    height: var(--collapsible-panel-height);
+    overflow: hidden;
+    transition:
+      height 200ms var(--ease-out),
+      opacity 200ms var(--ease-out);
+  }
+  .disclose:is([data-starting-style], [data-ending-style]) {
+    height: 0;
+    opacity: 0;
+  }
+  .fade-in {
+    transition:
+      opacity 150ms var(--ease-out),
+      scale 150ms var(--ease-out);
+    @starting-style {
+      opacity: 0;
+      scale: 0.95;
+    }
+  }
   .ring-edge {
     box-shadow:
       0 0 0 1px var(--line),
@@ -181,9 +211,10 @@
       background-position: -100% 0;
     }
   }
+  /* One entrance per list: the first rows cascade, the rest land with the sixth. */
   .list-enter {
-    animation: list-enter 300ms var(--ease-out) both;
-    animation-delay: calc(min(var(--i, 0), 10) * 50ms);
+    animation: list-enter 200ms var(--ease-out) both;
+    animation-delay: var(--delay, 0ms);
   }
   @keyframes list-enter {
     from {
@@ -193,6 +224,8 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .popup,
+    .disclose,
+    .fade-in,
     .list-enter,
     .skeleton {
       transition: none;

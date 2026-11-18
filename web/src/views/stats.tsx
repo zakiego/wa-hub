@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import type { ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from "recharts";
 import { useResource } from "../lib/api.ts";
-import { duration, num, zoneLabel } from "../lib/format.ts";
+import { compact, duration, num, zoneLabel } from "../lib/format.ts";
 import { href, linkClick, navigate } from "../lib/router.ts";
 import type { Account, Stats } from "../lib/types.ts";
 import { Button } from "../ui/button.tsx";
@@ -169,10 +169,10 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
               ) : (
                 <div role="img" aria-label={`Pesan per hari: ${num(t.in)} masuk, ${num(t.out)} balasan`} className="h-60 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={series} barGap={2} barCategoryGap={series.length > 40 ? "15%" : "25%"} margin={{ top: 4, right: 0, bottom: 0, left: -12 }}>
+                    <BarChart data={series} barGap={2} barCategoryGap={series.length > 40 ? "15%" : "25%"} margin={{ top: 4, right: 0, bottom: 0, left: -8 }}>
                       <CartesianGrid vertical={false} stroke="var(--hairline)" strokeDasharray="3 3" />
                       <XAxis dataKey="day" tickFormatter={shortDay} tick={axis} tickLine={false} axisLine={false} minTickGap={24} />
-                      <YAxis allowDecimals={false} tick={axis} tickLine={false} axisLine={false} width={40} />
+                      <YAxis allowDecimals={false} tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={compact} />
                       <Tooltip cursor={{ fill: "var(--tint)" }} isAnimationActive={false} content={(p) => <Tip {...(p as TooltipContentProps<number, string>)} />} />
                       {SERIES.map((s) => (
                         <Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
@@ -206,7 +206,7 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
                 Tabel per hari
                 <CaretDownIcon aria-hidden="true" className="size-3.5 transition-transform duration-200 group-data-open:rotate-180 motion-reduce:transition-none" />
               </CollapsibleTrigger>
-              <CollapsiblePanel>
+              <CollapsiblePanel className="disclose">
                 <div className="mt-2 overflow-x-auto rounded-lg bg-surface ring-edge">
                   <table className="w-full text-sm tabular-nums">
                     <thead className="bg-canvas text-left text-[13px] text-subtle">

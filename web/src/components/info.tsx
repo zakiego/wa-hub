@@ -19,9 +19,9 @@ function eventTitle(e: ChatEvent, now: number, tz: string): string {
   try {
     const b = JSON.parse(e.body ?? "{}") as { to?: string; until?: number | null };
     const label = STATE_TEXT[b.to ?? ""] ?? b.to ?? "";
-    return b.to === "snoozed" && b.until ? `${label} sampai ${stamp(b.until, now, tz)}` : label;
+    return b.to === "snoozed" && b.until ? `${label} sampai ${stamp(b.until, now, tz)}` : label || "Status diubah";
   } catch {
-    return e.body ?? "";
+    return "Status diubah";
   }
 }
 
@@ -97,7 +97,7 @@ function Refs({ account, chat, refs, onRefs }: { account: string; chat: Chat; re
           <PlusIcon aria-hidden="true" className="size-3.5" />
           Tambah referensi
         </CollapsibleTrigger>
-        <CollapsiblePanel>
+        <CollapsiblePanel className="disclose">
           <form
             className="flex flex-col gap-4"
             onSubmit={(e) => {

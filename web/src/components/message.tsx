@@ -106,7 +106,7 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
               Versi awal
               <CaretDownIcon aria-hidden="true" className="size-3 transition-transform duration-200 ease-out group-data-open:rotate-180 motion-reduce:transition-none" />
             </CollapsibleTrigger>
-            <CollapsiblePanel className="w-full">
+            <CollapsiblePanel className="disclose w-full">
               <p className="rounded-md bg-recessed px-2 py-1 text-[13px] break-words whitespace-pre-wrap text-label [overflow-wrap:anywhere]">
                 {m.originalBody || "(kosong)"}
               </p>

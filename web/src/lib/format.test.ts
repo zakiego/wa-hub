@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { chatName, dayLabel, fromLocalInput, listTime, previewBody, snippetParts, snoozePresets, stamp, toLocalInput, waitingFor, waNumber, zoneLabel } from "./format.ts";
+import { chatName, dayLabel, initials, fromLocalInput, listTime, previewBody, snippetParts, snoozePresets, stamp, toLocalInput, waitingFor, waNumber, zoneLabel } from "./format.ts";
 
 // 2026-11-18 14:00 WITA, a Wednesday.
 const NOW = Date.parse("2026-11-18T06:00:00Z");
@@ -60,4 +60,11 @@ test("previews, waits and snippets", () => {
     { text: "Banjar", hit: true },
     { text: "baru", hit: false },
   ]);
+});
+
+test("initials skip digits, emoji and parentheses", () => {
+  expect(initials("Hj. Siti Nurhaliza (Kayutangi, kavling 7)")).toBe("HN");
+  expect(initials("🦊 Fox Properti")).toBe("FP");
+  expect(initials("王秀英")).toBe("王");
+  expect(initials("+62 812")).toBe("");
 });

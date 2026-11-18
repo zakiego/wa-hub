@@ -18,7 +18,35 @@ const MESSAGES: Record<number, string> = {
   503: "Server belum siap",
 };
 
+/** break-ui's data switch (dev builds only): `?data=worst` or `?data=empty`, kept for the tab. */
+export function readDevData(): "demo" | "worst" | "empty" {
+  if (!import.meta.env.DEV || import.meta.env.VITEST || typeof window === "undefined") return "demo";
+  try {
+    const q = new URLSearchParams(location.search).get("data");
+    if (q === "worst" || q === "empty" || q === "demo") sessionStorage.setItem("wa-hub:data", q);
+    const v = sessionStorage.getItem("wa-hub:data");
+    return v === "worst" || v === "empty" ? v : "demo";
+  } catch {
+    return "demo";
+  }
+}
+
+export function setDevData(mode: "demo" | "worst" | "empty") {
+  try {
+    sessionStorage.setItem("wa-hub:data", mode);
+  } catch {
+    // Private mode: the URL below still carries it.
+  }
+  const url = new URL(location.href);
+  url.searchParams.set("data", mode);
+  location.assign(url);
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  if (import.meta.env.DEV && readDevData() !== "demo") {
+    const { answer } = await import("../dev/fixtures.ts");
+    return answer(readDevData(), path, init) as T;
+  }
   let res: Response;
   try {
     res = await fetch(API + path, {

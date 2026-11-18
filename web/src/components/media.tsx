@@ -73,9 +73,9 @@ function ImageView({ src, ratio, sticker }: { src: string; ratio: number; sticke
       <DialogTrigger
         aria-label={sticker ? "Buka stiker" : "Buka foto"}
         className="block cursor-zoom-in overflow-hidden rounded-md outline-none focus-visible:outline-2 focus-visible:outline-brand"
-        style={{ width: sticker ? "8rem" : `min(100%, ${(18 * Math.min(ratio, 1.6)).toFixed(2)}rem, 20rem)` }}
+        style={{ width: sticker ? "8rem" : `min(100%, ${Math.max(10, Math.min(18 * ratio, 20)).toFixed(2)}rem)` }}
       >
-        <img src={src} alt="" loading="lazy" decoding="async" draggable={false} className="block h-auto w-full bg-recessed object-cover" style={{ aspectRatio: String(ratio) }} />
+        <img src={src} alt="" loading="lazy" decoding="async" draggable={false} className="fade-in block max-h-[22rem] w-full bg-recessed object-cover" style={{ aspectRatio: String(ratio) }} />
       </DialogTrigger>
       <DialogBackdrop className="fixed inset-0 z-40 bg-black/85 transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none" />
       <DialogContent className="popup fixed inset-0 z-50 flex items-center justify-center p-4 outline-none [--transform-origin:center] md:p-12">
@@ -116,7 +116,7 @@ function AudioPlayer({ src, seconds, voiceNote }: { src: string; seconds: number
       <BaseButton
         aria-label={playing ? `Jeda ${name}` : `Putar ${name}`}
         onClick={() => (playing ? audio.current?.pause() : void audio.current?.play())}
-        className="flex size-9 shrink-0 cursor-default items-center justify-center rounded-full bg-strong text-canvas outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[0.97] motion-reduce:active:scale-100"
+        className="flex size-9 shrink-0 cursor-default items-center justify-center rounded-full bg-strong text-canvas outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
       >
         {playing ? <PauseIcon weight="fill" className="size-4" /> : <PlayIcon weight="fill" className="size-4 translate-x-px" />}
       </BaseButton>

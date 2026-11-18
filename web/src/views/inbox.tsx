@@ -19,9 +19,11 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: "snoozed", label: "Ditunda" },
 ];
 
+const STAGGER = [0, 30, 55, 75, 90, 100];
+
 const ROW = "flex min-h-[68px] cursor-default items-center gap-3 px-4 outline-none data-highlighted:bg-tint hover:bg-tint data-selected:bg-recessed";
 
-function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Chat; now: number; tz: string; tab: Tab; i: number }) {
+function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Chat; now: number; tz: string; tab: Tab; i?: number }) {
   const p = chat.lastPreview;
   const snoozed = isSnoozed(chat, now);
   const waiting = chat.needsReply && chat.unansweredCount > 0 && !snoozed && chat.state !== "done";
@@ -37,7 +39,7 @@ function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Ch
           ? listTime(chat.lastMessageAt, now, tz)
           : "";
   return (
-    <ListboxItem value={String(chat.id)} label={name} className={clsx(ROW, "list-enter")} style={{ "--i": i } as CSSProperties}>
+    <ListboxItem value={String(chat.id)} label={name} className={clsx(ROW, i != null && "list-enter")} style={i != null ? ({ "--delay": `${STAGGER[Math.min(i, STAGGER.length - 1)]}ms` } as CSSProperties) : undefined}>
       <ChatAvatar account={account} chat={chat} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-3">
         <span className="flex items-baseline gap-2">
@@ -229,8 +231,8 @@ function SearchResults({ account, tz, q, activeId }: { account: string; tz: stri
             onValueChange={(v) => v && navigate(href(account, `chat/${v}`, { q }))}
             className="flex flex-col outline-none"
           >
-            {chats.map((c, i) => (
-              <ChatRow key={c.id} account={account} chat={c} now={now} tz={tz} tab="all" i={i} />
+            {chats.map((c) => (
+              <ChatRow key={c.id} account={account} chat={c} now={now} tz={tz} tab="all" />
             ))}
           </Listbox>
         </>
@@ -249,15 +251,14 @@ function SearchResults({ account, tz, q, activeId }: { account: string; tz: stri
             }}
             className="flex flex-col outline-none"
           >
-            {messages.map((m, i) => {
+            {messages.map((m) => {
               const name = m.chat ? chatName(m.chat) : "Chat";
               return (
                 <ListboxItem
                   key={m.id}
                   value={String(m.id)}
                   label={name}
-                  className="list-enter flex cursor-default flex-col gap-1 px-4 py-3 outline-none hover:bg-tint data-highlighted:bg-tint"
-                  style={{ "--i": i } as CSSProperties}
+                  className="flex cursor-default flex-col gap-1 px-4 py-3 outline-none hover:bg-tint data-highlighted:bg-tint"
                 >
                   <span className="flex items-baseline gap-2">
                     <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong">{name}</span>
