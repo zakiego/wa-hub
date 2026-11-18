@@ -48,8 +48,10 @@ import (
 	"github.com/zakiego/wa-hub/internal/accounts"
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/jsstr"
+	"github.com/zakiego/wa-hub/internal/mcpserver"
 	"github.com/zakiego/wa-hub/internal/objects"
 	"github.com/zakiego/wa-hub/internal/queries"
+	"github.com/zakiego/wa-hub/internal/reader"
 	"github.com/zakiego/wa-hub/internal/stats"
 	"github.com/zakiego/wa-hub/internal/tokens"
 )
@@ -72,8 +74,11 @@ type Options struct {
 	// DevIdentity is dev only: /app/api treats its callers as this email,
 	// with no Access. Refused when Access is set.
 	DevIdentity string
-	Now         func() int64
-	Log         func(string)
+	// Reader reads documents and voice notes for MCP's get_media; nil serves
+	// images and text only.
+	Reader reader.Reader
+	Now    func() int64
+	Log    func(string)
 }
 
 // What a media answer passes on; nothing else goes back.
@@ -87,6 +92,7 @@ var (
 type app struct {
 	o    Options
 	byID map[string]*AccountCtx
+	mcp  http.Handler
 }
 
 // New builds the handler. It fails when Access and DevIdentity are both set.
@@ -101,9 +107,13 @@ func New(o Options) (http.Handler, error) {
 		o.Log = func(l string) { log.Println(l) }
 	}
 	a := &app{o: o, byID: map[string]*AccountCtx{}}
+	mo := mcpserver.Options{Reader: o.Reader, Now: o.Now}
 	for i := range o.Accounts {
-		a.byID[o.Accounts[i].Account.ID] = &o.Accounts[i]
+		c := &o.Accounts[i]
+		a.byID[c.Account.ID] = c
+		mo.Accounts = append(mo.Accounts, mcpserver.Account{Account: c.Account, DB: c.DB, Objects: c.Objects})
 	}
+	a.mcp = mcpserver.Handler(mo)
 	return a, nil
 }
 
@@ -237,8 +247,6 @@ func (a *app) logLine(r *http.Request, status int, st *state) {
 	a.o.Log(fmt.Sprintf("[api] %s %s %d %s%s", r.Method, r.URL.Path, status, who, actor))
 }
 
-func isJSSpace(r rune) bool { return queries.TrimJS(string(r)) == "" }
-
 // bearer checks a wa-hub token.
 func (a *app) bearer(next handler) handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
@@ -248,7 +256,7 @@ func (a *app) bearer(next handler) handler {
 		got := r.Header.Get("authorization")
 		if len(got) >= 6 && strings.EqualFold(got[:6], "bearer") {
 			rest := got[6:]
-			if trimmed := strings.TrimLeftFunc(rest, isJSSpace); trimmed != rest {
+			if trimmed := strings.TrimLeftFunc(rest, queries.IsJSSpace); trimmed != rest {
 				got = trimmed
 			}
 		}
@@ -327,6 +335,11 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) error {
 			return notFound(w)
 		}
 		return a.healthOne(w, r, segs[1])
+	case path == "/mcp":
+		return a.logged(a.bearer(func(w http.ResponseWriter, r *http.Request) error {
+			a.mcp.ServeHTTP(w, r)
+			return nil
+		}))(w, r)
 	case strings.HasPrefix(path, "/v1/"):
 		rest := strings.TrimPrefix(path, "/v1")
 		return a.logged(a.bearer(func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)

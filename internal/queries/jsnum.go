@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// isJSSpace is JavaScript's WhiteSpace and LineTerminator, what trim() and
-// Number() strip.
-func isJSSpace(r rune) bool {
+// IsJSSpace is JavaScript's WhiteSpace and LineTerminator: what \s, trim()
+// and Number() treat as space.
+func IsJSSpace(r rune) bool {
 	switch r {
 	case '\t', '\n', '\v', '\f', '\r', ' ', 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF:
 		return true
@@ -18,7 +18,7 @@ func isJSSpace(r rune) bool {
 }
 
 // TrimJS is JavaScript's String.prototype.trim.
-func TrimJS(s string) string { return strings.TrimFunc(s, isJSSpace) }
+func TrimJS(s string) string { return strings.TrimFunc(s, IsJSSpace) }
 
 var (
 	decimalRe = regexp.MustCompile(`^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$`)
