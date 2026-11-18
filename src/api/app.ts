@@ -5,6 +5,7 @@
  *   GET  /health, /health/:account               socket state and freshness, no token
  *
  *   /v1/...       a wa-hub bearer token (tokens.ts), scoped to accounts
+ *   /mcp          MCP over streamable HTTP, the same tokens (../mcp/server.ts)
  *   /app/api/...  the same routes for the dashboard, behind Cloudflare Access (access.ts)
  *
  *   GET    /accounts                              the accounts the caller may read
@@ -29,6 +30,8 @@ import type { Account } from "../shared/accounts.ts";
 import { tx, type Db } from "../shared/db.ts";
 import { requestMedia } from "../shared/media.ts";
 import { OBJECT_KEY, type ObjectStore } from "../shared/objects.ts";
+import { createMcp } from "../mcp/server.ts";
+import type { MediaReader } from "../mcp/reader.ts";
 import type { AccessVerifier } from "./access.ts";
 import { chatEvents, chatMessages, counts, externalRefs, getChat, health, listChats, PAGE_SIZE, search, status } from "./queries.ts";
 import { stats } from "./stats.ts";
@@ -44,6 +47,8 @@ export type AppOptions = {
   access?: AccessVerifier | null;
   /** Dev only: treat /app/api callers as this email, with no Access. Refused when access is set. */
   devIdentity?: string | null;
+  /** Reads documents and voice notes for MCP's get_media; null serves images and text only. */
+  reader?: MediaReader | null;
   now?: () => number;
   log?: (line: string) => void;
 };
@@ -97,13 +102,20 @@ export function createApp(opts: AppOptions) {
     log(`[api] ${c.req.method} ${c.req.path} ${c.res.status} ${p ? `${p.kind}=${p.name}` : "-"}${c.get("actor") ? ` actor=${c.get("actor")}` : ""}`);
   };
 
-  app.use("/v1/*", logged, async (c, next) => {
+  const bearer: MiddlewareHandler<Env> = async (c, next) => {
     if (opts.tokens.count() === 0) return c.json({ error: "no wa-hub tokens are configured" }, 503);
     const got = (c.req.header("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
     const principal = got ? opts.tokens.verify(got) : null;
-    if (!principal) return c.json({ error: "unauthorized" }, 401);
+    if (!principal) return c.json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="wa-hub"' });
     c.set("principal", principal);
     await next();
+  };
+  app.use("/v1/*", logged, bearer);
+
+  const mcp = createMcp({ accounts: opts.accounts, reader: opts.reader ?? null, now });
+  app.all("/mcp", logged, bearer, (c) => {
+    const p = c.get("principal");
+    return mcp.fetch(c.req.raw, { authInfo: { token: "", clientId: p.name, scopes: [...p.scopes], extra: { principal: p } } });
   });
 
   app.use("/app/api/*", logged, async (c, next) => {

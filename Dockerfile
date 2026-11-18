@@ -22,6 +22,7 @@ USER node
 
 FROM base AS api
 COPY --chown=node:node src/api ./src/api
+COPY --chown=node:node src/mcp ./src/mcp
 ENV PORT=3000 HOST=0.0.0.0
 EXPOSE 3000
 CMD ["node", "src/api/main.ts"]
