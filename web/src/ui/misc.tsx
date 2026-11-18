@@ -1,9 +1,10 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@ui-sdk/react/avatar";
 import { Toast, ToastAction, ToastRegion, ToastTitle } from "@ui-sdk/react/toast";
-import { UserIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { CloudSlashIcon, UserIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
-import type { ReactNode } from "react";
+import { Component, type ReactNode } from "react";
 import { mediaUrl } from "../lib/api.ts";
+import { Button } from "./button.tsx";
 import { chatName, initials } from "../lib/format.ts";
 import type { Chat } from "../lib/types.ts";
 
@@ -91,9 +92,25 @@ export function ThreadSkeleton() {
     <div aria-busy="true" aria-label="Memuat pesan" className="mx-auto flex max-w-3xl flex-col justify-end gap-3 pt-10">
       {BUBBLES.map((b) => (
         <span key={b.w} className={clsx("flex", b.out ? "justify-end" : "justify-start")}>
-          <span className="skeleton block h-9 rounded-2xl" style={{ width: b.w }} />
+          <span className="skeleton block h-9 rounded-[14px]" style={{ width: b.w }} />
         </span>
       ))}
     </div>
   );
+}
+
+// A lazy page whose file is gone (a deploy since this tab opened) offers a reload instead of a blank screen.
+export class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <Empty icon={<CloudSlashIcon />} action={<Button onClick={() => location.reload()}>Muat ulang</Button>}>
+        Halaman gagal dimuat
+      </Empty>
+    );
+  }
 }

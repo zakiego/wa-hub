@@ -12,7 +12,7 @@ import { chatName, compact, isSnoozed, LATE_MS, listTime, previewBody, snippetPa
 import { href, navigate } from "../lib/router.ts";
 import type { Account, Chat, ChatPage, SearchResult, Tab } from "../lib/types.ts";
 import { Button, buttonClass } from "../ui/button.tsx";
-import { ChatAvatar, Empty, Skeleton, ThreadSkeleton } from "../ui/misc.tsx";
+import { ChatAvatar, Empty, PageBoundary, Skeleton, ThreadSkeleton } from "../ui/misc.tsx";
 import { Kbd, PageHeader } from "../ui/page.tsx";
 import { MenuLine, MenuPopup } from "../ui/popups.tsx";
 
@@ -21,14 +21,15 @@ const ThreadView = lazy(() => loadThread().then((m) => ({ default: m.ThreadView 
 /** What the thread pane shows while its code loads: the same frame, empty. */
 function ThreadLoading() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-canvas">
-      <div className="flex h-[52px] shrink-0 items-center gap-3 border-b border-hairline bg-surface px-4">
-        <span className="skeleton block size-8 rounded-full" />
+    <div className="flex min-h-0 flex-1 flex-col bg-surface">
+      <div className="flex h-[52px] shrink-0 items-center gap-2.5 border-b border-hairline px-2 md:pr-3 md:pl-4">
+        <span className="skeleton block size-7 rounded-full" />
         <Skeleton className="w-32" />
       </div>
-      <div className="min-h-0 flex-1 px-3 md:px-8">
+      <div className="min-h-0 flex-1 px-3 md:px-6">
         <ThreadSkeleton />
       </div>
+      <div className="min-h-11 shrink-0 border-t border-hairline" />
     </div>
   );
 }
@@ -80,7 +81,7 @@ const STAGGER = [0, 30, 55, 75, 90, 100];
 
 // Rows sit inset with a rounded highlight, as in Linear's inbox. Hover and keyboard focus share one tint; the open chat gets a stronger one.
 const ROW =
-  "mx-1.5 flex min-h-14 cursor-default items-center gap-3 rounded-lg px-2.5 outline-none hover:bg-tint data-highlighted:bg-tint data-selected:bg-recessed data-highlighted:data-selected:bg-recessed";
+  "mx-1.5 flex min-h-14 cursor-default items-center gap-3 rounded-lg px-2.5 outline-none hover:bg-tint data-highlighted:bg-tint data-selected:bg-recessed data-highlighted:data-selected:bg-recessed focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-brand group-focus-visible/list:data-highlighted:outline-1 group-focus-visible/list:data-highlighted:-outline-offset-1 group-focus-visible/list:data-highlighted:outline-brand";
 
 function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Chat; now: number; tz: string; tab: Tab; i?: number }) {
   const p = chat.lastPreview;
@@ -169,7 +170,21 @@ function RowSkeletons() {
   );
 }
 
-function ChatList({ account, tz, view, activeId, onChats }: { account: string; tz: string; view: ListView; activeId: number | null; onChats: (chats: Chat[]) => void }) {
+function ChatList({
+  account,
+  tz,
+  view,
+  activeId,
+  onChats,
+  onStep,
+}: {
+  account: string;
+  tz: string;
+  view: ListView;
+  activeId: number | null;
+  onChats: (chats: Chat[]) => void;
+  onStep: (dir: 1 | -1) => void;
+}) {
   const { tab } = view;
   const path = chatsPath(account, view);
   const cached = peek<ChatPage>(path);
@@ -185,8 +200,14 @@ function ChatList({ account, tz, view, activeId, onChats }: { account: string; t
 
   useEffect(() => onChats(chats ?? []), [chats, onChats]);
   // J and K move the open chat; keep it in view without animating (it happens many times a minute).
+  // Only when the open chat changes (or first shows up), not on every poll or appended page.
+  const scrolledTo = useRef<number | null>(null);
   useEffect(() => {
-    if (activeId != null) box.current?.querySelector(`[data-chat="${activeId}"]`)?.scrollIntoView({ block: "nearest" });
+    if (activeId == null || scrolledTo.current === activeId) return;
+    const row = box.current?.querySelector(`[data-chat="${activeId}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block: "nearest" });
+    scrolledTo.current = activeId;
   }, [activeId, chats]);
 
   const loadFirst = useCallback(async () => {
@@ -259,13 +280,23 @@ function ChatList({ account, tz, view, activeId, onChats }: { account: string; t
   }
   const label = TABS.find((t) => t.id === tab)!.label;
   return (
-    <div ref={box}>
+    <div
+      ref={box}
+      // The list's typeahead would claim J or K whenever a chat name starts with one; here they move the open chat.
+      onKeyDownCapture={(e) => {
+        const k = e.key.toLowerCase();
+        if ((k !== "j" && k !== "k") || e.metaKey || e.ctrlKey || e.altKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onStep(k === "j" ? 1 : -1);
+      }}
+    >
       <Listbox
         aria-label={`Chat ${label.toLowerCase()}`}
         activation="manual"
         value={activeId != null ? String(activeId) : null}
         onValueChange={(v) => v && navigate(href(account, `chat/${v}`, listQuery(view)))}
-        className="flex flex-col gap-px py-1.5 outline-none"
+        className="group/list flex flex-col gap-px py-1.5 outline-none"
       >
         {chats.map((c, i) => (
           <ChatRow key={c.id} account={account} chat={c} now={now} tz={tz} tab={tab} i={animate.current ? i : undefined} />
@@ -522,22 +553,35 @@ export function InboxView({
   // J and K walk the list, as in Linear; after E or H the next chat opens (see TriageActions).
   const order = useRef<Chat[]>([]);
   const setOrder = useCallback((chats: Chat[]) => void (order.current = chats), []);
+  const openId = useRef(chatId);
+  openId.current = chatId;
   const open = (id: number) => navigate(href(account.id, `chat/${id}`, back));
   const step = (dir: 1 | -1) => {
+    if (q) return;
     const list = order.current;
-    const at = list.findIndex((c) => c.id === chatId);
+    const at = list.findIndex((c) => c.id === openId.current);
     const next = at < 0 ? list[dir > 0 ? 0 : list.length - 1] : list[at + dir];
     if (next) open(next.id);
   };
-  const advance = () => {
+  // After a keyboard triage of chat `from`: open its neighbour, unless J or K already moved on.
+  const advance = (from: number) => {
+    if (openId.current !== from) return;
     const list = order.current;
-    const at = list.findIndex((c) => c.id === chatId);
-    const next = at < 0 ? undefined : (list[at + 1] ?? list[at - 1]);
+    const at = list.findIndex((c) => c.id === from);
+    const next = at < 0 ? list.find((c) => c.id !== from) : (list[at + 1] ?? list[at - 1]);
     if (next) open(next.id);
     else navigate(href(account.id, "", back));
   };
-  useShortcut("j", () => step(1), { when: () => !q, description: "Chat berikutnya" });
-  useShortcut("k", () => step(-1), { when: () => !q, description: "Chat sebelumnya" });
+  const noMenu = () => !q && !document.activeElement?.closest('[role="menu"]');
+  useShortcut("j", () => step(1), { when: noMenu, description: "Chat berikutnya" });
+  useShortcut("k", () => step(-1), { when: noMenu, description: "Chat sebelumnya" });
+  // Warm the neighbours of the open chat, so J and K land on a painted thread.
+  useEffect(() => {
+    const list = order.current;
+    const at = list.findIndex((c) => c.id === chatId);
+    if (at < 0) return;
+    for (const c of [list[at + 1], list[at - 1]]) if (c) prefetch(threadPath(account.id, c.id), 30_000);
+  }, [chatId, account.id]);
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -579,12 +623,13 @@ export function InboxView({
           {q.length >= 1 ? (
             <SearchResults account={account.id} tz={tz} q={q} activeId={chatId} />
           ) : (
-            <ChatList key={chatsPath(account.id, view)} account={account.id} tz={tz} view={view} activeId={chatId} onChats={setOrder} />
+            <ChatList key={chatsPath(account.id, view)} account={account.id} tz={tz} view={view} activeId={chatId} onChats={setOrder} onStep={step} />
           )}
         </div>
       </section>
       <section aria-label="Chat" className={clsx("min-h-0 min-w-0 flex-1 flex-col", chatId == null ? "hidden md:flex" : "flex")}>
         {chatId != null ? (
+          <PageBoundary>
           <Suspense fallback={<ThreadLoading />}>
           <ThreadView
             key={`${chatId}:${around ?? ""}`}
@@ -601,6 +646,7 @@ export function InboxView({
             onAdvance={q ? undefined : advance}
           />
           </Suspense>
+          </PageBoundary>
         ) : (
           <div className="flex flex-1 items-center justify-center">
             <Empty

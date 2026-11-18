@@ -1,12 +1,12 @@
 import { CloudSlashIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useResource } from "./lib/api.ts";
 import { loadInbox, loadStats, loadStatus, warm, warmCode } from "./lib/paths.ts";
 import { href, navigate, parseRoute, useLocation } from "./lib/router.ts";
 import type { AccountList } from "./lib/types.ts";
 import { Shell } from "./shell.tsx";
 import { Button } from "./ui/button.tsx";
-import { Empty, Skeleton } from "./ui/misc.tsx";
+import { Empty, PageBoundary, Skeleton } from "./ui/misc.tsx";
 
 const InboxView = lazy(() => loadInbox().then((m) => ({ default: m.InboxView })));
 const StatsView = lazy(() => loadStats().then((m) => ({ default: m.StatsView })));
@@ -18,22 +18,6 @@ if (typeof location !== "undefined") {
   if (first.view === "inbox" || first.view === "home") warmCode("inbox");
   if (first.view === "inbox" && first.chatId != null) warmCode("chat");
   if (first.view === "stats" || first.view === "status") warmCode(first.view);
-}
-
-// A lazy page whose file is gone (a deploy since this tab opened) offers a reload instead of a blank screen.
-class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    if (!this.state.failed) return this.props.children;
-    return (
-      <Empty icon={<CloudSlashIcon />} action={<Button onClick={() => location.reload()}>Muat ulang</Button>}>
-        Halaman gagal dimuat
-      </Empty>
-    );
-  }
 }
 
 export function App() {

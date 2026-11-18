@@ -2,15 +2,15 @@ import { useCallback, useState, useSyncExternalStore } from "react";
 
 /** True while the media query matches; follows resizes. */
 export function useMediaQuery(query: string): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
       const mq = window.matchMedia(query);
       mq.addEventListener?.("change", onChange);
       return () => mq.removeEventListener?.("change", onChange);
     },
-    () => window.matchMedia(query).matches,
-    () => false,
+    [query],
   );
+  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
 }
 
 /** A yes/no preference kept in localStorage, like whether the info panel stays open. */

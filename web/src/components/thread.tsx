@@ -34,19 +34,24 @@ export function ThreadView({
   newestHref: string;
   onChanged: () => void;
   /** Called after a keyboard triage takes the chat out of the list, to open the next one. */
-  onAdvance?: () => void;
+  onAdvance?: (from: number) => void;
 }) {
   const first = useResource<ThreadData>(threadPath(account, chatId, around));
-  const [chat, setChat] = useState<Chat | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [events, setEvents] = useState<ChatEvent[]>([]);
-  const [refs, setRefs] = useState<ExternalRef[]>([]);
+  // A cached thread (warmed on hover or by J/K) paints on the first frame, without a skeleton in between.
+  const [chat, setChat] = useState<Chat | null>(() => first.data?.chat ?? null);
+  const [messages, setMessages] = useState<Message[]>(() => first.data?.messages ?? []);
+  const [events, setEvents] = useState<ChatEvent[]>(() => first.data?.events ?? []);
+  const [refs, setRefs] = useState<ExternalRef[]>(() => first.data?.refs ?? []);
   const [hasOlder, setHasOlder] = useState(false);
   const [hasNewer, setHasNewer] = useState(false);
   const [older, setOlder] = useState<"idle" | "loading" | "error">("idle");
   const [atBottom, setAtBottom] = useState(true);
   const [drawer, setDrawer] = useState(false);
-  const wide = useMediaQuery("(min-width: 1280px)");
+  const wide = useMediaQuery("(min-width: 1440px)");
+  // Crossing the breakpoint hands over from the drawer to the docked panel; don't leave a modal open behind it.
+  useEffect(() => {
+    if (wide) setDrawer(false);
+  }, [wide]);
   const [docked, setDocked] = useStoredFlag("wa-hub:info", true);
   const infoOpen = wide ? docked : drawer;
   const toggleInfo = () => (wide ? setDocked(!docked) : setDrawer(!drawer));
@@ -84,6 +89,18 @@ export function ThreadView({
     setHasNewer(d.hasNewer);
     landed.current = false;
   }, [first.data]);
+
+  // Opening a chat from the list moves focus into the thread, as in Linear. Left in the list, its
+  // typeahead would take J, K, E and H whenever a chat name starts with one.
+  const hasChat = chat != null;
+  useEffect(() => {
+    if (!hasChat) return;
+    // After the frame, since the list puts focus back on the chosen row once it handles the press.
+    const f = requestAnimationFrame(() => {
+      if (document.activeElement?.closest('[role="listbox"]')) scroller.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(f);
+  }, [hasChat]);
 
   // Open at the newest message, or centred on a search hit.
   useLayoutEffect(() => {
@@ -247,7 +264,8 @@ export function ThreadView({
             const b = e.currentTarget;
             setAtBottom(b.scrollHeight - b.scrollTop - b.clientHeight < 120);
           }}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5 md:px-6"
+          tabIndex={-1}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5 outline-none md:px-6"
         >
           {!chat ? (
             <ThreadSkeleton />
@@ -260,7 +278,7 @@ export function ThreadView({
                     Gagal memuat. Coba lagi
                   </Button>
                 )}
-                {!hasOlder && messages.length > 0 && <p className="text-xs text-placeholder">Awal percakapan yang tersimpan</p>}
+                {!hasOlder && messages.length > 0 && <p className="text-xs text-subtle">Awal percakapan yang tersimpan</p>}
               </div>
               {messages.length === 0 && <p className="py-10 text-center text-[13px] text-subtle">Belum ada pesan</p>}
               {messages.map((m, i) => {
@@ -324,10 +342,19 @@ export function ThreadView({
         </footer>
       </div>
 
-      {infoProps && wide && docked && (
-        <aside aria-label={infoTitle(infoProps.chat)} className="flex w-[300px] shrink-0 flex-col border-l border-hairline">
-          <InfoHeader chat={infoProps.chat} onClose={() => setDocked(false)} />
-          <InfoBody {...infoProps} />
+      {wide && docked && (
+        <aside aria-label={infoProps ? infoTitle(infoProps.chat) : "Info chat"} className="flex w-[300px] shrink-0 flex-col border-l border-hairline">
+          {infoProps ? (
+            <>
+              <InfoHeader chat={infoProps.chat} onClose={() => setDocked(false)} />
+              <InfoBody {...infoProps} />
+            </>
+          ) : (
+            <div aria-hidden="true" className="flex flex-col gap-3 px-4 pt-[70px]">
+              <Skeleton className="w-40" />
+              <Skeleton className="w-28" />
+            </div>
+          )}
         </aside>
       )}
       {infoProps && !wide && <ChatInfo open={drawer} onOpenChange={setDrawer} {...infoProps} />}

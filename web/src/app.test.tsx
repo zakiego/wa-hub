@@ -192,3 +192,34 @@ test("J and K walk the inbox, and E marks done then opens the next chat", async 
   await waitFor(() => expect(calls.find((c) => c.path.endsWith("/chats/1/state"))?.body).toEqual({ state: "done" }));
   await waitFor(() => expect(location.pathname).toBe("/app/vorneo/chat/2"));
 });
+
+test("after a click on a row, H still opens Tunda even when the chat name starts with H", async () => {
+  const user = userEvent.setup();
+  current = chat({ savedName: "Hendra" });
+  render(<App />);
+  await user.click(await screen.findByText("Hendra"));
+  await screen.findByText("Masih, Bu");
+  await screen.findByRole("button", { name: "Selesai" });
+  await waitFor(() => expect(document.activeElement?.closest('[role="listbox"]')).toBeNull());
+  await user.keyboard("h");
+  await screen.findByRole("menuitem", { name: /Besok pagi/ });
+});
+
+test("on a wide screen the info panel docks beside the thread and remembers being closed", async () => {
+  const before = window.matchMedia;
+  window.matchMedia = ((query: string) => ({ ...before(query), matches: query.includes("1440px") })) as typeof window.matchMedia;
+  localStorage.removeItem("wa-hub:info");
+  try {
+    history.replaceState(null, "", "/app/vorneo/chat/1");
+    render(<App />);
+    await screen.findByText("Masih, Bu");
+    expect(await screen.findByRole("complementary", { name: "Info kontak" })).toBeTruthy();
+    const close = await agent.act({ steps: [{ ref: "Info chat", action: "press" }] });
+    expect(close.ok, close.error?.message).toBe(true);
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Info kontak" })).toBeNull());
+    expect(localStorage.getItem("wa-hub:info")).toBe("0");
+  } finally {
+    window.matchMedia = before;
+    localStorage.removeItem("wa-hub:info");
+  }
+});

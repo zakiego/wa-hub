@@ -2,6 +2,7 @@ import { Menu, MenuTrigger } from "@ui-sdk/react/menu";
 import { toast } from "@ui-sdk/react/toast";
 import { ArrowCounterClockwiseIcon, BellSlashIcon, CheckCircleIcon } from "@phosphor-icons/react";
 import { useShortcut } from "@ui-sdk/react/shortcuts";
+import { clsx } from "clsx";
 import { useRef, useState } from "react";
 import { post } from "../lib/api.ts";
 import { fromLocalInput, isSnoozed, snoozePresets, stamp, toLocalInput, zoneLabel } from "../lib/format.ts";
@@ -35,23 +36,30 @@ export function TriageActions({
   chat: Chat;
   tz: string;
   onChat: (chat: Chat) => void;
-  onAdvance?: () => void;
+  onAdvance?: (from: number) => void;
 }) {
   const [custom, setCustom] = useState(false);
   const [until, setUntil] = useState("");
   const byKey = useRef(false);
+  const [instant, setInstant] = useState(false);
+  const pending = useRef(false);
   const now = Date.now();
   const path = `/accounts/${account}/chats/${chat.id}/state`;
   const closed = chat.state === "done" || isSnoozed(chat, now);
 
-  useShortcut("e", () => void apply(closed ? { state: "open" } : { state: "done" }, true, !closed), { description: closed ? "Buka lagi" : "Tandai selesai" });
+  useShortcut("e", () => void apply(closed ? { state: "open" } : { state: "done" }, true, !closed), {
+    description: closed ? "Buka lagi" : "Tandai selesai",
+    when: () => !pending.current && !document.activeElement?.closest('[role="menu"]'),
+  });
 
   async function apply(next: Change, undoable = true, advance = false) {
     const before: Change = isSnoozed(chat, Date.now()) ? { state: "snoozed", until: chat.snoozedUntil! } : { state: chat.state === "snoozed" ? "open" : chat.state };
+    if (pending.current) return;
+    pending.current = true;
     try {
       const res = await post<{ chat: Chat }>(path, next);
       onChat(res.chat);
-      if (advance) onAdvance?.();
+      if (advance) onAdvance?.(chat.id);
       if (!undoable) return;
       const title =
         next.state === "done" ? "Ditandai selesai" : next.state === "snoozed" ? `Ditunda sampai ${stamp(next.until!, Date.now(), tz)}` : "Dibuka lagi";
@@ -67,6 +75,8 @@ export function TriageActions({
       });
     } catch (e) {
       toast.error((e as Error).message);
+    } finally {
+      pending.current = false;
     }
   }
 
@@ -86,7 +96,10 @@ export function TriageActions({
     <>
       <Menu
         onOpenChange={(open, details) => {
-          if (open) byKey.current = details.reason === "shortcut";
+          if (!open) return;
+          byKey.current = details.reason === "shortcut";
+          // Opened from the keyboard, the menu shows at once: an action done many times a day doesn't animate.
+          setInstant(byKey.current);
         }}
         onAction={(v) => {
           if (v === "custom") {
@@ -103,7 +116,7 @@ export function TriageActions({
           <span className="max-sm:sr-only">Tunda</span>
           <KeyHint k="H" />
         </MenuTrigger>
-        <MenuPopup align="end">
+        <MenuPopup align="end" className={clsx(instant && "transition-none")}>
           {presets.map((p) => (
             <MenuRow key={p.id} value={p.id} label={p.label} className="justify-between gap-6">
               {p.label}
