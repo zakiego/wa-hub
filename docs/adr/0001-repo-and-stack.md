@@ -1,6 +1,6 @@
 # 0001: Repo and stack
 
-Date: 2026-11-18. Status: accepted.
+Date: 2026-11-18. Status: superseded by 0007 for the backend (the dashboard stack stands).
 
 ## Context
 
