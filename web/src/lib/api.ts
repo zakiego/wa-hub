@@ -146,9 +146,18 @@ export function useResource<T>(path: string | null, { poll, maxAge = 5_000 }: { 
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const last = useRef<T | null>(null);
 
-  useEffect(() => (path == null ? undefined : watch(path, rerender)), [path]);
-
   const entry = path != null ? cache.get(path) : undefined;
+  const seen = useRef(entry);
+  seen.current = entry;
+
+  useEffect(() => {
+    if (path == null) return;
+    const stop = watch(path, rerender);
+    // An answer (often a hover prefetch) can land between render and this subscription; don't miss it.
+    if (cache.get(path) !== seen.current) rerender();
+    return stop;
+  }, [path]);
+
   if (entry?.data !== undefined) last.current = entry.data as T;
   const data = (entry?.data as T | undefined) ?? last.current;
 
