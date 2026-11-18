@@ -2,9 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createClient, type Client, type InValue, type ResultSet, type Transaction } from "@libsql/client";
+import type { Account } from "./accounts.ts";
 import { MIGRATIONS } from "./schema.ts";
-
-export const ACCOUNT_ID = "vorneo";
 
 export type Row = Record<string, unknown>;
 export type Arg = InValue | undefined | null;
@@ -18,6 +17,8 @@ export type Sql = {
 
 export type Db = Sql & {
   readonly client: Client;
+  /** The one account this database holds (ADR 0002). */
+  readonly account: string;
   /** Where it points, for logs: the Lumbung database and branch, or the file. */
   readonly label: string;
   readonly remote: boolean;
@@ -43,30 +44,38 @@ export function secret(env: NodeJS.ProcessEnv, name: string, file: string): stri
   return null;
 }
 
-/** The Lumbung token: LUMBUNG_TOKEN, else the Docker secret lumbung-token. */
-export function lumbungToken(env: NodeJS.ProcessEnv): string | null {
-  return secret(env, "LUMBUNG_TOKEN", "lumbung-token");
+/** The env var for an account's Lumbung token: LUMBUNG_TOKEN_PERSONAL for `personal`. */
+export function tokenEnvName(account: string): string {
+  return `LUMBUNG_TOKEN_${account.toUpperCase().replace(/-/g, "_")}`;
 }
 
 /**
- * Lumbung when LUMBUNG_URL is set, a local file under DATA_DIR otherwise (dev and
- * tests). `branch` exists for the live store tests, which must never touch main.
+ * An account's Lumbung token (ADR 0002: one token per account): LUMBUNG_TOKEN_<ID>,
+ * else the Docker secret lumbung-token-<id>, else LUMBUNG_TOKEN for dev.
  */
-export function dbConfigFromEnv(env: NodeJS.ProcessEnv, opts: { branch?: string } = {}): DbConfig {
+export function lumbungToken(env: NodeJS.ProcessEnv, account: string): string | null {
+  return secret(env, tokenEnvName(account), `lumbung-token-${account}`) ?? secret(env, "LUMBUNG_TOKEN", "lumbung-token");
+}
+
+/**
+ * The account's Lumbung database when LUMBUNG_URL is set, a local file under
+ * DATA_DIR/<account>/ otherwise (dev and tests). `branch` exists for replay and the
+ * live store tests, which must never touch main.
+ */
+export function dbConfigFor(env: NodeJS.ProcessEnv, account: Account, opts: { branch?: string } = {}): DbConfig {
   if (env.LUMBUNG_URL) {
-    const database = env.LUMBUNG_DATABASE || "vorneo-wa";
     const branch = opts.branch ?? "main";
     return {
       // The trailing slash matters: the client resolves its paths against it, and
       // without it the branch is dropped.
-      url: `${env.LUMBUNG_URL.replace(/\/+$/, "")}/libsql/${encodeURIComponent(database)}/${encodeURIComponent(branch)}/`,
-      authToken: lumbungToken(env) ?? undefined,
-      label: `lumbung ${database}/${branch}`,
+      url: `${env.LUMBUNG_URL.replace(/\/+$/, "")}/libsql/${encodeURIComponent(account.database)}/${encodeURIComponent(branch)}/`,
+      authToken: lumbungToken(env, account.id) ?? undefined,
+      label: `lumbung ${account.database}/${branch}`,
       remote: true,
       maxRps: Number(env.LUMBUNG_MAX_RPS) || 20,
     };
   }
-  return fileConfig(`${env.DATA_DIR ?? "/data"}/inbox.db`);
+  return fileConfig(`${env.DATA_DIR ?? "/data"}/${account.id}/inbox.db`);
 }
 
 export function fileConfig(path: string): DbConfig {
@@ -184,7 +193,8 @@ function overTransaction(t: Transaction, pace: Pace | undefined): Sql {
   });
 }
 
-export async function openDb(cfg: DbConfig | string): Promise<Db> {
+/** Opens one account's database and brings its schema up to date. */
+export async function openDb(cfg: DbConfig | string, account: Pick<Account, "id" | "label">): Promise<Db> {
   const c = typeof cfg === "string" ? fileConfig(cfg) : cfg;
   if (!c.remote) mkdirSync(dirname(c.url.slice("file:".length)), { recursive: true });
   const client = createClient({
@@ -210,6 +220,7 @@ export async function openDb(cfg: DbConfig | string): Promise<Db> {
   };
   const db: Db = {
     client,
+    account: account.id,
     label: c.label,
     remote: c.remote,
     get: (sql, args) => queued((q) => q.get(sql, args)) as never,
@@ -221,7 +232,7 @@ export async function openDb(cfg: DbConfig | string): Promise<Db> {
   if (pace) paces.set(db, pace);
   // Persistent in the file, so once is enough: readers never block the writer.
   if (!c.remote) await db.run("PRAGMA journal_mode = WAL");
-  await migrate(db);
+  await migrate(db, account.label);
   return db;
 }
 
@@ -263,7 +274,7 @@ export async function tx<T>(db: Db, fn: (q: Sql) => Promise<T>): Promise<T> {
  *  transaction, so whichever starts second sees the first one's work and skips it.
  *  A database newer than this code refuses to open, so a rollback can't write
  *  into a schema it doesn't know. */
-export async function migrate(db: Db): Promise<void> {
+export async function migrate(db: Db, label: string): Promise<void> {
   await tx(db, async (q) => {
     const row = await q.get<{ user_version: number }>("PRAGMA user_version");
     const v = Number(row?.user_version ?? 0);
@@ -274,6 +285,6 @@ export async function migrate(db: Db): Promise<void> {
       for (const stmt of MIGRATIONS[i]!) await q.run(stmt);
     }
     if (v < MIGRATIONS.length) await q.run(`PRAGMA user_version = ${MIGRATIONS.length}`);
-    await q.run("INSERT OR IGNORE INTO accounts (id, label) VALUES (?, ?)", [ACCOUNT_ID, "Vorneo"]);
+    await q.run("INSERT OR IGNORE INTO accounts (id, label) VALUES (?, ?)", [db.account, label]);
   });
 }

@@ -14,11 +14,12 @@ process.on("exit", () => {
 });
 
 export function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "wa-inbox-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "wa-hub-test-"));
   dirs.push(dir);
   return dir;
 }
 
-export function freshDb(): Promise<Db> {
-  return openDb(join(tempDir(), "inbox.db"));
+/** One account's database, `vorneo` unless a test needs another. */
+export function freshDb(account = "vorneo"): Promise<Db> {
+  return openDb(join(tempDir(), "inbox.db"), { id: account, label: account });
 }

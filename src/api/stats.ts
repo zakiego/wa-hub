@@ -1,6 +1,7 @@
 /**
- * Statistik: per WITA day, messages in and out, new chats, and first-response time
- * counted in business hours (08:00 to 21:00 WITA, every day). Computed from the
+ * Stats: per local day, messages in and out, new chats, and first-response time
+ * counted in business hours. Day, zone and hours come from the account's policy
+ * (ADR 0005); the defaults are vorneo's, 08:00 to 21:00 WITA. Computed from the
  * messages table on request: a few thousand rows a month is nothing for SQLite.
  *
  * A chat counts as new on the day of its first message. That's known when the
@@ -12,28 +13,31 @@
  * The one per-message read pages through, since Lumbung caps the rows a single
  * statement returns and half a year of messages can pass that.
  */
+import { DEFAULT_POLICY, type Policy } from "../shared/accounts.ts";
 import type { Sql } from "../shared/db.ts";
+import { offsetMs } from "../shared/tz.ts";
 
 export const WITA_MS = 8 * 3_600_000;
-export const OPEN_HOUR = 8;
-export const CLOSE_HOUR = 21;
+export const OPEN_HOUR = DEFAULT_POLICY.businessHours.open;
+export const CLOSE_HOUR = DEFAULT_POLICY.businessHours.close;
+type Hours = { open: number; close: number };
 const DAY_MS = 86_400_000;
 const PAGE_ROWS = 5_000;
 
-/** `YYYY-MM-DD` of a moment, in WITA. */
-export function witaDay(t: number): string {
-  return new Date(t + WITA_MS).toISOString().slice(0, 10);
+/** `YYYY-MM-DD` of a moment, at a zone offset (WITA by default). */
+export function witaDay(t: number, offset = WITA_MS): string {
+  return new Date(t + offset).toISOString().slice(0, 10);
 }
 
 /** Milliseconds between two moments that fall inside business hours. */
-export function businessMs(start: number, end: number): number {
+export function businessMs(start: number, end: number, hours: Hours = DEFAULT_POLICY.businessHours, offset = WITA_MS): number {
   if (end <= start) return 0;
   let total = 0;
-  // Walk WITA days; a reply weeks later is still a handful of iterations.
-  let dayStart = Math.floor((start + WITA_MS) / DAY_MS) * DAY_MS - WITA_MS;
+  // Walk local days; a reply weeks later is still a handful of iterations.
+  let dayStart = Math.floor((start + offset) / DAY_MS) * DAY_MS - offset;
   while (dayStart < end) {
-    const open = dayStart + OPEN_HOUR * 3_600_000;
-    const close = dayStart + CLOSE_HOUR * 3_600_000;
+    const open = dayStart + hours.open * 3_600_000;
+    const close = dayStart + hours.close * 3_600_000;
     total += Math.max(0, Math.min(end, close) - Math.max(start, open));
     dayStart += DAY_MS;
   }
@@ -74,19 +78,29 @@ export function responseGaps(messages: Msg[]): Array<{ start: number; end: numbe
   return gaps;
 }
 
-export async function stats(db: Sql, account: string, opts: { days: number; now: number }) {
+export async function stats(
+  db: Sql,
+  account: string,
+  opts: { days: number; now: number; policy?: Pick<Policy, "timezone" | "businessHours"> },
+) {
+  const policy = opts.policy ?? DEFAULT_POLICY;
+  const hours = policy.businessHours;
+  // The offset in force now, used for the whole range: exact for zones without
+  // daylight saving (every Indonesian one), an hour off at a DST change otherwise.
+  const off = offsetMs(policy.timezone, opts.now);
+  const localDay = (t: number) => witaDay(t, off);
   const days = Math.min(Math.max(Math.floor(opts.days), 1), 180);
-  const todayStart = Math.floor((opts.now + WITA_MS) / DAY_MS) * DAY_MS - WITA_MS;
+  const todayStart = Math.floor((opts.now + off) / DAY_MS) * DAY_MS - off;
   const from = todayStart - (days - 1) * DAY_MS;
 
   const perDay = new Map<string, { day: string; in: number; out: number; newChats: number; responses: number[] }>();
   for (let t = from; t <= todayStart; t += DAY_MS) {
-    const day = witaDay(t);
+    const day = localDay(t);
     perDay.set(day, { day, in: 0, out: 0, newChats: 0, responses: [] });
   }
 
   const counts = await db.all<{ day: string; direction: string; n: number }>(
-    `SELECT date((m.sent_at + ${WITA_MS}) / 1000, 'unixepoch') AS day, m.direction, count(*) AS n
+    `SELECT date((m.sent_at + ${off}) / 1000, 'unixepoch') AS day, m.direction, count(*) AS n
      FROM messages m JOIN chats c ON c.id = m.chat_id
      WHERE m.account_id = ? AND c.kind = 'dm' AND m.sent_at >= ? AND m.type NOT IN ('reaction', 'system')
      GROUP BY day, m.direction`,
@@ -102,7 +116,7 @@ export async function stats(db: Sql, account: string, opts: { days: number; now:
   const firsts = await db.all<{ day: string; n: number }>(
     // SQLite takes the bare `origin` from the row min() picked, the first message's,
     // only while min() is the query's one aggregate.
-    `SELECT date((first + ${WITA_MS}) / 1000, 'unixepoch') AS day, count(*) AS n FROM (
+    `SELECT date((first + ${off}) / 1000, 'unixepoch') AS day, count(*) AS n FROM (
        SELECT min(m.sent_at) AS first, m.origin AS origin, c.backfill AS backfill
        FROM messages m JOIN chats c ON c.id = m.chat_id
        WHERE m.account_id = ? AND c.kind = 'dm' GROUP BY m.chat_id
@@ -132,9 +146,9 @@ export async function stats(db: Sql, account: string, opts: { days: number; now:
   const all: number[] = [];
   for (const g of responseGaps(msgs)) {
     if (g.start < from) continue;
-    const ms = businessMs(g.start, g.end);
+    const ms = businessMs(g.start, g.end, hours, off);
     all.push(ms);
-    perDay.get(witaDay(g.start))?.responses.push(ms);
+    perDay.get(localDay(g.start))?.responses.push(ms);
   }
 
   const waiting = (await db.get<{ n: number }>(
@@ -163,7 +177,7 @@ export async function stats(db: Sql, account: string, opts: { days: number; now:
   return {
     days,
     from,
-    businessHours: { open: OPEN_HOUR, close: CLOSE_HOUR, tz: "WITA" },
+    businessHours: { open: hours.open, close: hours.close, tz: policy.timezone },
     totals: {
       in: series.reduce((a, d) => a + d.in, 0),
       out: series.reduce((a, d) => a + d.out, 0),

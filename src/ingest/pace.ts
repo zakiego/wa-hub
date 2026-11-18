@@ -6,17 +6,16 @@
  * - A random gap between requests, never a fixed interval.
  * - A longer break after a random run of requests.
  * - Caps per hour and per day, for the whole account.
- * - Nothing at night (WITA), and the morning start drifts a little.
+ * - Nothing at night (the account's quiet hours), and the morning start drifts a little.
  *
  * Shared by every loop in the ingest process: each asks `wait()` before a request
  * and calls `sent()` right as it makes one.
  */
+import { offsetMs } from "../shared/tz.ts";
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** WITA is UTC+8, no daylight saving. */
-const WITA_OFFSET = 8 * HOUR;
 
 export type PaceOptions = {
   minGapMs: number;
@@ -28,9 +27,11 @@ export type PaceOptions = {
   breakMaxMs: number;
   perHour: number;
   perDay: number;
-  /** Quiet hours in WITA: from `quietFrom` o'clock to `quietUntil` o'clock. */
+  /** Quiet hours in the account's zone: from `quietFrom` o'clock to `quietUntil` o'clock. */
   quietFrom: number;
   quietUntil: number;
+  /** The account's IANA zone (ADR 0005). */
+  timezone: string;
   /** How far past `quietUntil` the morning start may drift. */
   morningJitterMs: number;
   random: () => number;
@@ -47,6 +48,7 @@ export const DEFAULT_PACE: Omit<PaceOptions, "random"> = {
   perDay: 400,
   quietFrom: 23,
   quietUntil: 6,
+  timezone: "Asia/Makassar",
   morningJitterMs: 30 * MINUTE,
 };
 
@@ -100,7 +102,7 @@ export class Pacer {
   private quietLeft(now: number): number {
     if (this.morning != null && now < this.morning) return this.morning - now;
     this.morning = null;
-    const t = (now + WITA_OFFSET) % DAY;
+    const t = (((now + offsetMs(this.o.timezone, now)) % DAY) + DAY) % DAY;
     const from = this.o.quietFrom * HOUR;
     const until = this.o.quietUntil * HOUR;
     let left = 0;

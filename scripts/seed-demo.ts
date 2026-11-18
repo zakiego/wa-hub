@@ -3,31 +3,34 @@
  * and for break-ui. No production data: every number is in the 62800000xxxx test
  * range and every name is made up.
  *
- *   node scripts/seed-demo.ts [path]          (default data/inbox.db, replaced)
- *   node scripts/seed-demo.ts --worst [path]  adds the worst cases: a 2,000-message
- *                                             thread, voice-note-only, Chinese names,
- *                                             no name at all, absurdly long text
+ *   node scripts/seed-demo.ts [--account id] [path]   default account vorneo, path
+ *                                                     data/<account>/inbox.db, replaced
+ *   node scripts/seed-demo.ts --worst ...             adds the worst cases: a 2,000-message
+ *                                                     thread, voice-note-only, Chinese names,
+ *                                                     no name at all, absurdly long text
  *
- * Media rows are marked stored under media/demo/ keys, and a photo and a short tone
- * go into the object store at those keys so the chat view can show them: the local
- * store next to the file (data/media-store) unless DATA_DIR or LUMBUNG_URL says
- * otherwise. The database is always the local file, never Lumbung.
+ * Media rows are marked stored under media/<account>/ keys, and a photo and a short
+ * tone go into the local object store next to the file (data/<account>/media-store)
+ * so the chat view can show them. Both are always local, never Lumbung.
+ * Seed each account in accounts.json to see the dashboard's account switcher.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { rmSync } from "node:fs";
+import { dirname } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { Store } from "../src/ingest/store.ts";
 import { openDb } from "../src/shared/db.ts";
-import { avatarKey, objectStoreFromEnv } from "../src/shared/objects.ts";
+import { avatarKey, createLocalStore } from "../src/shared/objects.ts";
 import { edit, image, key, long, reaction, revoke, text, upsert, voice } from "../test/fixtures.ts";
 
 const args = process.argv.slice(2);
 const worst = args.includes("--worst");
-const path = args.find((a) => !a.startsWith("--")) ?? "data/inbox.db";
+const at = args.indexOf("--account");
+const account = at >= 0 ? args[at + 1]! : "vorneo";
+const path = args.find((a, i) => !a.startsWith("--") && i !== at + 1) ?? `data/${account}/inbox.db`;
 for (const suffix of ["", "-wal", "-shm"]) rmSync(path + suffix, { force: true });
 
-const db = await openDb(path);
+const db = await openDb(path, { id: account, label: account[0]!.toUpperCase() + account.slice(1) });
 const store = new Store(db);
 const NOW = Date.now();
 const min = 60;
@@ -159,15 +162,14 @@ if (worst) {
   await store.ingest("messages.upsert", upsert([text(dm(p5), "Jadi bagaimana, Pak? Sudah 2000 pesan ini", ago(1), "Pak Panjang")]), NOW);
 }
 
-// Mark media as stored under keys shaped like real ones, in a "demo" account no
-// real object uses, and put a file at each key so the chat view has something to
-// load. The photo is a 1920x1080 press image from vorneo's public/ folder.
-const DEMO_IMAGE_KEY = `media/demo/2026/11/${"a".repeat(64)}`;
-const DEMO_AUDIO_KEY = `media/demo/2026/11/${"b".repeat(64)}`;
+// Mark media as stored under keys shaped like real ones, and put a file at each key
+// so the chat view has something to load. The photo is a made-up 1280x720 landscape.
+const DEMO_IMAGE_KEY = `media/${account}/2026/11/${"a".repeat(64)}`;
+const DEMO_AUDIO_KEY = `media/${account}/2026/11/${"b".repeat(64)}`;
 await db.run(
   `UPDATE media SET status = 'stored', object_key = CASE kind WHEN 'audio' THEN ? ELSE ? END,
      mime = CASE kind WHEN 'audio' THEN 'audio/wav' ELSE mime END,
-     width = CASE kind WHEN 'audio' THEN width ELSE 1920 END, height = CASE kind WHEN 'audio' THEN height ELSE 1080 END,
+     width = CASE kind WHEN 'audio' THEN width ELSE 1280 END, height = CASE kind WHEN 'audio' THEN height ELSE 720 END,
      seconds = CASE kind WHEN 'audio' THEN 3 ELSE seconds END, source = NULL, fetched_at = ?`,
   [DEMO_AUDIO_KEY, DEMO_IMAGE_KEY, NOW],
 );
@@ -176,8 +178,8 @@ await db.run(
   "UPDATE media SET status = 'failed', object_key = NULL, error = 'HTTP 500 from the CDN, 6 attempts' WHERE id = (SELECT max(id) FROM media WHERE kind = 'audio')",
 );
 
-const objects = objectStoreFromEnv({ ...process.env, DATA_DIR: process.env.DATA_DIR ?? dirname(path) });
-await objects.put(DEMO_IMAGE_KEY, readFileSync(join(import.meta.dirname, "../../public/kabar/vorneo-x-bunyan-id.jpg")), "image/jpeg");
+const objects = createLocalStore(`${dirname(path)}/media-store`);
+await objects.put(DEMO_IMAGE_KEY, demoPicture(3, 1280, 720), "image/png");
 await objects.put(DEMO_AUDIO_KEY, tone(3), "audio/wav");
 
 // Profile photos (avatars.ts): every other chat gets a made-up 96 px picture (a
@@ -187,7 +189,7 @@ const chatIds = (await db.all("SELECT id FROM chats ORDER BY last_message_at DES
 for (const [i, id] of chatIds.entries()) {
   if (i % 2 === 0) {
     const sha = createHash("sha256").update(`demo-avatar-${i}`).digest("hex");
-    const key = avatarKey("demo", sha);
+    const key = avatarKey(account, sha);
     if (i !== 6) await objects.put(key, demoPicture(i), "image/png");
     await db.run("UPDATE chats SET avatar_key = ?, avatar_at = ?, avatar_next_at = ? WHERE id = ?", [key, NOW, NOW + 7 * 86_400_000, id]);
   } else if (i % 5 === 1) {
@@ -203,9 +205,9 @@ const counts = await db.get("SELECT (SELECT count(*) FROM chats) AS chats, (SELE
 console.log(`seeded ${path}, media in ${objects.label}:`, counts);
 db.close();
 
-/** A 96x96 PNG: a diagonal gradient in hue `seed`, with a pale sun. Made here, no tools. */
-function demoPicture(seed: number): Uint8Array {
-  const size = 96;
+/** A PNG, 96 px square by default: a diagonal gradient in hue `seed`, with a pale sun. Made here, no tools. */
+function demoPicture(seed: number, width = 96, height = 96): Uint8Array {
+  const scale = height / 96;
   const hue = (seed * 47) % 360;
   const rgb = (h: number, s: number, l: number): [number, number, number] => {
     const k = (n: number) => (n + h / 30) % 12;
@@ -213,13 +215,14 @@ function demoPicture(seed: number): Uint8Array {
     const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
     return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
   };
-  const raw = Buffer.alloc((size * 3 + 1) * size);
-  for (let y = 0; y < size; y++) {
-    raw[y * (size * 3 + 1)] = 0;
-    for (let x = 0; x < size; x++) {
-      const sun = Math.hypot(x - 64, y - 34) < 16;
-      const [r, g, b] = sun ? rgb(hue, 0.6, 0.9) : rgb((hue + (x + y) / 4) % 360, 0.45, 0.35 + (y / size) * 0.25);
-      const o = y * (size * 3 + 1) + 1 + x * 3;
+  const row = width * 3 + 1;
+  const raw = Buffer.alloc(row * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * row] = 0;
+    for (let x = 0; x < width; x++) {
+      const sun = Math.hypot(x - width * (2 / 3), y - 34 * scale) < 16 * scale;
+      const [r, g, b] = sun ? rgb(hue, 0.6, 0.9) : rgb((hue + (x + y) / (4 * scale)) % 360, 0.45, 0.35 + (y / height) * 0.25);
+      const o = y * row + 1 + x * 3;
       raw[o] = r;
       raw[o + 1] = g;
       raw[o + 2] = b;
@@ -234,8 +237,8 @@ function demoPicture(seed: number): Uint8Array {
     return Buffer.concat([len, body, crc]);
   };
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
   ihdr.set([8, 2, 0, 0, 0], 8);
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),

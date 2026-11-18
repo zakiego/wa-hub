@@ -1,17 +1,18 @@
 /**
- * The media store. In production it is the `vorneo-wa` bucket in Lumbung, through
- * its REST object API; in dev and tests, plain files under DATA_DIR/media-store.
- * Only PUT and GET: the ingest process uploads media, the api serves it, and
- * nothing on the mini lists or deletes the bucket.
+ * The media store, one per account (ADR 0002). In production it is the account's
+ * bucket in Lumbung, through its REST object API; in dev and tests, plain files
+ * under DATA_DIR/<account>/media-store. Only PUT and GET: the ingest process
+ * uploads media, the app serves it, and nothing lists or deletes the bucket.
  *
- * `get` answers like an HTTP origin would (200, 206, 304 or 404), so the api can
- * pass the response on to vorneo's Worker without translating it.
+ * `get` answers like an HTTP origin would (200, 206, 304 or 404), so the app can
+ * pass the response on without translating it.
  */
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
+import type { Account } from "./accounts.ts";
 import { lumbungToken } from "./db.ts";
 
 export type GetOptions = { range?: string | null; ifNoneMatch?: string | null };
@@ -22,16 +23,12 @@ export type ObjectStore = {
   get(key: string, opts?: GetOptions): Promise<Response>;
 };
 
-/** Lumbung's bucket when LUMBUNG_URL is set, local files under DATA_DIR otherwise. */
-export function objectStoreFromEnv(env: NodeJS.ProcessEnv): ObjectStore {
+/** The account's Lumbung bucket when LUMBUNG_URL is set, local files under DATA_DIR/<account>/ otherwise. */
+export function objectStoreFor(env: NodeJS.ProcessEnv, account: Account): ObjectStore {
   if (env.LUMBUNG_URL) {
-    return createLumbungStore({
-      url: env.LUMBUNG_URL,
-      bucket: env.LUMBUNG_BUCKET || "vorneo-wa",
-      token: lumbungToken(env),
-    });
+    return createLumbungStore({ url: env.LUMBUNG_URL, bucket: account.bucket, token: lumbungToken(env, account.id) });
   }
-  return createLocalStore(join(env.DATA_DIR ?? "/data", "media-store"));
+  return createLocalStore(join(env.DATA_DIR ?? "/data", account.id, "media-store"));
 }
 
 export function createLumbungStore(

@@ -16,7 +16,8 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
-import { ACCOUNT_ID, tx, type Db } from "../shared/db.ts";
+import { DEFAULT_POLICY, type Policy } from "../shared/accounts.ts";
+import { tx, type Db } from "../shared/db.ts";
 import { OBJECT_KEY, type ObjectStore } from "../shared/objects.ts";
 import { chatEvents, chatMessages, counts, getChat, health, listChats, PAGE_SIZE, search, status } from "./queries.ts";
 import { stats } from "./stats.ts";
@@ -25,6 +26,8 @@ export type AppOptions = {
   db: Db;
   objects: ObjectStore | null;
   token: string | null;
+  /** The account's policy, for the stats' zone and business hours. */
+  policy?: Policy;
   now?: () => number;
   log?: (line: string) => void;
 };
@@ -38,6 +41,8 @@ const MEDIA_HEADERS = ["content-type", "content-length", "content-range", "etag"
 
 export function createApp(opts: AppOptions) {
   const { db, objects } = opts;
+  const ACCOUNT_ID = db.account;
+  const policy = opts.policy ?? DEFAULT_POLICY;
   const now = opts.now ?? (() => Date.now());
   const log = opts.log ?? ((l) => console.log(l));
   const want = opts.token ? digest(opts.token) : null;
@@ -131,7 +136,7 @@ export function createApp(opts: AppOptions) {
     return c.json({ q, ...(await search(db, ACCOUNT_ID, q)) });
   });
 
-  app.get("/v1/stats", async (c) => c.json(await stats(db, ACCOUNT_ID, { days: Number(c.req.query("days")) || 30, now: now() })));
+  app.get("/v1/stats", async (c) => c.json(await stats(db, ACCOUNT_ID, { days: Number(c.req.query("days")) || 30, now: now(), policy })));
 
   app.get("/v1/status", async (c) => c.json(await status(db, ACCOUNT_ID, now())));
 

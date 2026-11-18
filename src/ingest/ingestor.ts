@@ -125,7 +125,7 @@ export class Ingestor {
 
     if (u.qr && !registered) {
       if (!this.d.pairNumber) {
-        await this.park("not paired: set WA_PAIR_NUMBER to the Vorneo number and restart the ingest container");
+        await this.park("not paired: set WA_PAIR_NUMBER to the account's number and restart its ingest container");
         return;
       }
       if (!this.askedForCode) {

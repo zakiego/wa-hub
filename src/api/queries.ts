@@ -153,7 +153,7 @@ function messageItem(r: Row) {
             width: n(r.md_width),
             height: n(r.md_height),
             voiceNote: Number(r.md_voice_note) === 1,
-            status: String(r.md_status) as "pending" | "stored" | "placeholder" | "failed",
+            status: String(r.md_status) as "deferred" | "pending" | "expired" | "stored" | "placeholder" | "failed",
             objectKey: s(r.md_object_key),
           },
     reactions: [] as Array<{ emoji: string; fromMe: boolean; senderName: string | null }>,
@@ -383,6 +383,8 @@ export async function status(db: Sql, account: string, now: number) {
       stored: media.stored ?? 0,
       placeholder: media.placeholder ?? 0,
       failed: media.failed ?? 0,
+      // Kept for on-demand download (ADR 0005), fetched when first opened.
+      deferred: media.deferred ?? 0,
     },
   };
 }

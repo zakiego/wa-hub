@@ -9,7 +9,8 @@
  * at most TX_MESSAGES messages instead of one. A crash between two of them leaves
  * the raw row unprocessed, and replaying it skips what already landed.
  */
-import { ACCOUNT_ID, tx, type Db, type Sql } from "../shared/db.ts";
+import { DEFAULT_POLICY, type Policy } from "../shared/accounts.ts";
+import { tx, type Db, type Sql } from "../shared/db.ts";
 import { toJson } from "../shared/bufferJson.ts";
 import { digitsOf, jidKind, lidJid, pnJid, personJid } from "../shared/jid.ts";
 import { mappingOf, normalizeMessage, normalizeUpdate, type ChatRef, type Normalized, type NormalizedMessage } from "./normalize.ts";
@@ -79,6 +80,8 @@ const noop = () => undefined;
 export class Store {
   readonly db: Db;
   readonly account: string;
+  /** What this account keeps: groups, and whether media downloads at once (ADR 0005). */
+  readonly policy: Pick<Policy, "groups" | "media">;
   /** Chats changed in the open transaction, refreshed once before it commits. */
   private touched = new Set<number>();
   /** The open transaction, or the db itself between them. Safe because the queue
@@ -86,10 +89,11 @@ export class Store {
   private q: Sql;
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(db: Db, account = ACCOUNT_ID) {
+  constructor(db: Db, policy: Pick<Policy, "groups" | "media"> = DEFAULT_POLICY) {
     this.db = db;
     this.q = db;
-    this.account = account;
+    this.account = db.account;
+    this.policy = { groups: policy.groups, media: policy.media };
   }
 
   /**
@@ -286,9 +290,13 @@ export class Store {
 
     let mediaId: number | null = null;
     if (m.media) {
+      // The account's media policy (ADR 0005): `all` queues it now, `on-demand` waits
+      // as `deferred` until someone reads it (requestMedia), `none` keeps only the facts.
+      const keep = this.policy.media !== "none";
+      const status = this.policy.media === "all" ? "pending" : keep ? "deferred" : "placeholder";
       const media = (await this.q.get<{ id: number }>(
-        `INSERT INTO media (message_id, kind, mime, bytes, filename, seconds, width, height, voice_note, priority, source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO media (message_id, kind, mime, bytes, filename, seconds, width, height, voice_note, priority, source, status, error)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         [
           row.id,
           m.media.kind,
@@ -300,10 +308,12 @@ export class Store {
           m.media.height,
           m.media.voiceNote ? 1 : 0,
           mode === "live" ? 0 : 1,
-          toJson({ key: src.key, message: src.message, messageTimestamp: src.messageTimestamp }),
+          keep ? toJson({ key: src.key, message: src.message, messageTimestamp: src.messageTimestamp }) : null,
+          status,
+          keep ? null : "not kept: the account's media policy is none",
         ],
       ))!;
-      mediaId = media.id;
+      if (status === "pending") mediaId = media.id;
     }
 
     // Edits or revokes that arrived before their target.
@@ -387,6 +397,8 @@ export class Store {
    *  one person end up one row. */
   private async resolve(ref: ChatRef, now: number): Promise<number | null> {
     if (ref.kind === "group") {
+      // groups: false drops the chat and every message in it (ADR 0005).
+      if (!this.policy.groups) return null;
       const found = await this.chatBy("jid", ref.jid);
       if (found) return found.id;
       const row = (await this.q.get<{ id: number }>(
@@ -542,6 +554,7 @@ export class Store {
   }
 
   private async setGroupTitle(jid: string, title: string, now: number | null) {
+    if (!this.policy.groups) return;
     const found = await this.chatBy("jid", jid);
     if (found) await this.q.run("UPDATE chats SET title = ? WHERE id = ?", [title, found.id]);
     else if (now != null) {

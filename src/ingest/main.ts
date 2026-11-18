@@ -1,13 +1,13 @@
 /**
- * The wa-ingest container: one read-only Baileys socket on the Vorneo number,
- * writing into the Lumbung database and uploading media to the Lumbung bucket.
+ * An ingest container: one read-only Baileys socket on one account's number
+ * (ADR 0003), writing into that account's Lumbung database and bucket (ADR 0002).
  *
- * Env, all optional:
- *   LUMBUNG_URL       the engine's base URL. Unset: a local file (DATA_DIR/inbox.db)
- *                     and local media (DATA_DIR/media-store), for dev.
- *   LUMBUNG_DATABASE  default vorneo-wa, always its main branch
- *   LUMBUNG_BUCKET    default vorneo-wa
- *   LUMBUNG_TOKEN     else the Docker secret /run/secrets/lumbung-token
+ * Env:
+ *   ACCOUNT_ID        required: which account in accounts.json this process holds
+ *   WA_HUB_ACCOUNTS   the registry file, default ./accounts.json
+ *   LUMBUNG_URL       the engine's base URL. Unset: a local file
+ *                     (DATA_DIR/<account>/inbox.db) and local media, for dev.
+ *   LUMBUNG_TOKEN_<ID>  else the Docker secret /run/secrets/lumbung-token-<id>
  *   DATA_DIR          default /data; holds wa-auth/ (the pairing) either way
  *   WA_PAIR_NUMBER    digits, only needed to pair
  *   WA_BACKFILL       "off" stops asking the phone for older history (backfill.ts)
@@ -17,8 +17,9 @@
  */
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { ACCOUNT_ID, dbConfigFromEnv, openDb } from "../shared/db.ts";
-import { objectStoreFromEnv } from "../shared/objects.ts";
+import { loadRegistry } from "../shared/accounts.ts";
+import { dbConfigFor, openDb } from "../shared/db.ts";
+import { objectStoreFor } from "../shared/objects.ts";
 import { Avatars } from "./avatars.ts";
 import { Backfill } from "./backfill.ts";
 import { Pacer } from "./pace.ts";
@@ -29,10 +30,12 @@ import { Store } from "./store.ts";
 
 const dataDir = process.env.DATA_DIR ?? "/data";
 const authDir = join(dataDir, "wa-auth");
-const db = await openDb(dbConfigFromEnv(process.env));
-const store = new Store(db);
-const objects = objectStoreFromEnv(process.env);
-console.log(`[ingest] database: ${db.label}; media: ${objects.label}`);
+const account = loadRegistry(process.env).require(process.env.ACCOUNT_ID);
+const { policy } = account;
+const db = await openDb(dbConfigFor(process.env, account), account);
+const store = new Store(db, policy);
+const objects = objectStoreFor(process.env, account);
+console.log(`[ingest:${account.id}] database: ${db.label}; media: ${objects.label}; media policy: ${policy.media}; groups: ${policy.groups}`);
 
 const LEVELS = ["trace", "debug", "info", "warn", "error"];
 const minLevel = Math.max(0, LEVELS.indexOf(process.env.LOG_LEVEL ?? "warn"));
@@ -86,17 +89,17 @@ async function download(message: unknown): Promise<Uint8Array> {
 }
 
 const reuploadOn = process.env.WA_REUPLOAD !== "off";
-const media = new MediaQueue({ db, objects, download, account: ACCOUNT_ID, reupload: reuploadOn });
+const media = new MediaQueue({ db, objects, download, account: account.id, reupload: reuploadOn });
 // Reads `ingestor` lazily, on each step, once the socket is up.
 // The account's one pace (pace.ts), shared by every background request loop.
-const pacer = new Pacer();
+const pacer = new Pacer({ timezone: policy.timezone, quietFrom: policy.quietHours.from, quietUntil: policy.quietHours.until });
 const backfill =
   process.env.WA_BACKFILL === "off" ? null : new Backfill({ store, pacer, request: () => ingestor.historyRequest() });
 // Photos share the backfill's pace and take the slots it leaves idle.
 const avatars =
   process.env.WA_AVATARS === "off"
     ? null
-    : new Avatars({ store, objects, account: ACCOUNT_ID, pacer, backfill, request: () => ingestor.pictureRequest() });
+    : new Avatars({ store, objects, account: account.id, pacer, backfill, request: () => ingestor.pictureRequest() });
 // Expired history media, re-uploaded by the phone on the same pace.
 const reupload = reuploadOn
   ? new MediaReupload({ db, pacer, request: () => ingestor.reuploadRequest(), onQueued: () => media.wake() })
