@@ -3,75 +3,48 @@
 @import "tailwindcss";
 @import "@fontsource-variable/inter";
 
-/* One achromatic ramp, one blue, status hues only in small marks (TASTE.md, Cloudflare). */
+/* Linear's palette: neutrals do the work, one indigo for focus and selection, status hues in small marks. */
 :root {
-  color-scheme: light;
-  --canvas: oklch(98.75% 0 0);
-  --base: #fff;
-  --control: #fff;
-  --elevated: oklch(98% 0 0);
-  --recessed: oklch(96.5% 0 0);
-  --tint: oklch(96% 0 0);
-  --fill: oklch(92.2% 0 0);
-  --line: oklch(14.5% 0 0 / 0.1);
-  --hairline: oklch(93.5% 0 0);
-  --strong: oklch(14.5% 0 0);
-  --text: oklch(20.5% 0 0);
-  --label: oklch(43.9% 0 0);
-  --subtle: oklch(52% 0 0);
-  --placeholder: oklch(62% 0 0);
-  --inactive: oklch(87% 0 0);
-  --brand: oklch(57.72% 0.2324 260);
-  --brand-hover: oklch(48.8% 0.243 264.4);
-  --link: oklch(42.4% 0.199 265.6);
-  --ok: #009966;
-  --ok-text: #006045;
-  --bad: #fb2c36;
-  --bad-text: #c10007;
-  --warn: #fa8900;
-  --warn-text: #a35700;
-  --mark: oklch(85% 0.15 75 / 0.5);
-  --bubble-out: oklch(95.5% 0 0);
-  --scrim: oklch(96.5% 0 0 / 0.8);
-  --shadow-xs: 0 1px 2px #0000000d;
-  --shadow-lg: 0 10px 15px -3px #0000001a, 0 4px 6px -4px #0000001a;
-  --chart-in: #4290f0;
-  --chart-out: #d37536;
+  color-scheme: light dark;
+  --canvas: light-dark(#f5f5f6, #08090a);
+  --base: light-dark(#fff, #0f1011);
+  --control: light-dark(#fff, #141516);
+  --elevated: light-dark(#fafafb, #121314);
+  --recessed: light-dark(#ececee, #1c1d1f);
+  --tint: light-dark(#f0f0f2, #18191b);
+  --fill: light-dark(#e4e4e7, #28282c);
+  --line: light-dark(#e2e2e5, #23252a);
+  --hairline: light-dark(#ececef, #1b1c1e);
+  --strong: light-dark(#1b1c1f, #f7f8f8);
+  --text: light-dark(#282a30, #e2e4e7);
+  --label: light-dark(#3c4149, #b4b9c1);
+  --subtle: light-dark(#6b6a73, #8a8f98);
+  --placeholder: light-dark(#9b9aa3, #62666d);
+  --inactive: light-dark(#d4d4d8, #3e3e44);
+  --brand: #5e6ad2;
+  --brand-hover: light-dark(#4f5bc4, #6e79de);
+  --link: light-dark(#4f5bc4, #828fff);
+  --ok: light-dark(#1f9a3c, #27a644);
+  --ok-text: light-dark(#167a2f, #4cb782);
+  --bad: #eb5757;
+  --bad-text: light-dark(#c42b2b, #f28b8b);
+  --warn: light-dark(#e8730c, #fc7840);
+  --warn-text: light-dark(#a8530a, #f2a368);
+  --mark: light-dark(oklch(85% 0.15 75 / 0.5), oklch(70% 0.15 75 / 0.4));
+  --bubble-out: light-dark(#f0f0f2, #1c1d20);
+  --scrim: light-dark(rgb(245 245 246 / 0.8), rgb(0 0 0 / 0.75));
+  --shade: light-dark(#0000000f, #00000066);
+  --shadow-xs: 0 1px 2px var(--shade);
+  --shadow-lg: 0 4px 24px var(--shade), 0 1px 2px var(--shade);
+  --chart-in: light-dark(#5e6ad2, #7b83eb);
+  --chart-out: light-dark(#b8890f, #deb949);
+  --chart-new: light-dark(#26a69a, #26b5ce);
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --canvas: oklch(13% 0 0);
-    --base: oklch(17% 0 0);
-    --control: oklch(20.5% 0 0);
-    --elevated: oklch(15% 0 0);
-    --recessed: oklch(19% 0 0);
-    --tint: oklch(26.9% 0 0);
-    --fill: oklch(30% 0 0);
-    --line: oklch(32% 0 0);
-    --hairline: oklch(24% 0 0);
-    --strong: oklch(98.5% 0 0);
-    --text: oklch(96% 0 0);
-    --label: oklch(82% 0 0);
-    --subtle: oklch(71% 0 0);
-    --placeholder: oklch(56% 0 0);
-    --inactive: oklch(40% 0 0);
-    --brand: oklch(54% 0.22 262);
-    --brand-hover: oklch(60% 0.2 262);
-    --link: oklch(72% 0.14 255);
-    --ok: #00bc7d;
-    --ok-text: #5ee9b5;
-    --bad: #ff6467;
-    --bad-text: #ffa2a2;
-    --warn: #fe9a00;
-    --warn-text: #ffd230;
-    --mark: oklch(70% 0.15 75 / 0.4);
-    --bubble-out: oklch(23% 0 0);
-    --scrim: oklch(5% 0 0 / 0.7);
-    --shadow-xs: 0 1px 2px #00000040;
-    --shadow-lg: 0 10px 15px -3px #00000066, 0 4px 6px -4px #00000066;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -102,6 +75,9 @@
   --color-warn: var(--warn);
   --color-warn-text: var(--warn-text);
   --color-bubble-out: var(--bubble-out);
+  --color-chart-in: var(--chart-in);
+  --color-chart-out: var(--chart-out);
+  --color-chart-new: var(--chart-new);
   --shadow-xs: var(--shadow-xs);
   --shadow-lg: var(--shadow-lg);
   --ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
@@ -115,7 +91,7 @@
     background: var(--canvas);
     color: var(--text);
     font-family: var(--font-sans);
-    font-feature-settings: "calt", "cv02", "cv03", "cv04";
+    font-feature-settings: "cv01", "ss03";
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
     letter-spacing: -0.01em;
@@ -131,7 +107,7 @@
     outline-offset: 0;
   }
   ::selection {
-    background: oklch(57.72% 0.2324 260 / 0.25);
+    background: color-mix(in lch, var(--brand), transparent 70%);
   }
   mark {
     background: var(--mark);
