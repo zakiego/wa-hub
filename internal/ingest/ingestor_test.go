@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 
@@ -527,6 +528,50 @@ func TestIngestorWritesTheRawRowBeforeQueueing(t *testing.T) {
 	h.sendFrom(old, archive(t, w.Text(w.DMPN(false), "late", w.At("2026-11-13T01:01:00Z"))))
 	if n := h.count("SELECT count(*) AS n FROM raw_events"); n != 1 {
 		t.Errorf("%d raw rows after a late event", n)
+	}
+}
+
+// hungStatus blocks every "closed" write until release is closed.
+type hungStatus struct {
+	IngestStore
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (h hungStatus) SetSocket(ctx context.Context, socket string, detail *string, now int64) error {
+	if socket == "closed" {
+		h.entered <- struct{}{}
+		<-h.release
+	}
+	return h.IngestStore.SetSocket(ctx, socket, detail, now)
+}
+
+// New: the status write after a close runs once the ingestor's mutex is
+// released, so a hung database never holds up the redial.
+func TestIngestorRedialDoesNotWaitOnAHungStatusWrite(t *testing.T) {
+	hs := hungStatus{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	h := newHarness(t, harnessOpts{store: func(s IngestStore) IngestStore { hs.IngestStore = s; return hs }})
+	h.connect()
+	h.last().emit(SocketEvent{Type: EventClosed, Code: 428})
+	ev := <-h.ing.queue
+	handled := make(chan struct{})
+	go func() { h.ing.handle(bg, ev); close(handled) }()
+	<-hs.entered
+	if len(h.timers) != 1 {
+		t.Fatalf("timers %v", h.timers)
+	}
+	redialed := make(chan struct{})
+	go func() { h.timers[0].fn(); close(redialed) }()
+	select {
+	case <-redialed:
+	case <-time.After(5 * time.Second):
+		close(hs.release)
+		t.Fatal("the redial waited on the hung status write")
+	}
+	close(hs.release)
+	<-handled
+	if len(h.sockets) != 2 {
+		t.Errorf("sockets %d", len(h.sockets))
 	}
 }
 

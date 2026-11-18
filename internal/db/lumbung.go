@@ -128,6 +128,12 @@ func sleepCtx(ctx context.Context, ms int64) error {
 	}
 }
 
+// RequestTimeout is the most one request to Lumbung may take when Config.HTTP
+// is unset. A statement is one short request, so this only ends a request
+// the engine accepted and never answered, which would otherwise hold the DB
+// mutex, and the ingest worker, for good. Node's fetch gave up after 300 s.
+const RequestTimeout = 120 * time.Second
+
 type remoteDB struct {
 	// mu is held for a statement's round trip, its retries included, and for
 	// the whole of a Tx. The pace state is only touched under it.
@@ -152,7 +158,7 @@ func openRemote(cfg Config, account string) (DB, error) {
 	}
 	client := cfg.HTTP
 	if client == nil {
-		client = http.DefaultClient
+		client = &http.Client{Timeout: RequestTimeout}
 	}
 	sleep := cfg.Sleep
 	if sleep == nil {

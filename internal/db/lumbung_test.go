@@ -532,3 +532,17 @@ func TestAccountsGetTheirOwnFile(t *testing.T) {
 	}
 
 }
+
+// New: Node's fetch gave up after undici's 300 s header timeout. A Lumbung
+// that accepts a request and never answers must not hang the ingest worker
+// for good, so the default client has a timeout.
+func TestLumbungDefaultClientHasATimeout(t *testing.T) {
+	d, err := openRemote(Config{URL: "http://127.0.0.1:1/libsql/x/main/", Now: func() int64 { return 0 }}, "vorneo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.(*remoteDB).client
+	if c == http.DefaultClient || c.Timeout != RequestTimeout || RequestTimeout <= 0 {
+		t.Fatalf("client timeout %s", c.Timeout)
+	}
+}

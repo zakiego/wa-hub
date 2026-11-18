@@ -97,6 +97,8 @@ type Ingestor struct {
 	openedAt        int64
 	pairingAttempts int
 	askedForCode    bool
+	// later is database writes queued while mu was held, run by unlock.
+	later []func()
 }
 
 func NewIngestor(d Deps) *Ingestor {
@@ -198,7 +200,7 @@ func (i *Ingestor) Connect(ctx context.Context) error {
 // failed, unless something newer (a stop, a park, another socket) came first.
 func (i *Ingestor) connectFailed(gen uint64, err error) {
 	i.mu.Lock()
-	defer i.mu.Unlock()
+	defer i.unlock()
 	if gen != i.gen || i.state != "connecting" {
 		return
 	}
@@ -239,7 +241,7 @@ func (i *Ingestor) handle(ctx context.Context, ev SocketEvent) {
 		i.archive(ctx, ev)
 		return
 	}
-	defer i.mu.Unlock()
+	defer i.unlock()
 	if i.state == "parked" || i.state == "stopped" {
 		return
 	}
@@ -384,16 +386,29 @@ func (i *Ingestor) detach() {
 	i.liveGen.Store(i.gen)
 }
 
-// scheduleReconnect is called with mu held.
+// unlock releases mu, then runs the database writes queued while it was held.
+func (i *Ingestor) unlock() {
+	later := i.later
+	i.later = nil
+	i.mu.Unlock()
+	for _, fn := range later {
+		fn()
+	}
+}
+
+// scheduleReconnect is called with mu held, by a caller that releases it
+// with unlock.
 func (i *Ingestor) scheduleReconnect(ctx context.Context, ms int64, why string) {
 	i.detach()
 	i.state = "closed"
-	// The timer is set before the write, so a slow database never delays a redial.
+	// The timer is set first and the write waits until mu is released, so a
+	// slow or hung database never delays a redial.
 	i.d.AfterFunc(ms, i.redial)
 	secs := (ms + 500) / 1000
 	detail := fmt.Sprintf("%s; reconnecting in %d s", why, secs)
 	i.logf("[ingest] %s", detail)
-	i.record(i.d.Store.SetSocket(ctx, "closed", &detail, i.d.Now()))
+	at := i.d.Now()
+	i.later = append(i.later, func() { i.record(i.d.Store.SetSocket(ctx, "closed", &detail, at)) })
 }
 
 // redial dials again. Connect itself schedules the next try when it fails.
