@@ -61,6 +61,11 @@ type Config struct {
 	MaxRPS float64
 	// HTTP is the client for Lumbung; nil means http.DefaultClient.
 	HTTP *http.Client
+	// Now is the clock in epoch ms, for the pace. Lumbung needs it.
+	Now func() int64
+	// Sleep waits ms milliseconds or until ctx ends; nil means a real timer.
+	// Tests inject one so the pace and the retry backoff cost no time.
+	Sleep func(ctx context.Context, ms int64) error
 }
 
 // FileConfig points at a local SQLite file.
