@@ -1,4 +1,4 @@
-# The local inbox file, Baileys auth state and secrets. Never commit any of them.
+# The local inbox files, the whatsmeow device store and secrets. Never commit any of them.
 data/
 .env
 node_modules/
