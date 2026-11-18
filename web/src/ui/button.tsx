@@ -6,8 +6,7 @@ type Variant = "primary" | "secondary" | "ghost" | "danger";
 type Size = "sm" | "md";
 
 const VARIANT: Record<Variant, string> = {
-  primary:
-    "text-white bg-[linear-gradient(to_bottom,color-mix(in_oklch,var(--brand),white_15%),var(--brand))] shadow-[inset_0_1px_0_color-mix(in_oklch,var(--brand),white_30%),0_0_0_1px_color-mix(in_oklch,var(--brand),black_10%),var(--shadow-xs)] hover:bg-[linear-gradient(to_bottom,color-mix(in_oklch,var(--brand),white_25%),var(--brand))]",
+  primary: "bg-brand text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12)] hover:bg-brand-hover",
   secondary: "bg-control text-text ring-edge hover:bg-tint",
   ghost: "text-label hover:bg-tint hover:text-text",
   danger: "bg-control text-bad-text ring-edge hover:bg-tint",
@@ -20,7 +19,7 @@ const SIZE: Record<Size, string> = {
 
 export const buttonClass = (variant: Variant = "secondary", size: Size = "md", extra?: string) =>
   clsx(
-    "inline-flex shrink-0 cursor-default items-center justify-center font-medium whitespace-nowrap select-none outline-none",
+    "inline-flex shrink-0 cursor-default items-center justify-center font-medium whitespace-nowrap select-none outline-none transition-[scale] duration-100 ease-out active:scale-[0.97] motion-reduce:transition-none",
     "focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50 aria-disabled:opacity-50 data-pending:opacity-70",
     "[&_svg]:size-4 [&_svg]:shrink-0",
     VARIANT[variant],

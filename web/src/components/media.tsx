@@ -24,7 +24,7 @@ export const Spinner = ({ label }: { label?: string }) => (
 
 function Notice({ icon, children, action }: { icon: ReactNode; children: ReactNode; action?: ReactNode }) {
   return (
-    <span className="flex min-h-10 w-[min(17rem,62vw)] max-w-full items-center gap-2 rounded-md bg-recessed px-2.5 py-1.5 text-[13px] text-label [&>svg]:size-4 [&>svg]:shrink-0">
+    <span className="flex min-h-8 w-[min(16rem,62vw)] max-w-full items-center gap-2 px-0.5 text-[13px] text-label [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-subtle">
       {icon}
       <span className="min-w-0 flex-1">{children}</span>
       {action}
@@ -72,7 +72,7 @@ function ImageView({ src, ratio, sticker }: { src: string; ratio: number; sticke
     <Dialog>
       <DialogTrigger
         aria-label={sticker ? "Buka stiker" : "Buka foto"}
-        className="block cursor-zoom-in overflow-hidden rounded-md outline-none focus-visible:outline-2 focus-visible:outline-brand"
+        className="block cursor-zoom-in overflow-hidden rounded-[10px] outline-none focus-visible:outline-2 focus-visible:outline-brand"
         style={{ width: sticker ? "8rem" : `min(100%, ${Math.max(10, Math.min(18 * ratio, 20)).toFixed(2)}rem)` }}
       >
         <img src={src} alt="" loading="lazy" decoding="async" draggable={false} className="fade-in block max-h-[22rem] w-full bg-recessed object-cover" style={{ aspectRatio: String(ratio) }} />
@@ -116,7 +116,7 @@ function AudioPlayer({ src, seconds, voiceNote }: { src: string; seconds: number
       <BaseButton
         aria-label={playing ? `Jeda ${name}` : `Putar ${name}`}
         onClick={() => (playing ? audio.current?.pause() : void audio.current?.play())}
-        className="flex size-9 shrink-0 cursor-default items-center justify-center rounded-full bg-strong text-canvas outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        className="flex size-8 shrink-0 cursor-default items-center justify-center rounded-full bg-strong text-canvas outline-none active:scale-[0.97] transition-transform duration-100 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
       >
         {playing ? <PauseIcon weight="fill" className="size-4" /> : <PlayIcon weight="fill" className="size-4 translate-x-px" />}
       </BaseButton>
@@ -198,16 +198,16 @@ export function MediaBlock({
     const ratio = media.width && media.height ? media.width / media.height : 4 / 3;
     return <ImageView src={src} ratio={ratio} sticker={media.kind === "sticker"} />;
   }
-  if (media.kind === "video") return <video src={src} controls preload="metadata" className="block max-h-80 w-[min(20rem,70vw)] rounded-md bg-black" />;
+  if (media.kind === "video") return <video src={src} controls preload="metadata" className="block max-h-80 w-[min(20rem,70vw)] rounded-[10px] bg-black" />;
   if (media.kind === "audio") return <AudioPlayer src={src} seconds={media.seconds} voiceNote={media.voiceNote} />;
   const ext = media.filename?.split(".").pop()?.toUpperCase() ?? media.mime?.split("/").pop()?.toUpperCase();
   return (
     <BaseButton
       render={<a href={src} download={media.filename ?? undefined} target="_blank" rel="noreferrer" />}
       aria-label={`Unduh ${media.filename ?? "dokumen"}`}
-      className="flex min-h-12 w-[min(17rem,62vw)] max-w-full cursor-default items-center gap-2.5 rounded-md bg-recessed px-2.5 py-2 text-left outline-none hover:bg-tint focus-visible:outline-2 focus-visible:outline-brand"
+      className="flex min-h-12 w-[min(17rem,62vw)] max-w-full cursor-default items-center gap-2.5 rounded-[10px] bg-tint px-2.5 py-2 text-left outline-none hover:bg-recessed focus-visible:outline-2 focus-visible:outline-brand"
     >
-      <FileIcon aria-hidden="true" className="size-6 shrink-0 text-subtle" />
+      <FileIcon aria-hidden="true" className="size-5 shrink-0 text-subtle" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-[13px] font-medium text-text">{media.filename ?? "Dokumen"}</span>
         <span className="truncate text-xs text-subtle">{[ext, bytes(media.bytes)].filter(Boolean).join(" · ")}</span>
