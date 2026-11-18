@@ -430,7 +430,7 @@ func (i *Ingestor) park(ctx context.Context, reason string) {
 	i.state = "parked"
 	i.parkedReason = reason
 	i.detach()
-	i.logf(`[ingest] PARKED: %s. See wa-inbox/README.md, "Re-pair".`, reason)
+	i.logf("[ingest] PARKED: %s. See docs/deploy.md, runbook 6.", reason)
 	i.record(i.d.Store.SetSocket(ctx, "parked", &reason, i.d.Now()))
 }
 

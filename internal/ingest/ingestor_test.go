@@ -405,7 +405,7 @@ func TestIngestorParksWithoutPairNumber(t *testing.T) {
 	if d := db.Str(h.health(), "detail"); !strings.Contains(d, "WA_PAIR_NUMBER") {
 		t.Errorf("detail %q", d)
 	}
-	if !strings.Contains(strings.Join(h.logs, "\n"), "[ingest] PARKED: not paired") {
+	if !strings.Contains(strings.Join(h.logs, "\n"), "[ingest] PARKED: "+notPairedReason+". See docs/deploy.md, runbook 6.") {
 		t.Errorf("logs %v", h.logs)
 	}
 }
