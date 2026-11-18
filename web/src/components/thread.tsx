@@ -42,8 +42,8 @@ export function ThreadView({
   const [messages, setMessages] = useState<Message[]>(() => first.data?.messages ?? []);
   const [events, setEvents] = useState<ChatEvent[]>(() => first.data?.events ?? []);
   const [refs, setRefs] = useState<ExternalRef[]>(() => first.data?.refs ?? []);
-  const [hasOlder, setHasOlder] = useState(false);
-  const [hasNewer, setHasNewer] = useState(false);
+  const [hasOlder, setHasOlder] = useState(() => first.data?.hasOlder ?? false);
+  const [hasNewer, setHasNewer] = useState(() => first.data?.hasNewer ?? false);
   const [older, setOlder] = useState<"idle" | "loading" | "error">("idle");
   const [atBottom, setAtBottom] = useState(true);
   const [drawer, setDrawer] = useState(false);
@@ -55,7 +55,7 @@ export function ThreadView({
   const [docked, setDocked] = useStoredFlag("wa-hub:info", true);
   const infoOpen = wide ? docked : drawer;
   const toggleInfo = () => (wide ? setDocked(!docked) : setDrawer(!drawer));
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => first.data?.now ?? Date.now());
   const scroller = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const keep = useRef<number | null>(null);
@@ -87,7 +87,8 @@ export function ThreadView({
     setMessages(d.messages);
     setHasOlder(d.hasOlder);
     setHasNewer(d.hasNewer);
-    landed.current = false;
+    // The same page the state started from is already on screen and scrolled into place.
+    if (d.messages !== shown.current) landed.current = false;
   }, [first.data]);
 
   // Opening a chat from the list moves focus into the thread, as in Linear. Left in the list, its

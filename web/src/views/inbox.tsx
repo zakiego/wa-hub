@@ -285,7 +285,7 @@ function ChatList({
       // The list's typeahead would claim J or K whenever a chat name starts with one; here they move the open chat.
       onKeyDownCapture={(e) => {
         const k = e.key.toLowerCase();
-        if ((k !== "j" && k !== "k") || e.metaKey || e.ctrlKey || e.altKey) return;
+        if ((k !== "j" && k !== "k") || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || e.nativeEvent.isComposing) return;
         e.preventDefault();
         e.stopPropagation();
         onStep(k === "j" ? 1 : -1);
@@ -629,7 +629,7 @@ export function InboxView({
       </section>
       <section aria-label="Chat" className={clsx("min-h-0 min-w-0 flex-1 flex-col", chatId == null ? "hidden md:flex" : "flex")}>
         {chatId != null ? (
-          <PageBoundary>
+          <PageBoundary key={chatId}>
           <Suspense fallback={<ThreadLoading />}>
           <ThreadView
             key={`${chatId}:${around ?? ""}`}

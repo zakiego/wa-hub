@@ -19,7 +19,7 @@ const SIZE: Record<Size, string> = {
 
 export const buttonClass = (variant: Variant = "secondary", size: Size = "md", extra?: string) =>
   clsx(
-    "inline-flex shrink-0 cursor-default items-center justify-center font-medium whitespace-nowrap select-none outline-none transition-[scale] duration-100 ease-(--ease-out) enabled:active:scale-[0.97] aria-disabled:active:scale-100 data-pending:active:scale-100 motion-reduce:transition-none",
+    "inline-flex shrink-0 cursor-default items-center justify-center font-medium whitespace-nowrap select-none outline-none transition-[scale] duration-100 ease-(--ease-out) not-disabled:not-aria-disabled:not-data-pending:active:scale-[0.97] motion-reduce:transition-none",
     "focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50 aria-disabled:opacity-50 data-pending:opacity-70",
     "[&_svg]:size-4 [&_svg]:shrink-0",
     VARIANT[variant],
