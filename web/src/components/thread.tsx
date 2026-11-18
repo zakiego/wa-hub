@@ -69,16 +69,28 @@ export function ThreadView({
   const keep = useRef<number | null>(null);
   const landed = useRef(false);
 
+  // The first answer (often from cache) sets the thread; a fresher one merges in, so
+  // older pages already loaded and the scroll position stay put.
+  const applied = useRef(false);
   useEffect(() => {
     const d = first.data;
     if (!d) return;
     setChat(d.chat);
-    setMessages(d.messages);
     setEvents(d.events);
     setRefs(d.refs);
+    setNow(d.now);
+    if (applied.current) {
+      setMessages((have) => {
+        const byId = new Map(have.map((m) => [m.id, m]));
+        for (const m of d.messages) byId.set(m.id, m);
+        return [...byId.values()].sort((a, b) => a.sentAt - b.sentAt || a.id - b.id);
+      });
+      return;
+    }
+    applied.current = true;
+    setMessages(d.messages);
     setHasOlder(d.hasOlder);
     setHasNewer(d.hasNewer);
-    setNow(d.now);
     landed.current = false;
   }, [first.data]);
 

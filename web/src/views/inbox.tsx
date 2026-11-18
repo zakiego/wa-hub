@@ -7,7 +7,7 @@ import { clsx } from "clsx";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ThreadView } from "../components/thread.tsx";
 import { isSnoozed } from "../components/triage.tsx";
-import { api, peek, prefetch, store, useResource } from "../lib/api.ts";
+import { api, load, peek, prefetch, useResource } from "../lib/api.ts";
 import { chatsPath, threadPath, type ListView } from "../lib/paths.ts";
 import { chatName, compact, LATE_MS, listTime, previewBody, snippetParts, waitingFor } from "../lib/format.ts";
 import { href, navigate } from "../lib/router.ts";
@@ -83,7 +83,10 @@ function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Ch
     <ListboxItem
       value={String(chat.id)}
       label={name}
-      onPointerEnter={() => prefetch(threadPath(account, chat.id), 30_000)}
+      onPointerEnter={(e) => {
+        const t = window.setTimeout(() => prefetch(threadPath(account, chat.id), 30_000), 120);
+        e.currentTarget.addEventListener("pointerleave", () => window.clearTimeout(t), { once: true });
+      }}
       className={clsx(ROW, i != null && "list-enter")} style={i != null ? ({ "--delay": `${STAGGER[Math.min(i, STAGGER.length - 1)]}ms` } as CSSProperties) : undefined}>
       <ChatAvatar account={account} chat={chat} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-3">
@@ -158,8 +161,7 @@ function ChatList({ account, tz, view, activeId }: { account: string; tz: string
 
   const loadFirst = useCallback(async () => {
     try {
-      const page = await api<ChatPage>(path);
-      store(path, page);
+      const page = await load<ChatPage>(path);
       setChats(page.chats);
       setCursor(page.nextCursor);
       setNow(page.now);
@@ -510,7 +512,7 @@ export function InboxView({
                     </TabsTab>
                   );
                 })}
-                <TabsIndicator className="absolute bottom-[-1px] left-0 h-0.5 w-(--active-tab-width) translate-x-(--active-tab-left) rounded-full bg-strong transition-[translate,width] duration-200 ease-[cubic-bezier(.4,0,.2,1)] motion-reduce:transition-none" />
+                <TabsIndicator className="absolute bottom-[-1px] left-0 h-0.5 w-(--active-tab-width) translate-x-(--active-tab-left) rounded-full bg-strong transition-[translate,width] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none" />
               </TabsList>
               {TABS.map((t) => (
                 <TabsPanel key={t.id} value={t.id} className="hidden" />

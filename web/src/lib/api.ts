@@ -74,7 +74,6 @@ export type Resource<T> = {
   error: ApiError | null;
   loading: boolean;
   reload: () => Promise<void>;
-  set: (next: T | ((prev: T | null) => T)) => void;
 };
 
 type Entry = { data?: unknown; error?: ApiError; at: number; inflight?: Promise<void> };
@@ -100,9 +99,12 @@ export function peek<T>(path: string): T | undefined {
   return cache.get(path)?.data as T | undefined;
 }
 
-export function store<T>(path: string, data: T) {
-  cache.set(path, { ...cache.get(path), data, error: undefined, at: Date.now() });
-  notify(path);
+/** Fetch through the cache (sharing a request already on its way) and return the answer. */
+export async function load<T>(path: string): Promise<T> {
+  await revalidate(path);
+  const e = cache.get(path);
+  if (e?.error) throw e.error;
+  return e!.data as T;
 }
 
 /** Fetch into the cache; a request already on its way is shared. */
@@ -163,20 +165,10 @@ export function useResource<T>(path: string | null, { poll, maxAge = 5_000 }: { 
     return () => clearInterval(t);
   }, [path, poll, maxAge]);
 
-  const set = useCallback(
-    (next: T | ((prev: T | null) => T)) => {
-      if (path == null) return;
-      const prev = (cache.get(path)?.data as T | undefined) ?? null;
-      store(path, typeof next === "function" ? (next as (p: T | null) => T)(prev) : next);
-    },
-    [path],
-  );
-
   return {
     data,
     error: entry?.error ?? null,
     loading: path != null && (entry?.inflight != null || (entry?.data === undefined && entry?.error == null)),
     reload,
-    set,
   };
 }
