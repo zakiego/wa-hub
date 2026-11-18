@@ -5,3 +5,7 @@ node_modules/
 
 # The dashboard build (pnpm build:web)
 web/dist/
+
+# Go binaries and test binaries
+/bin/
+*.test
