@@ -185,7 +185,7 @@ export function ThreadView({
   let prev: Message | null = null;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-canvas">
-      <header className="flex h-[58px] shrink-0 items-center gap-2 border-b border-line bg-canvas px-2 pt-[env(safe-area-inset-top)] md:px-4">
+      <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline bg-surface px-2 pt-[env(safe-area-inset-top)] md:px-4">
         <IconButton aria-label="Kembali ke daftar chat" className="md:hidden" render={<a href={backHref} />} onClick={linkClick}>
           <ArrowLeftIcon />
         </IconButton>
@@ -292,7 +292,7 @@ export function ThreadView({
         </IconButton>
       )}
 
-      <footer className="flex min-h-[52px] shrink-0 items-center gap-3 border-t border-line bg-canvas px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <footer className="flex min-h-[52px] shrink-0 items-center gap-3 border-t border-hairline bg-surface px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <LockSimpleIcon aria-hidden="true" className="size-4 shrink-0 text-subtle" />
         <p className="min-w-0 flex-1 text-[13px] text-label">Hanya baca</p>
         {link && (

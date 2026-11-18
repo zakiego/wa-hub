@@ -1,5 +1,5 @@
 import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack, ProgressValue } from "@ui-sdk/react/progress";
-import { CheckCircleIcon, PauseCircleIcon, WarningCircleIcon, XCircleIcon } from "@phosphor-icons/react";
+import { CheckCircleIcon, PauseCircleIcon, PulseIcon, WarningCircleIcon, XCircleIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
 import type { ReactNode } from "react";
 import { useResource } from "../lib/api.ts";
@@ -7,6 +7,8 @@ import { bytes, compact, num, stamp, waNumber, zoneLabel } from "../lib/format.t
 import type { Account, Status } from "../lib/types.ts";
 import { Button } from "../ui/button.tsx";
 import { Empty, Skeleton } from "../ui/misc.tsx";
+import { PageHeader } from "../ui/page.tsx";
+import { statusPath } from "../lib/paths.ts";
 
 const SOCKET: Record<string, string> = {
   open: "Tersambung",
@@ -21,8 +23,8 @@ const MEDIA_POLICY: Record<string, string> = { all: "Unduh semua", "on-demand": 
 
 function Card({ title, children, className }: { title?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={clsx("rounded-xl bg-surface ring-edge", className)}>
-      {title && <h2 className="border-b border-hairline px-5 py-3 text-sm font-semibold text-strong">{title}</h2>}
+    <section className={clsx("rounded-lg bg-surface ring-edge", className)}>
+      {title && <h2 className="border-b border-hairline px-5 py-3 text-[13px] font-[590] text-strong">{title}</h2>}
       {children}
     </section>
   );
@@ -30,7 +32,7 @@ function Card({ title, children, className }: { title?: string; children: ReactN
 
 function Row({ label, children, tone }: { label: string; children: ReactNode; tone?: "bad" }) {
   return (
-    <div className="flex min-h-12 items-center justify-between gap-4 border-t border-hairline px-5 py-3 first:border-t-0">
+    <div className="flex min-h-11 items-center justify-between gap-4 border-t border-hairline px-5 py-2.5 text-[13px] first:border-t-0">
       <dt className="text-label">{label}</dt>
       <dd className={clsx("min-w-0 text-right tabular-nums", tone === "bad" ? "font-medium text-bad-text" : "text-text")}>{children}</dd>
     </div>
@@ -62,34 +64,40 @@ const MEDIA = [
 
 function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-surface px-4 py-3 ring-edge">
-      <span className="text-xs font-medium text-label">{label}</span>
-      <span className="truncate text-2xl leading-[30px] font-semibold text-strong tabular-nums">{value}</span>
+    <div className="flex min-w-0 flex-col gap-1 bg-surface px-5 py-4">
+      <span className="text-xs font-[510] text-subtle">{label}</span>
+      <span className="truncate text-2xl leading-[30px] font-[590] tracking-[-0.012em] text-strong tabular-nums">{value}</span>
       {hint && <span className="truncate text-xs text-subtle">{hint}</span>}
     </div>
   );
 }
 
 export function StatusView({ account }: { account: Account }) {
-  const res = useResource<Status>(`/accounts/${account.id}/status`, { poll: 30_000 });
+  const res = useResource<Status>(statusPath(account.id), { poll: 30_000 });
   const s = res.data;
   const tz = account.policy.timezone;
 
   if (!s) {
     if (res.error) {
       return (
-        <Empty icon={<WarningCircleIcon />} action={<Button onClick={() => res.reload()}>Coba lagi</Button>}>
-          {res.error.message}
-        </Empty>
+        <>
+          <PageHeader title="Status" icon={<PulseIcon />} />
+          <Empty icon={<WarningCircleIcon />} action={<Button onClick={() => res.reload()}>Coba lagi</Button>}>
+            {res.error.message}
+          </Empty>
+        </>
       );
     }
     return (
-      <div aria-busy="true" aria-label="Memuat status" className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-8 md:py-8">
-        <div className="flex h-28 flex-col justify-center gap-3 rounded-xl bg-surface px-5 ring-edge">
-          <Skeleton className="h-4 w-48" />
-          <Skeleton className="w-64" />
+      <>
+        <PageHeader title="Status" icon={<PulseIcon />} />
+        <div aria-busy="true" aria-label="Memuat status" className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-8">
+          <div className="flex h-28 flex-col justify-center gap-3 rounded-lg bg-surface px-5 ring-edge">
+            <Skeleton className="h-4 w-48" />
+            <Skeleton className="w-64" />
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
@@ -106,13 +114,14 @@ export function StatusView({ account }: { account: Account }) {
   const p = s.policy;
 
   return (
+    <>
+    <PageHeader title="Status" icon={<PulseIcon />} />
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-8 md:py-8">
-        <h1 className="text-xl font-semibold text-strong max-lg:sr-only">Status</h1>
+      <div className="mx-auto flex max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-8">
 
         <Card>
           <div className="flex flex-col gap-1 px-5 pt-4 pb-4">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold text-strong">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-[590] text-strong">
               <Icon aria-hidden="true" weight="fill" className={clsx("size-[18px] shrink-0", tone === "ok" ? "text-ok" : tone === "bad" ? "text-bad" : "text-warn")} />
               {stale && s.health.socket === "open" ? "Tidak ada kabar" : (SOCKET[s.health.socket] ?? s.health.socket)}
               {s.health.socketAt && !stale && <span className="text-sm font-normal text-label">sejak {at(s.health.socketAt)}</span>}
@@ -126,7 +135,7 @@ export function StatusView({ account }: { account: Account }) {
           </dl>
         </Card>
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-hairline ring-edge md:grid-cols-4">
           <Tile label="Chat" value={compact(t.chats)} hint={t.groups ? `${compact(t.groups)} grup` : undefined} />
           <Tile label="Pesan" value={compact(t.messages)} />
           <Tile label="Kontak" value={compact(t.contacts)} />
@@ -181,5 +190,6 @@ export function StatusView({ account }: { account: Account }) {
         </Card>
       </div>
     </div>
+    </>
   );
 }

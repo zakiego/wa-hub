@@ -1,5 +1,5 @@
 import { CloudSlashIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { lazy, Suspense, useEffect } from "react";
+import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useResource } from "./lib/api.ts";
 import { loadStats, warm } from "./lib/paths.ts";
 import { href, navigate, useLocation } from "./lib/router.ts";
@@ -11,6 +11,22 @@ import { InboxView } from "./views/inbox.tsx";
 import { StatusView } from "./views/status.tsx";
 
 const StatsView = lazy(() => loadStats().then((m) => ({ default: m.StatsView })));
+
+// A lazy page whose file is gone (a deploy since this tab opened) offers a reload instead of a blank screen.
+class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <Empty icon={<CloudSlashIcon />} action={<Button onClick={() => location.reload()}>Muat ulang</Button>}>
+        Halaman gagal dimuat
+      </Empty>
+    );
+  }
+}
 
 export function App() {
   const { route, params } = useLocation();
@@ -39,11 +55,14 @@ export function App() {
       );
     }
     return (
-      <div aria-busy="true" className="flex h-dvh">
-        <div className="hidden w-60 flex-col gap-4 border-r border-line p-4 lg:flex">
-          <Skeleton className="h-6 w-32" />
-          <Skeleton className="w-40" />
-          <Skeleton className="w-28" />
+      <div aria-busy="true" className="flex h-dvh bg-canvas">
+        <div className="hidden w-[232px] flex-col gap-4 px-4 py-4 lg:flex">
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="w-36" />
+          <Skeleton className="w-24" />
+        </div>
+        <div className="flex-1 lg:py-2 lg:pr-2">
+          <div className="h-full bg-surface lg:rounded-[10px] lg:shadow-[0_0_0_1px_var(--line)]" />
         </div>
       </div>
     );
@@ -60,12 +79,14 @@ export function App() {
 
   const refreshCounts = () => void accounts.reload();
   return (
-    <Shell accounts={list} current={current} route={route} hideTopBar={route.view === "inbox" && route.chatId != null}>
+    <Shell accounts={list} current={current} route={route}>
       {route.view === "inbox" && <InboxView key={current.id} account={current} chatId={route.chatId} params={params} onChanged={refreshCounts} />}
       {route.view === "stats" && (
-        <Suspense>
-          <StatsView key={current.id} account={current} params={params} />
-        </Suspense>
+        <PageBoundary>
+          <Suspense>
+            <StatsView key={current.id} account={current} params={params} />
+          </Suspense>
+        </PageBoundary>
       )}
       {route.view === "status" && <StatusView key={current.id} account={current} />}
     </Shell>
