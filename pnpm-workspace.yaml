@@ -1,0 +1,8 @@
+# Its own pnpm project, apart from apps/vorneo's, so the Docker build installs only
+# what the two containers run. pnpm 11 and later fail an install that meets a build
+# script with no decision, so every one is decided here. None of these builds is
+# needed: Baileys' and protobufjs' scripts are dev conveniences.
+allowBuilds:
+  baileys: false
+  protobufjs: false
+  sharp: false

@@ -1,0 +1,28 @@
+{
+  "name": "vorneo-wa-inbox",
+  "private": true,
+  "type": "module",
+  "description": "The Vorneo WhatsApp inbox on the Mac mini: a read-only Baileys companion (ingest) and the inbox API (api) over one Lumbung database.",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.8.1",
+  "scripts": {
+    "ingest": "node src/ingest/main.ts",
+    "api": "node src/api/main.ts",
+    "seed": "node scripts/seed-demo.ts",
+    "replay": "node src/ingest/replay.ts",
+    "check": "tsc -p . --noEmit",
+    "test": "node --test \"src/**/*.test.ts\" \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.7",
+    "@libsql/client": "^0.18.0",
+    "baileys": "7.0.0-rc14",
+    "hono": "^4.13.18"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.2",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,4 @@
+# The local inbox file, Baileys auth state and secrets. Never commit any of them.
+data/
+.env
+node_modules/

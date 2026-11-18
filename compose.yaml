@@ -1,0 +1,82 @@
+# zaki-selfhost compose project for the Vorneo WhatsApp inbox (README.md).
+# Deploy with: ~/.agents/skills/zaki-selfhost/scripts/deploy.sh ~/selfhost/vorneo-wa/apps/vorneo/wa-inbox
+name: vorneo-wa
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "3"
+
+# The inbox's database and media live in Lumbung on this same mini, reached on
+# loopback rather than through the tunnel.
+x-lumbung: &lumbung
+  LUMBUNG_URL: http://host.docker.internal:4805
+  LUMBUNG_DATABASE: vorneo-wa
+  LUMBUNG_BUCKET: vorneo-wa
+
+services:
+  # wa-api. Named `app` because deploy.sh builds, waits on and rolls back that one.
+  app:
+    build:
+      context: .
+      target: api
+    image: vorneo-wa:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4809:3000"   # loopback only; the tunnel is the only way in
+    environment:
+      <<: *lumbung
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    secrets:
+      - source: lumbung_token
+        target: lumbung-token
+      - source: wa_api_token
+        target: wa-api-token
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/livez"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    mem_limit: 256m
+    logging: *logging
+
+  # wa-ingest: the read-only Baileys socket. It never exits on its own (it parks),
+  # so the restart policy only matters after a crash or a reboot. Its volume holds
+  # only the WhatsApp session (wa-auth/); the inbox itself is in Lumbung.
+  ingest:
+    build:
+      context: .
+      target: ingest
+    image: vorneo-wa-ingest:latest
+    restart: unless-stopped
+    environment:
+      # Only while pairing, from the shell: WA_PAIR_NUMBER=62... docker compose up -d ingest
+      WA_PAIR_NUMBER: ${WA_PAIR_NUMBER:-}
+      LOG_LEVEL: ${LOG_LEVEL:-warn}
+      <<: *lumbung
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    secrets:
+      - source: lumbung_token
+        target: lumbung-token
+    volumes:
+      - data:/data
+    stop_grace_period: 20s
+    # Media is held in memory while it uploads (64 MB cap per file).
+    mem_limit: 768m
+    logging: *logging
+
+# Files on the mini, never in this checkout (README.md, runbooks 1 and 3):
+# lumbung-token, one Lumbung token with write grants on database and bucket
+# vorneo-wa; wa-api-token, the bearer vorneo's Worker sends.
+secrets:
+  lumbung_token:
+    file: ${HOME}/.secrets/vorneo-wa/lumbung-token
+  wa_api_token:
+    file: ${HOME}/.secrets/vorneo-wa/wa-api-token
+
+volumes:
+  data:
