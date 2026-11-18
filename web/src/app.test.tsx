@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { beforeEach, expect, test } from "vitest";
 import { App } from "./app.tsx";
-import { account, chat, message, mockApi, NOW, thread } from "./test/fixtures.ts";
+import { account, chat, message, mockApi, NOW, stats, thread } from "./test/fixtures.ts";
 import type { Chat, ChatEvent, ExternalRef } from "./lib/types.ts";
 
 let approve = false;
@@ -36,6 +36,7 @@ beforeEach(() => {
       return { refs };
     },
     "GET /accounts/vorneo/search": (u) => ({ q: u.searchParams.get("q"), chats: [current], messages: [] }),
+    "GET /accounts/vorneo/stats": () => stats,
   });
   history.replaceState(null, "", "/app/vorneo/");
 });
@@ -122,4 +123,15 @@ test("search shows matching chats", async () => {
   expect(typed.ok, typed.error?.message).toBe(true);
   await waitFor(() => expect(new URLSearchParams(location.search).get("q")).toBe("rahmah"), { timeout: 2000 });
   await screen.findByRole("listbox", { name: "Chat" });
+});
+// stats-test
+test("stats show the account's business hours and switch range", async () => {
+  history.replaceState(null, "", "/app/vorneo/stats");
+  render(<App />);
+  await screen.findByText("Pesan per hari");
+  expect(screen.getByText("Jam kerja 08.00–21.00 WITA")).toBeTruthy();
+  const range = await agent.act({ steps: [{ ref: "Rentang", action: "setValue", args: ["7 hari"] }] });
+  expect(range.ok, range.error?.message).toBe(true);
+  await waitFor(() => expect(new URLSearchParams(location.search).get("days")).toBe("7"));
+  await waitFor(() => expect(calls.some((c) => c.path.endsWith("/stats?days=7"))).toBe(true));
 });
