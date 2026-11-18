@@ -47,7 +47,7 @@ export function Palette({ open, onOpenChange, accounts, current }: { open: boole
             />
             <Kbd>Esc</Kbd>
           </div>
-          <CommandEmpty className="px-4 py-10 text-center text-[13px] text-subtle">Tidak ada yang cocok</CommandEmpty>
+          <CommandEmpty className="hidden px-4 py-10 text-center text-[13px] text-subtle data-empty:block">Tidak ada yang cocok</CommandEmpty>
           <CommandList className="min-h-0 overflow-y-auto overscroll-contain p-1.5">
             <CommandGroup>
               <CommandGroupLabel className={GROUP_LABEL}>Buka</CommandGroupLabel>
