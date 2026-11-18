@@ -314,6 +314,26 @@ func TestStatusCountsMediaAndHistory(t *testing.T) {
 	}
 }
 
+// New: rawErrors counts rows whose apply failed, not rows recorded and still
+// waiting in the ingest's queue.
+func TestStatusRawErrorsSkipsQueuedRows(t *testing.T) {
+	f := setup(t, "vorneo", "all")
+	for _, body := range []string{"queued", "failed"} {
+		if _, err := f.store.Record(bg, event.KindMessage, w.Text(w.DMPN(false), body, w.At("2026-11-13T01:00:00Z")).Payload(t), NOW); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.db.Run(bg, "UPDATE raw_events SET error = 'bad payload' WHERE id = (SELECT max(id) FROM raw_events)"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := StatusOf(bg, f.db, "vorneo", NOW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "raw events", s.Totals.RawEvents, 2)
+	eq(t, "raw errors", s.Totals.RawErrors, 1)
+}
+
 // Node (api.test.ts): "a chat item carries its profile photo's key once one is stored".
 func TestChatItemCarriesAvatarKey(t *testing.T) {
 	f := setup(t, "vorneo", "all")
