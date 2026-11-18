@@ -1,0 +1,186 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/zakiego/wa-hub/internal/access"
+	"github.com/zakiego/wa-hub/internal/accounts"
+	"github.com/zakiego/wa-hub/internal/db"
+	"github.com/zakiego/wa-hub/internal/httpapi"
+	"github.com/zakiego/wa-hub/internal/objects"
+	"github.com/zakiego/wa-hub/internal/queries"
+	"github.com/zakiego/wa-hub/internal/reader"
+	"github.com/zakiego/wa-hub/internal/tokens"
+)
+
+func init() {
+	commands["serve"] = func(args []string) int {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		cwd, _ := os.Getwd()
+		return runServe(ctx, serveEnv{getenv: os.Getenv, cwd: cwd, out: os.Stdout, listen: net.Listen})
+	}
+}
+
+type serveEnv struct {
+	getenv func(string) string
+	cwd    string
+	out    io.Writer
+	listen func(network, addr string) (net.Listener, error)
+}
+
+func nowMs() int64 { return time.Now().UnixMilli() }
+
+func sleepMs(ctx context.Context, ms int64) error {
+	t := time.NewTimer(time.Duration(ms) * time.Millisecond)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// servePort is `Number(env.PORT) || 3000`.
+func servePort(getenv func(string) string) int {
+	if v, ok := queries.Num(getenv("PORT")); ok && v > 0 && v < 65536 && v == float64(int(v)) {
+		return int(v)
+	}
+	return 3000
+}
+
+// runServe is the app container: REST, MCP and the dashboard over every
+// account in the registry, until ctx ends.
+//
+// Env:
+//
+//	WA_HUB_ACCOUNTS     the registry file, default ./accounts.json
+//	WA_HUB_TOKENS       the token file, else the Docker secret
+//	                    /run/secrets/wa-hub-tokens; none means /v1 and /mcp answer 503
+//	ACCESS_TEAM_DOMAIN, ACCESS_AUD, ACCESS_EMAILS
+//	                    Cloudflare Access for /app/api; unset turns /app/api off
+//	WA_HUB_DEV_IDENTITY dev only: an email /app/api trusts without Access
+//	CF_AI_ACCOUNT_ID, CF_AI_TOKEN (or the secret cf-ai-token)
+//	                    Workers AI for MCP get_media's documents and voice notes
+//	WA_HUB_WEB_DIR      the built dashboard (web/dist); served at /app when it holds index.html
+//	PORT                default 3000
+//	HOST                default 0.0.0.0
+//	LUMBUNG_URL         the engine's base URL. Unset: local files under DATA_DIR/<account>/.
+//	LUMBUNG_TOKEN_<ID>  per account, else the Docker secret /run/secrets/lumbung-token-<id>
+//	DATA_DIR            default /data, only used without LUMBUNG_URL
+func runServe(ctx context.Context, env serveEnv) int {
+	getenv := env.getenv
+	logger := log.New(env.out, "", 0)
+	log.SetOutput(env.out)
+	log.SetFlags(0)
+	reg, err := accounts.Load(getenv, env.cwd)
+	if err != nil {
+		logger.Printf("[app] %v", err)
+		return 1
+	}
+	var ctxs []httpapi.AccountCtx
+	defer func() {
+		for _, c := range ctxs {
+			c.DB.Close()
+		}
+	}()
+	for _, a := range reg.Accounts() {
+		cfg := db.ConfigFor(getenv, a, "")
+		cfg.Now, cfg.Sleep = nowMs, sleepMs
+		d, err := db.Open(ctx, cfg, a.ID, a.Label)
+		if err != nil {
+			logger.Printf("[app] %s: %v", a.ID, err)
+			return 1
+		}
+		ctxs = append(ctxs, httpapi.AccountCtx{Account: a, DB: d, Objects: objects.For(getenv, a)})
+	}
+	tokenFile := getenv("WA_HUB_TOKENS")
+	if tokenFile == "" {
+		tokenFile = "/run/secrets/wa-hub-tokens"
+	}
+	acc := access.FromEnv(getenv, nowMs)
+	dev := ""
+	if acc == nil {
+		dev = getenv("WA_HUB_DEV_IDENTITY")
+	}
+	var web fs.FS
+	if dir := getenv("WA_HUB_WEB_DIR"); dir != "" {
+		if st, err := os.Stat(filepath.Join(dir, "index.html")); err == nil && !st.IsDir() {
+			web = os.DirFS(dir)
+		}
+	}
+	handler, err := httpapi.New(httpapi.Options{
+		Accounts:    ctxs,
+		Tokens:      tokens.File(tokenFile),
+		Access:      acc,
+		DevIdentity: dev,
+		Reader:      reader.FromEnv(getenv, nil),
+		Web:         web,
+		Now:         nowMs,
+		Log:         func(l string) { logger.Println(l) },
+	})
+	if err != nil {
+		logger.Printf("[app] %v", err)
+		return 1
+	}
+	host := getenv("HOST")
+	if host == "" {
+		host = "0.0.0.0"
+	}
+	ln, err := env.listen("tcp", net.JoinHostPort(host, strconv.Itoa(servePort(getenv))))
+	if err != nil {
+		logger.Printf("[app] %v", err)
+		return 1
+	}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	addr := ln.Addr().(*net.TCPAddr)
+	logger.Printf("[app] listening on %s:%d", addr.IP, addr.Port)
+	for _, c := range ctxs {
+		logger.Printf("[app] %s: database %s; media %s", c.Account.ID, c.DB.Label(), c.Objects.Label())
+	}
+	tokensSeen := "none"
+	if _, err := os.Stat(tokenFile); err == nil {
+		tokensSeen = tokenFile
+	}
+	accessState := "off"
+	switch {
+	case acc != nil:
+		accessState = "on"
+	case getenv("WA_HUB_DEV_IDENTITY") != "":
+		accessState = "dev identity"
+	}
+	dashboard := "not built"
+	if web != nil {
+		dashboard = getenv("WA_HUB_WEB_DIR")
+	}
+	logger.Printf("[app] tokens: %s; access: %s", tokensSeen, accessState)
+	logger.Printf("[app] dashboard: %s", dashboard)
+
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, http.ErrServerClosed) {
+			logger.Printf("[app] %v", err)
+			return 1
+		}
+	case <-ctx.Done():
+		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(shut)
+	}
+	return 0
+}

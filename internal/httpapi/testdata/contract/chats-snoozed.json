@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/chats?tab=snoozed",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "chats": [
+      {
+        "id": 8,
+        "kind": "dm",
+        "jid": "6280000000208@s.whatsapp.net",
+        "waId": "6280000000208",
+        "lid": null,
+        "title": null,
+        "savedName": null,
+        "profileName": "Yusuf",
+        "lastMessageAt": 1794520800000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Minta pricelist kavling Sungai Tabuk",
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": "Yusuf",
+          "senderJid": null
+        },
+        "awaitingSince": 1794520800000,
+        "needsReply": true,
+        "unansweredCount": 1,
+        "state": "snoozed",
+        "stateAt": 1794549000000,
+        "snoozedUntil": 1794607200000,
+        "avatarKey": "avatars/vorneo/7cd86fdd7f3446d7487f4b12d35a7727aae4e63ffdab5ceb3db646860a5c8e31"
+      }
+    ],
+    "nextCursor": null,
+    "counts": {
+      "unanswered": 5,
+      "snoozed": 1,
+      "all": 23
+    },
+    "now": 1794549600000
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/accounts/vorneo/chats?tab=unanswered&limit=2",
+    "headers": {
+      "authorization": "Bearer wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "www-authenticate": null,
+    "cache-control": null,
+    "content-range": null,
+    "etag": null
+  },
+  "body": {
+    "chats": [
+      {
+        "id": 1,
+        "kind": "dm",
+        "jid": "6280000000201@s.whatsapp.net",
+        "waId": "6280000000201",
+        "lid": null,
+        "title": null,
+        "savedName": "Bu Rahmah (Kayutangi)",
+        "profileName": "Hj. Rahmah",
+        "lastMessageAt": 1794456180000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Kalau masih, boleh minta foto bagian dapur",
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": "Hj. Rahmah",
+          "senderJid": null
+        },
+        "awaitingSince": 1794456000000,
+        "needsReply": true,
+        "unansweredCount": 2,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": null
+      },
+      {
+        "id": 2,
+        "kind": "dm",
+        "jid": "6280000000202@s.whatsapp.net",
+        "waId": "6280000000202",
+        "lid": null,
+        "title": null,
+        "savedName": null,
+        "profileName": "Andi Saputra",
+        "lastMessageAt": 1794538260000,
+        "lastPreview": {
+          "type": "text",
+          "body": "Saya rencana survei hari Sabtu",
+          "direction": "in",
+          "revoked": false,
+          "voiceNote": false,
+          "senderName": "Andi Saputra",
+          "senderJid": null
+        },
+        "awaitingSince": 1794538080000,
+        "needsReply": true,
+        "unansweredCount": 3,
+        "state": "open",
+        "stateAt": null,
+        "snoozedUntil": null,
+        "avatarKey": null
+      }
+    ],
+    "nextCursor": "2",
+    "counts": {
+      "unanswered": 5,
+      "snoozed": 1,
+      "all": 23
+    },
+    "now": 1794549600000
+  }
+}

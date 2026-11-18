@@ -1,0 +1,19 @@
+{
+  "now": 1794549600000,
+  "account": "vorneo",
+  "devIdentity": "dev@example.com",
+  "token": "wah_ptrqn8is0m6u_WS4WYJ5NVYRWingKNd_PJ98qzgxv9VCxqvMvDJ8_bEk",
+  "record": {
+    "id": "ptrqn8is0m6u",
+    "name": "contract",
+    "hash": "b3623d01f3f4ea1bfdbb35c2b1d8454f04d2d9b5f91bccf742f3a550a48a1a87",
+    "accounts": [
+      "vorneo"
+    ],
+    "scopes": [
+      "read",
+      "triage"
+    ],
+    "createdAt": 1794549600000
+  }
+}

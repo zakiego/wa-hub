@@ -1,278 +1,162 @@
-# wa-inbox
+# wa-hub
 
-The Vorneo WhatsApp inbox's half on the Mac mini: a read-only Baileys companion that
-archives every chat on the Vorneo number into Lumbung, and the API vorneo's admin reads
-it through. Design and decisions: [`docs/design/vorneo-whatsapp-ingest.md`](../../../docs/design/vorneo-whatsapp-ingest.md),
-round 4. How the pieces fit: [`docs/reference/wa-inbox.md`](../docs/reference/wa-inbox.md).
+wa-hub archives WhatsApp chats from several accounts, read-only, and serves them to
+other apps over REST and MCP, plus a dashboard to read them. It never sends a message.
+
+The backend is Go (ADR 0007): one ingest process per account on
+[whatsmeow](https://github.com/tulir/whatsmeow), and one app process for REST, MCP and the
+dashboard files. The dashboard is Vite, React and ui-sdk under `web/`. Storage is Lumbung,
+one database and one bucket per account. Plan and decisions: `docs/plan.md`,
+`docs/adr/`. Deploying and the runbooks: [`docs/deploy.md`](docs/deploy.md).
 
 ```
-HP Vorneo (Business app) ── linked device "Mac OS / Chrome", read-only
+WhatsApp (one linked device per account, "Chrome (Mac OS)")
    │
-Mac mini, OrbStack, compose project vorneo-wa (zaki-selfhost)
-  ingest      src/ingest/  Baileys 7.0.0-rc14 → Lumbung database vorneo-wa, media → bucket vorneo-wa
-  app         src/api/     wa-api (Hono) on 127.0.0.1:4809, reads/writes the same database,
-                           streams media to vorneo
-  volume      vorneo-wa_data: wa-auth/ only (the pairing)
-   │ both reach Lumbung on loopback (host.docker.internal:4805), never the tunnel
-   │ cloudflared tunnel mac-mini-m4-opencode → vorneo-wa-api.zakiego.com, behind Access
+ingest-<account>   one container per account, same image, ACCOUNT_ID env
+   │  whatsmeow, read-only; device store in volume wa-hub_<account>
    ▼
-vorneo Worker /admin/whatsapp/inbox/   ·   d1-guard cron → /health every 5 min
+Lumbung: database + bucket per account (vorneo keeps vorneo-wa, ADR 0002)
+   ▲
+app (one container)
+   ├─ /v1/accounts/:account/...   REST, bearer token scoped to accounts
+   ├─ /mcp                        MCP streamable HTTP, same tokens
+   ├─ /app                        dashboard, behind Cloudflare Access
+   └─ /livez, /health
+   ▲
+wa-hub.zakiego.com through the mac-mini-m4-opencode tunnel (zaki-selfhost)
 ```
 
-Its own pnpm project (pnpm 12, Node 24), so the Docker build installs four packages
-instead of all of vorneo. Node runs the TypeScript directly; there is no build step.
+## Layout
 
-Storage is Lumbung (the `lumbung` skill), the self-hosted libSQL engine on the same mini:
+```
+cmd/wa-hub/            serve (default), token, replay, compose, seed, healthcheck
+cmd/wa-hub-ingest/     one account per process
+internal/accounts      the registry (accounts.json) and per-account policy
+internal/db            SQLite file and Lumbung over libSQL HTTP; schema in internal/schema
+internal/objects       object store: Lumbung buckets, or local files in dev
+internal/event         the wm.* events stored raw
+internal/normalize     events to rows
+internal/store         the archive writer
+internal/replay        rebuild an archive from raw_events
+internal/httpapi       REST and the dashboard files; tokens, access, queries, stats beside it
+internal/mcpserver     MCP tools; internal/reader reads media for them (Workers AI)
+internal/ingest        pace, backoff, lifecycle, media, backfill, photos, re-upload
+internal/ingest/wasocket   the only package that imports whatsmeow's client
+internal/guard         tests that keep the code read-only toward WhatsApp
+internal/composegen    compose.yaml from accounts.json
+internal/seed          the demo inbox
+web/                   the dashboard
+```
 
-- The database through `@libsql/client` at `<LUMBUNG_URL>/libsql/vorneo-wa/main/`.
-- Media through Lumbung's object API, bucket `vorneo-wa`. wa-api serves it on
-  `/v1/media/<key>` and vorneo's media route passes it on, so the Worker needs no
-  bucket binding.
-- Without `LUMBUNG_URL` both fall back to local files under `DATA_DIR` (`inbox.db` and
-  `media-store/`). That's how tests and the demo run.
+## Env
 
-Lumbung rate limits each token (50 requests a second by default) and every statement is
-a request, so each process paces itself (`LUMBUNG_MAX_RPS`, default 20; ingest and
-wa-api share one token) and retries a refused transaction from the start. Lumbung also
-holds its one writer for a whole transaction, so ingest applies history 10 messages per
-transaction. A big first history sync is slow for both reasons: hours, not minutes.
+Every variable is optional except `ACCOUNT_ID` for the ingest.
 
-Env, all optional: `LUMBUNG_URL`, `LUMBUNG_DATABASE` (default `vorneo-wa`),
-`LUMBUNG_BUCKET` (default `vorneo-wa`), `LUMBUNG_TOKEN` (else the Docker secret
-`/run/secrets/lumbung-token`), `LUMBUNG_MAX_RPS`, `DATA_DIR`, plus `WA_API_TOKEN`,
-`PORT`, `HOST`, `WA_PAIR_NUMBER`, `WA_BACKFILL`, `WA_AVATARS`, `WA_REUPLOAD` and `LOG_LEVEL`.
+| Variable | Process | What |
+|---|---|---|
+| `WA_HUB_ACCOUNTS` | both | the registry file, default `./accounts.json` |
+| `ACCOUNT_ID` | ingest | which account this process holds |
+| `LUMBUNG_URL` | both | the engine's base URL. Unset: local files under `DATA_DIR/<account>/` (`inbox.db`, `media-store/`) |
+| `LUMBUNG_TOKEN_<ID>` | both | an account's Lumbung token, else the Docker secret `/run/secrets/lumbung-token-<id>` |
+| `LUMBUNG_MAX_RPS` | both | requests a second each process sends Lumbung |
+| `DATA_DIR` | both | default `/data`. The ingest keeps `whatsmeow.db` (the pairing) here either way |
+| `WA_PAIR_NUMBER` | ingest | digits, only while pairing. compose fills it from `WA_PAIR_NUMBER_<ID>` in the shell |
+| `WA_BACKFILL`, `WA_AVATARS`, `WA_REUPLOAD` | ingest | `off` stops that background loop (rules 8, 10, 11) |
+| `LOG_LEVEL` | ingest | whatsmeow's log level, default `warn` |
+| `WA_HUB_TOKENS` | app | the token file, else the Docker secret `/run/secrets/wa-hub-tokens`. None: `/v1` and `/mcp` answer 503 |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ACCESS_EMAILS` | app | Cloudflare Access for `/app/api`. Unset: `/app/api` answers 503 |
+| `WA_HUB_DEV_IDENTITY` | app | dev only: an email `/app/api` trusts when Access is not configured |
+| `CF_AI_ACCOUNT_ID`, `CF_AI_TOKEN` | app | Workers AI, for MCP `get_media` on documents and voice notes |
+| `WA_HUB_WEB_DIR` | app | the built dashboard (`web/dist`), served at `/app` when it holds `index.html` |
+| `PORT`, `HOST` | app | default `3000` and `0.0.0.0` |
+
+`POST /v1/.../media/:id/fetch` and MCP `get_media` queue a download with only the read
+scope. That is the contract the dashboard and Claude rely on.
 
 ## Rules the socket keeps
 
-1. Never sends to people. No messages, no read receipts, no presence. `test/ingestor.test.ts`
-   fails if any write method appears in `src/`. The only requests out are history from the
-   account's own phone (rule 8), read-only profile photo lookups (rule 10) and media
-   re-uploads from the account's own phone (rule 11), all on one pace (rule 9).
-2. Its own pairing, never the bot's (the Vorneo Agent's WhatsApp bot, removed on 2026-11-17).
-3. Links as `Browsers.macOS("Chrome")` with `syncFullHistory`. `macOS("Desktop")` would
-   get the fullest history, but WhatsApp now closes its registration with 428 before a
-   pairing code (2026-11-16), and a "Chrome" device gets only the last message of each
-   chat on pairing (seen 2026-11-16: 530 of 540 chats came with exactly one).
+1. Never sends to people. No messages, no read receipts, no presence. `internal/guard`
+   fails if a whatsmeow client import shows up outside `internal/ingest/wasocket` or a
+   write method appears anywhere, and wasocket's own test fails if it calls a client
+   method that isn't on its allowlist. What whatsmeow sends by itself, and can't be turned
+   off: acks, delivery receipts (type `inactive`, because presence is never sent),
+   retry receipts when a message fails to decrypt, `hist_sync` and `peer_msg` receipts to
+   the account's own phone, prekey uploads, app state fetches and one `passive` IQ after
+   connect. Baileys with `markOnlineOnConnect: false` sent the same. The only requests
+   wa-hub makes itself are history from the account's own phone (rule 8), read-only
+   profile photo lookups (rule 10) and media re-uploads from the account's own phone
+   (rule 11), all on one pace (rule 9).
+2. Its own pairing per account, never another bot's. Pairs with a code, never a QR.
+3. Links as a desktop Chrome on macOS: device props `Os: "Mac OS"`, platform `CHROME`,
+   `RequireFullSync`, and the name "Chrome (Mac OS)" under Linked devices. A Chrome
+   device gets a short history on pairing (seen with Baileys on 2026-11-16: most chats
+   came with one message); the backfill (rule 8) fetches the rest.
 4. Reconnects back off from 5 s to 10 min with jitter, at most 6 dials an hour.
-5. Parks on 401 (logged out), 403, 440 (replaced) and 463 (restricted): closes, records
-   why in `health`, and idles. It never exits, so the restart policy can't loop it.
-6. Downloads media at once (live first, history one at a time). A link the WhatsApp CDN
-   no longer serves (403, 404 or 410: it expired) isn't retried: it waits for the phone
-   (rule 11), or becomes a placeholder when that's off or used up.
+5. Parks on 401 (logged out), 403 (forbidden), 405 (client outdated), 440 (replaced) and
+   463 (restricted): closes, records why in `health`, logs `PARKED: <reason>`, and idles.
+   It never exits, so the restart policy can't loop it. whatsmeow deletes its own device
+   store on a logout, so a 401 needs a new pairing and nothing else.
+6. Downloads media per the account's policy (`all` at once, `on-demand` when first read,
+   `none`). A link the CDN no longer serves (403, 404 or 410) isn't retried: it waits for
+   the phone (rule 11), or becomes a placeholder when that's off or used up.
 7. Writes a heartbeat (the `health` table) every 10 minutes, never on start.
-8. Backfills history the way WhatsApp Web does when you scroll up (`src/ingest/backfill.ts`):
-   for each chat, newest first, it asks the phone for the 50 messages before the oldest one
-   stored, one request in flight, until a request brings nothing older. A chat the phone
-   doesn't answer is retried after 30 minutes and given up after three misses. Progress is
-   "Tarik riwayat" on the status page. `WA_BACKFILL=off` stops it.
-9. Paces every request it makes on its own like a person, not a script
-   (`src/ingest/pace.ts`, one pace for the whole account, shared by every background loop):
-   a random 40 to 100 s between requests, a 10 to 20 minute break after every 15 to 25, at
-   most 40 an hour and 400 a day, and nothing from 23:00 to 06:00 WITA (the morning start
-   drifts up to 30 minutes). Speed doesn't matter here, not getting flagged does: a full
-   backfill takes days. The backfill and the photo lookups share that one budget, so the
-   account as a whole never makes more than one request every 40 s, 40 an hour or 400 a
-   day, and one at a time: the backfill goes first, and photos take the slots it leaves
-   idle while its chats wait out a retry. Media re-uploads (rule 11) take their turn on
-   the same pace.
-10. Looks up profile photos the way WhatsApp Web does for its chat list
-    (`src/ingest/avatars.ts`): a read-only query to WhatsApp's server for each chat's photo
-    (people and groups), in the 96 px "preview" size, which nobody is notified of. It runs
-    beside the backfill in the pace slots the backfill doesn't use (never while a backfill
-    chat is due or a request is out), newest chats first, and asks each chat
-    again 6 to 8 days later. The bytes are downloaded at once (the URL expires) into the
-    bucket under `avatars/`. A hidden photo (privacy "My contacts", 401) or none (404) is
-    recorded as no photo until the next refresh. A timeout is retried after 12 hours, and
-    a rate-overlimit (429) stops lookups for 6 hours. With about 550 chats the first pass
-    takes about two days (the 400-a-day cap). `WA_AVATARS=off` stops it.
-11. Asks the account's own phone to re-upload history media whose CDN link has expired
-    (`src/ingest/reupload.ts`), the way WhatsApp Web does when you open an old photo: a
-    media-retry request that the phone answers by uploading the file again, with no
-    message, receipt or presence and nobody notified. Nothing to do by hand; it works while
-    the phone is online and still has the file. Newest first, on the shared pace. A file
-    the phone no longer has becomes a placeholder; one it doesn't answer is asked again
-    after 6 hours, at most 3 times; a rate-overlimit (429) stops requests for 6 hours.
-    Items waiting count as "Media antre" on the status page. `WA_REUPLOAD=off` stops it,
-    and expired links then become placeholders as before.
+8. Backfills history the way WhatsApp Web does when you scroll up: for each chat, newest
+   first, it asks the phone for the 50 messages before the oldest one stored
+   (`BuildHistorySyncRequest` sent with `SendPeerMessage`, to the account's own phone),
+   one request in flight, until a request brings nothing older. A chat the phone doesn't
+   answer is retried after 30 minutes and given up after three misses.
+9. Paces every request it makes on its own like a person (`internal/ingest/pace.go`, one
+   pace per account, shared by every background loop): a random 40 to 100 s between
+   requests, a 10 to 20 minute break after every 15 to 25, at most 40 an hour and 400 a
+   day, and nothing in the account's quiet hours (default 23:00 to 06:00 WITA). A full
+   backfill takes days. That's the point.
+10. Looks up profile photos the way WhatsApp Web does for its chat list: a read-only
+    query for each chat's photo in the preview size, which nobody is notified of, in the
+    pace slots the backfill leaves idle, newest chats first, again 6 to 8 days later. A
+    hidden photo or none is recorded as no photo until the next refresh; a 429 stops
+    lookups for 6 hours.
+11. Asks the account's own phone to re-upload history media whose CDN link expired, the
+    way WhatsApp Web does when you open an old photo: a media retry receipt
+    (`SendMediaRetryReceipt`), then the phone's answer decrypted with
+    `DecryptMediaRetryNotification`. No message, receipt or presence, nobody notified.
+    Newest first, on the shared pace, at most 3 times per file, 6 hours apart.
 
 ## Develop
 
-Never against production data. Everything runs on synthetic Baileys payloads.
+Never against production data. Everything runs on synthetic payloads in the 62800000xxxx
+test range.
 
 ```bash
-cd apps/vorneo/wa-inbox
-pnpm test                               # node --test, 90 cases
-pnpm check                              # tsc
-node scripts/seed-demo.ts --worst       # data/inbox.db + data/media-store: 28 chats, 2,062 messages
-WA_API_TOKEN=dev-wa-token DATA_DIR=data PORT=4819 HOST=127.0.0.1 node src/api/main.ts
+go test ./...                                   # the Go suite, Node contract goldens included
+go vet ./...
+go run ./cmd/wa-hub seed --worst                # data/vorneo/inbox.db + media-store: 28 chats, 2,062 messages
+go run ./cmd/wa-hub seed --account personal     # a second account for the switcher
+WA_HUB_DEV_IDENTITY=dev@example.com WA_HUB_TOKENS=data/tokens.json DATA_DIR=data \
+  PORT=4829 HOST=127.0.0.1 go run ./cmd/wa-hub serve
+pnpm dev:web                                    # http://127.0.0.1:5829/app/, proxies /app/api to 4829
 ```
 
-Port 4819, not 4809: on the Mac mini, 4809 is the production wa-api.
+Port 4829, not 4810: on the Mac mini, 4810 is production.
 
-Then in `apps/vorneo/.dev.vars`: `WA_API_URL="http://127.0.0.1:4819"` and
-`WA_API_TOKEN="dev-wa-token"`, and `/admin/whatsapp/inbox/` on the dev server shows the
-demo inbox, photos and voice notes included (served from `data/media-store`).
-
-`node_modules` in a workspace: don't `pnpm install` here (see the root AGENTS.md). Install
-into a temp folder with `pnpm install --ignore-scripts` and symlink it in. A dependency
-change regenerates `pnpm-lock.yaml` with pnpm 12, whose default `minimumReleaseAge`
-rejects anything published in the last 24 hours, which is why `@hono/node-server` is
-pinned to 2.1.7.
-
-## Runbooks
-
-Zaki does these. Each is short on purpose.
-
-### 1. Lumbung token
-
-The database `vorneo-wa` and the bucket `vorneo-wa` exist, and so does the token (all
-made 2026-11-16): `vorneo-wa-inbox`, with write grants on just those two, stored at
-`~/.secrets/vorneo-wa/lumbung-token` (mode 600). compose mounts that file as a Docker
-secret in both containers, so the token is never in an env file or the checkout.
-
-To rotate it, make a new token with the same two grants (dashboard, Tokens), replace the
-file, `docker compose up -d`, then revoke the old one.
-
-### 2. Tunnel hostname and Access
+The dashboard alone:
 
 ```bash
-~/.agents/skills/zaki-selfhost/scripts/add-host.sh vorneo-wa-api.zakiego.com 4809 "Vorneo WhatsApp inbox API"
-~/.agents/skills/zaki-selfhost/scripts/restart-tunnel.sh
+pnpm check        # tsc over web/
+pnpm test:web     # vitest
+pnpm build:web    # web/dist, what the app image serves
 ```
 
-Zero Trust, Access, Applications: a self-hosted app on `vorneo-wa-api.zakiego.com`, with
-one policy, action Service Auth, including two service tokens:
+After changing `accounts.json`, run `go run ./cmd/wa-hub compose` and commit
+`compose.yaml` with it. `go test ./...` fails while it's stale.
 
-- `vorneo-wa-inbox (vorneo Worker)`: goes to vorneo's Pages secrets
-- `vorneo-wa-inbox (d1-guard)`: goes to d1-guard's secrets
+Reproducible builds: `bash scripts/repro.sh` builds both binaries twice with the
+Dockerfile's flags and compares them. An app-only change leaves the ingest binary, and so
+its image layer, unchanged, which is why an app deploy doesn't reconnect any socket.
 
-No identity login rules. A browser hitting the hostname gets Access's block page.
+## Ingest by hand
 
-Check: `curl -sI https://vorneo-wa-api.zakiego.com/health` answers 302 or 403 without
-the token, and with `-H "CF-Access-Client-Id: …" -H "CF-Access-Client-Secret: …"` answers
-200.
-
-### 3. Secrets
-
-No env file: every secret on the mini is a file in `~/.secrets/vorneo-wa/` (mode 600),
-mounted by compose as a Docker secret.
+Never with a pair number outside a real pairing (`docs/deploy.md`, runbook 5).
 
 ```bash
-umask 077 && openssl rand -base64 32 | tr -d '\n' > ~/.secrets/vorneo-wa/wa-api-token
+ACCOUNT_ID=vorneo DATA_DIR=$(mktemp -d) go run ./cmd/wa-hub-ingest   # parks: not paired, dials nothing
 ```
-
-vorneo (from `apps/vorneo`), the same bearer plus vorneo's own Access service token:
-
-```bash
-npx wrangler@4 pages secret put WA_API_TOKEN --project-name vorneo < ~/.secrets/vorneo-wa/wa-api-token
-npx wrangler@4 pages secret put WA_ACCESS_CLIENT_ID --project-name vorneo
-npx wrangler@4 pages secret put WA_ACCESS_CLIENT_SECRET --project-name vorneo
-```
-
-d1-guard (from `infra/d1-guard`), its own service token:
-
-```bash
-npx wrangler@4 secret put WA_ACCESS_CLIENT_ID
-npx wrangler@4 secret put WA_ACCESS_CLIENT_SECRET
-```
-
-The d1-guard check stays off until both are set, so set them once wa-api answers.
-
-### 4. Deploy
-
-```bash
-gh repo clone zakiego/kalimantan-sites-group ~/selfhost/vorneo-wa
-~/.agents/skills/zaki-selfhost/scripts/deploy.sh ~/selfhost/vorneo-wa/apps/vorneo/wa-inbox
-```
-
-`deploy.sh` waits for `app` (wa-api) to be healthy and keeps `vorneo-wa:prev` for
-rollback. The ingest image is rebuilt only when `src/ingest/` or `src/shared/` changed,
-so an API-only deploy keeps the WhatsApp socket up. Add the row to the zaki-selfhost
-Apps table (port 4809, volume `vorneo-wa_data`, Lumbung database and bucket
-`vorneo-wa`), and `https://vorneo-wa-api.zakiego.com/health` to m4-alerts' `http` list
-if you want the local watchdog too.
-
-A merge to `main` deploys this app on its own, through the zaki-selfhost webhook
-(webhook-m4, "Auto-deploy" in that skill). It's a gated app there, because each deploy
-can reconnect the WhatsApp socket:
-
-- Only a push that touches `apps/vorneo/wa-inbox/` deploys. Any other merge just
-  fast-forwards the checkout.
-- No deploy from 23:00 to 06:00 WITA. A merge in that window deploys at 06:01.
-- At least 30 minutes between deploys. Merges in between collapse into one deploy.
-
-The webhook log is `~/Library/Logs/zaki-selfhost/webhook.log`. To deploy at once
-instead of waiting, run the `deploy.sh` line above by hand.
-
-### 5. Pair the Vorneo number
-
-1. Start ingest with the number from the shell, so it's never stored:
-   `cd ~/selfhost/vorneo-wa/apps/vorneo/wa-inbox && WA_PAIR_NUMBER=62xxxxxxxxxx docker compose up -d ingest`
-2. `docker compose logs --tail 20 ingest` prints `PAIRING CODE for 62…: ABCD-EFGH`
-3. On the Vorneo phone: WhatsApp Business, Linked devices, Link a device, Link with phone
-   number instead, type the code. The code expires in about a minute; ingest asks for a
-   new one by itself, up to 5 times, then parks.
-4. The log says `connected as …`. History sync runs for minutes to hours; `/admin/whatsapp/inbox/status/`
-   shows it moving to Selesai and media draining.
-5. `docker compose up -d ingest` once more, without the number. Spot-check 20 chats
-   against the phone.
-
-The phone must open WhatsApp at least every 14 days or the companion drops.
-
-### 6. Re-pair after it parks
-
-The Status page and the d1-guard email say why. For 401 (logged out) or 440 (replaced):
-
-```bash
-cd ~/selfhost/vorneo-wa/apps/vorneo/wa-inbox
-docker compose stop ingest
-docker compose run --rm --no-deps --entrypoint sh ingest -c 'mv /data/wa-auth /data/wa-auth.old-$(date +%s)'
-# then step 5
-```
-
-For 403 or 463 (restricted or banned), stop: `docker compose stop ingest`, and decide
-before re-linking (design doc, "If the number gets a warning").
-
-### 7. Backups and restore
-
-The inbox is in Lumbung, so it's backed up with everything else there: Lumbung's nightly
-backup (launchd `com.zakiego.lumbung-backup`, see `~/selfhost/lumbung/ops/README.md`) and
-any snapshot you take. Take one before a risky change (MCP `lumbung.create_snapshot`, or
-the dashboard).
-
-Restoring a snapshot makes a new branch. To check one, or to rebuild after a normalizer
-fix, replay its `raw_events` into a fresh branch and compare. Replay refuses `main` as a
-target, since ingest writes there:
-
-```bash
-node src/ingest/replay.ts lumbung:vorneo-wa/<snapshot branch> lumbung:vorneo-wa/replay-check
-```
-
-Everything sits on the mini's one disk. Lumbung's backups cover a bad write or a damaged
-branch, not a lost mini. Nothing here copies them offsite yet.
-
-The pairing (`wa-auth/`) lives only in the `vorneo-wa_data` volume. After losing it, pair
-again (step 5); Baileys catches up on messages from the last 14 days.
-
-### Everyday
-
-```bash
-cd ~/selfhost/vorneo-wa/apps/vorneo/wa-inbox
-docker compose ps
-docker compose logs --tail 100 ingest      # or app; never -f in an agent shell
-docker compose restart app                 # the API; the socket stays up
-```
-
-Rollback after a bad API deploy: `docker tag vorneo-wa:prev vorneo-wa:latest && docker compose up -d --no-build app`.
-A schema the code doesn't know makes both processes refuse to open the database, so a
-rollback past a migration fails loudly instead of writing a wrong shape.
-
-| Symptom | Cause and fix |
-|---|---|
-| Inbox says "Mac mini offline" | wa-api or the tunnel is down. `docker compose ps`, then the tunnel. |
-| Status: "Berhenti, perlu ditautkan ulang" | Parked. Runbook 6. |
-| Status: no heartbeat for 15 minutes | ingest crashed or hangs. `docker compose logs ingest`, then `docker compose restart ingest`. |
-| Media stays "sedang diunduh" | The Lumbung token is missing or lacks the bucket grant. ingest logs the object PUT's status. |
-| Everything fails, logs show `ECONNREFUSED` on `host.docker.internal:4805` | Lumbung is down. `docker compose ps` in `~/selfhost/lumbung`. |
-| "Cloudflare Access menolak token layanan" | vorneo's `WA_ACCESS_CLIENT_*` secrets don't match the Access policy. |
-| Event gagal diproses > 0 | A Baileys payload the normalizer couldn't apply. Fix, then replay into a fresh branch (runbook 7) and check it. |

@@ -1,5 +1,5 @@
 {
-  // The dashboard (Vite + React). The server's own tsconfig is the one at the root.
+  // The dashboard (Vite + React). `pnpm check` runs tsc with this file; the backend is Go.
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
