@@ -1,23 +1,64 @@
 import { Input as BaseInput, InputClear, InputGroup } from "@ui-sdk/react/input";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
+import { Menu, MenuCheckboxItem, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { BellSlashIcon, ChatsCircleIcon, ChecksIcon, MagnifyingGlassIcon, SealCheckIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { BellSlashIcon, ChatsCircleIcon, CheckIcon, ChecksIcon, MagnifyingGlassIcon, SealCheckIcon, SlidersHorizontalIcon, TrayIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ThreadView } from "../components/thread.tsx";
 import { isSnoozed } from "../components/triage.tsx";
-import { api, useResource } from "../lib/api.ts";
+import { api, peek, prefetch, store, useResource } from "../lib/api.ts";
+import { chatsPath, threadPath, type ListView } from "../lib/paths.ts";
 import { chatName, compact, LATE_MS, listTime, previewBody, snippetParts, waitingFor } from "../lib/format.ts";
 import { href, navigate } from "../lib/router.ts";
 import type { Account, Chat, ChatPage, SearchResult, Tab } from "../lib/types.ts";
-import { Button } from "../ui/button.tsx";
+import { Button, buttonClass } from "../ui/button.tsx";
 import { ChatAvatar, Empty, Skeleton } from "../ui/misc.tsx";
+import { Kbd, PageHeader } from "../ui/page.tsx";
+import { MenuLine, MenuPopup } from "../ui/popups.tsx";
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "unanswered", label: "Belum dibalas" },
   { id: "all", label: "Semua" },
   { id: "snoozed", label: "Ditunda" },
 ];
+
+const SORTS: Partial<Record<Tab, Array<{ id: string; label: string }>>> = {
+  unanswered: [
+    { id: "oldest", label: "Paling lama menunggu" },
+    { id: "newest", label: "Paling baru" },
+    { id: "most", label: "Pesan terbanyak" },
+  ],
+  all: [
+    { id: "recent", label: "Aktivitas terbaru" },
+    { id: "oldest", label: "Aktivitas terlama" },
+    { id: "name", label: "Nama A–Z" },
+  ],
+};
+const KINDS = [
+  { id: "any", label: "Semua chat" },
+  { id: "dm", label: "Chat pribadi" },
+  { id: "group", label: "Grup" },
+] as const;
+
+export function readListView(params: URLSearchParams): ListView {
+  const raw = params.get("tab");
+  const tab: Tab = raw === "all" || raw === "snoozed" ? raw : "unanswered";
+  const sorts = SORTS[tab] ?? [];
+  const sort = sorts.slice(1).find((x) => x.id === params.get("sort"))?.id ?? null;
+  const k = params.get("kind");
+  const kind = tab !== "unanswered" && (k === "dm" || k === "group") ? k : null;
+  const late = tab === "unanswered" && params.get("late") === "1";
+  return { tab, sort, kind, late };
+}
+
+const listQuery = (v: ListView, q?: string) => ({
+  tab: v.tab === "unanswered" ? null : v.tab,
+  sort: v.sort,
+  kind: v.kind,
+  late: v.late ? 1 : null,
+  q: q || null,
+});
 
 const STAGGER = [0, 30, 55, 75, 90, 100];
 
@@ -39,7 +80,11 @@ function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Ch
           ? listTime(chat.lastMessageAt, now, tz)
           : "";
   return (
-    <ListboxItem value={String(chat.id)} label={name} className={clsx(ROW, i != null && "list-enter")} style={i != null ? ({ "--delay": `${STAGGER[Math.min(i, STAGGER.length - 1)]}ms` } as CSSProperties) : undefined}>
+    <ListboxItem
+      value={String(chat.id)}
+      label={name}
+      onPointerEnter={() => prefetch(threadPath(account, chat.id), 30_000)}
+      className={clsx(ROW, i != null && "list-enter")} style={i != null ? ({ "--delay": `${STAGGER[Math.min(i, STAGGER.length - 1)]}ms` } as CSSProperties) : undefined}>
       <ChatAvatar account={account} chat={chat} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-3">
         <span className="flex items-baseline gap-2">
@@ -98,18 +143,23 @@ function RowSkeletons() {
   );
 }
 
-function ChatList({ account, tz, tab, activeId }: { account: string; tz: string; tab: Tab; activeId: number | null }) {
-  const [chats, setChats] = useState<Chat[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [now, setNow] = useState(Date.now());
-  const [state, setState] = useState<"idle" | "loading" | "error">("loading");
+function ChatList({ account, tz, view, activeId }: { account: string; tz: string; view: ListView; activeId: number | null }) {
+  const { tab } = view;
+  const path = chatsPath(account, view);
+  const cached = peek<ChatPage>(path);
+  const [chats, setChats] = useState<Chat[] | null>(cached?.chats ?? null);
+  const [cursor, setCursor] = useState<string | null>(cached?.nextCursor ?? null);
+  const [now, setNow] = useState(cached?.now ?? Date.now());
+  const [state, setState] = useState<"idle" | "loading" | "error">(cached ? "idle" : "loading");
+  const animate = useRef(!cached);
   const [error, setError] = useState("");
   const pages = useRef(1);
   const end = useRef<HTMLDivElement>(null);
 
   const loadFirst = useCallback(async () => {
     try {
-      const page = await api<ChatPage>(`/accounts/${account}/chats?tab=${tab}&limit=50`);
+      const page = await api<ChatPage>(path);
+      store(path, page);
       setChats(page.chats);
       setCursor(page.nextCursor);
       setNow(page.now);
@@ -119,7 +169,7 @@ function ChatList({ account, tz, tab, activeId }: { account: string; tz: string;
       setError((e as Error).message);
       setState("error");
     }
-  }, [account, tab]);
+  }, [path]);
 
   useEffect(() => {
     void loadFirst();
@@ -137,7 +187,7 @@ function ChatList({ account, tz, tab, activeId }: { account: string; tz: string;
     if (!cursor || state === "loading") return;
     setState("loading");
     try {
-      const page = await api<ChatPage>(`/accounts/${account}/chats?tab=${tab}&limit=50&cursor=${encodeURIComponent(cursor)}`);
+      const page = await api<ChatPage>(`${path}&cursor=${encodeURIComponent(cursor)}`);
       setChats((have) => {
         const seen = new Set((have ?? []).map((c) => c.id));
         return [...(have ?? []), ...page.chats.filter((c) => !seen.has(c.id))];
@@ -149,7 +199,7 @@ function ChatList({ account, tz, tab, activeId }: { account: string; tz: string;
       setError((e as Error).message);
       setState("error");
     }
-  }, [account, tab, cursor, state]);
+  }, [path, cursor, state]);
 
   useEffect(() => {
     const el = end.current;
@@ -170,6 +220,7 @@ function ChatList({ account, tz, tab, activeId }: { account: string; tz: string;
     return <RowSkeletons />;
   }
   if (chats.length === 0) {
+    if (view.late || view.kind) return <Empty icon={<SlidersHorizontalIcon />}>Tidak ada chat yang cocok</Empty>;
     if (tab === "unanswered") return <Empty icon={<SealCheckIcon />}>Semua chat sudah dibalas</Empty>;
     if (tab === "snoozed") return <Empty icon={<BellSlashIcon />}>Tidak ada chat yang ditunda</Empty>;
     return <Empty icon={<ChatsCircleIcon />}>Belum ada chat</Empty>;
@@ -181,11 +232,11 @@ function ChatList({ account, tz, tab, activeId }: { account: string; tz: string;
         aria-label={`Chat ${label.toLowerCase()}`}
         activation="manual"
         value={activeId != null ? String(activeId) : null}
-        onValueChange={(v) => v && navigate(href(account, `chat/${v}`, { tab: tab === "unanswered" ? null : tab }))}
+        onValueChange={(v) => v && navigate(href(account, `chat/${v}`, listQuery(view)))}
         className="flex flex-col outline-none"
       >
         {chats.map((c, i) => (
-          <ChatRow key={c.id} account={account} chat={c} now={now} tz={tz} tab={tab} i={i} />
+          <ChatRow key={c.id} account={account} chat={c} now={now} tz={tz} tab={tab} i={animate.current ? i : undefined} />
         ))}
       </Listbox>
       <div ref={end} className="flex min-h-12 items-center justify-center">
@@ -282,31 +333,134 @@ function SearchResults({ account, tz, q, activeId }: { account: string; tz: stri
 
 function SearchBox({ account, q }: { account: string; q: string }) {
   const [text, setText] = useState(q);
+  const input = useRef<HTMLInputElement>(null);
   useEffect(() => setText(q), [q]);
   useEffect(() => {
     if (text.trim() === q) return;
     const t = setTimeout(() => navigate(href(account, "", { q: text.trim() }), { replace: true }), 250);
     return () => clearTimeout(t);
   }, [text, q, account]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable='true']")) return;
+      e.preventDefault();
+      input.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <InputGroup className="relative flex items-center">
       <MagnifyingGlassIcon aria-hidden="true" className="pointer-events-none absolute left-2.5 size-4 text-subtle" />
       <BaseInput
+        ref={input}
         type="search"
         aria-label="Cari chat atau pesan"
+        aria-keyshortcuts="/"
         placeholder="Cari chat atau pesan…"
         value={text}
         onValueChange={setText}
-        onKeyDown={(e) => e.key === "Escape" && setText("")}
-        className="h-9 w-full rounded-lg bg-control pr-9 pl-8 text-sm text-text ring-edge outline-none placeholder:text-placeholder focus-visible:outline-2 focus-visible:outline-brand max-md:text-base [&::-webkit-search-cancel-button]:hidden"
+        onKeyDown={(e) => e.key === "Escape" && (text ? setText("") : input.current?.blur())}
+        className="peer h-8 w-full rounded-md bg-control pr-9 pl-8 text-[13px] text-text ring-edge outline-none placeholder:text-placeholder focus-visible:outline-2 focus-visible:outline-brand max-md:text-base [&::-webkit-search-cancel-button]:hidden"
       />
+      {!text && (
+        <span aria-hidden="true" className="pointer-events-none absolute right-2 max-md:hidden peer-focus:hidden">
+          <Kbd>/</Kbd>
+        </span>
+      )}
       <InputClear
         aria-label="Hapus pencarian"
-        className="absolute right-1 flex size-7 cursor-default items-center justify-center rounded-md text-subtle outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
+        className="absolute right-1 flex size-6 cursor-default items-center justify-center rounded-[5px] text-subtle outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
       >
         <XIcon className="size-3.5" />
       </InputClear>
     </InputGroup>
+  );
+}
+
+const MENU_ROW = "flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] outline-none data-highlighted:bg-tint";
+const MENU_LABEL = "px-2 pt-1.5 pb-1 text-xs font-medium text-subtle";
+
+function DisplayMenu({ account, view }: { account: string; view: ListView }) {
+  const sorts = SORTS[view.tab];
+  const go = (next: Partial<ListView>) => navigate(href(account, "", listQuery({ ...view, ...next })), { replace: true });
+  const changed = view.sort != null || view.kind != null || view.late;
+  return (
+    <Menu>
+      <MenuTrigger aria-label="Urutkan dan saring" className={buttonClass("ghost", "md", "relative w-8 px-0")}>
+        <SlidersHorizontalIcon />
+        {changed && <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-brand" />}
+      </MenuTrigger>
+      <MenuPopup align="end" className="w-56">
+        {sorts && (
+          <MenuRadioGroup value={view.sort ?? sorts[0]!.id} onValueChange={(v) => go({ sort: v === sorts[0]!.id ? null : (v as string) })}>
+            <MenuGroupLabel className={MENU_LABEL}>Urutkan</MenuGroupLabel>
+            {sorts.map((o) => (
+              <MenuRadioItem key={o.id} value={o.id} closeOnSelect className={MENU_ROW}>
+                <span className="flex-1">{o.label}</span>
+                <MenuItemIndicator>
+                  <CheckIcon className="size-3.5 text-subtle" />
+                </MenuItemIndicator>
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        )}
+        {view.tab !== "unanswered" && (
+          <>
+            {sorts && <MenuLine />}
+            <MenuRadioGroup value={view.kind ?? "any"} onValueChange={(v) => go({ kind: v === "any" ? null : (v as "dm" | "group") })}>
+              <MenuGroupLabel className={MENU_LABEL}>Jenis</MenuGroupLabel>
+              {KINDS.map((o) => (
+                <MenuRadioItem key={o.id} value={o.id} closeOnSelect className={MENU_ROW}>
+                  <span className="flex-1">{o.label}</span>
+                  <MenuItemIndicator>
+                    <CheckIcon className="size-3.5 text-subtle" />
+                  </MenuItemIndicator>
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </>
+        )}
+        {view.tab === "unanswered" && (
+          <>
+            <MenuLine />
+            <MenuCheckboxItem value="late" checked={view.late} onCheckedChange={(c) => go({ late: c })} closeOnSelect className={MENU_ROW}>
+              <span className="flex-1">Menunggu lebih dari 2 jam</span>
+              <MenuItemIndicator>
+                <CheckIcon className="size-3.5 text-subtle" />
+              </MenuItemIndicator>
+            </MenuCheckboxItem>
+          </>
+        )}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function FilterChips({ account, view }: { account: string; view: ListView }) {
+  const chips = [
+    view.sort && { id: "sort", label: SORTS[view.tab]?.find((o) => o.id === view.sort)?.label, clear: { sort: null } },
+    view.kind && { id: "kind", label: KINDS.find((o) => o.id === view.kind)?.label, clear: { kind: null } },
+    view.late && { id: "late", label: "Menunggu > 2 jam", clear: { late: false } },
+  ].filter(Boolean) as Array<{ id: string; label: string; clear: Partial<ListView> }>;
+  if (chips.length === 0) return null;
+  return (
+    <ul aria-label="Saringan aktif" className="flex flex-wrap gap-1.5 px-3 pt-2.5">
+      {chips.map((c) => (
+        <li key={c.id}>
+          <Button
+            size="sm"
+            aria-label={`Hapus ${c.label}`}
+            onClick={() => navigate(href(account, "", listQuery({ ...view, ...c.clear })), { replace: true })}
+            className="rounded-full pr-1.5 pl-2.5"
+          >
+            {c.label}
+            <XIcon className="size-3! text-subtle" />
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -322,23 +476,26 @@ export function InboxView({
   onChanged: () => void;
 }) {
   const tz = account.policy.timezone;
-  const raw = params.get("tab");
-  const tab: Tab = raw === "all" || raw === "snoozed" ? raw : "unanswered";
+  const view = readListView(params);
+  const { tab } = view;
   const q = (params.get("q") ?? "").trim().slice(0, 200);
   const around = Number(params.get("around")) || null;
   const counts = account.counts;
-  const listQuery = { tab: tab === "unanswered" ? null : tab, q: q || null };
+  const back = q ? { q } : listQuery(view);
 
   return (
     <div className="flex min-h-0 flex-1">
       <section
         aria-label="Daftar chat"
-        className={clsx("flex min-h-0 w-full flex-col border-line md:w-[22rem] md:shrink-0 md:border-r xl:w-[24rem]", chatId != null && "max-md:hidden")}
+        className={clsx("flex min-h-0 w-full flex-col border-hairline md:w-[22rem] md:shrink-0 md:border-r xl:w-[24rem]", chatId != null && "max-md:hidden")}
       >
+        <PageHeader title="Inbox" icon={<TrayIcon />}>
+          {!q && <DisplayMenu account={account.id} view={view} />}
+        </PageHeader>
         <div className="flex shrink-0 flex-col gap-1 px-3 pt-3">
           <SearchBox account={account.id} q={q} />
           {!q && (
-            <Tabs value={tab} onValueChange={(v) => v && navigate(href(account.id, "", { tab: v === "unanswered" ? null : (v as string) }))}>
+            <Tabs value={tab} onValueChange={(v) => v && navigate(href(account.id, "", listQuery({ tab: v as Tab, sort: null, kind: view.kind, late: false })))}>
               <TabsList aria-label="Saring chat" className="relative -mx-3 mt-1 flex gap-4 border-b border-hairline px-4">
                 {TABS.map((t) => {
                   const n = t.id === "unanswered" ? counts?.unanswered : t.id === "snoozed" ? counts?.snoozed : undefined;
@@ -346,7 +503,7 @@ export function InboxView({
                     <TabsTab
                       key={t.id}
                       value={t.id}
-                      className="flex h-11 cursor-default items-center gap-1.5 text-[13px] font-medium whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-selected:text-strong"
+                      className="flex h-10 cursor-default items-center gap-1.5 text-[13px] font-[510] whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-selected:text-strong"
                     >
                       {t.label}
                       {n != null && n > 0 && <span className="text-xs text-subtle tabular-nums">{compact(n)}</span>}
@@ -361,11 +518,12 @@ export function InboxView({
             </Tabs>
           )}
         </div>
+        {!q && <FilterChips account={account.id} view={view} />}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {q.length >= 1 ? (
             <SearchResults account={account.id} tz={tz} q={q} activeId={chatId} />
           ) : (
-            <ChatList key={tab} account={account.id} tz={tz} tab={tab} activeId={chatId} />
+            <ChatList key={chatsPath(account.id, view)} account={account.id} tz={tz} view={view} activeId={chatId} />
           )}
         </div>
       </section>
@@ -377,15 +535,15 @@ export function InboxView({
             tz={tz}
             chatId={chatId}
             around={around}
-            backHref={href(account.id, "", listQuery)}
-            newestHref={href(account.id, `chat/${chatId}`, listQuery)}
+            backHref={href(account.id, "", back)}
+            newestHref={href(account.id, `chat/${chatId}`, back)}
             onChanged={() => {
               onChanged();
               window.dispatchEvent(new Event("wa-hub:changed"));
             }}
           />
         ) : (
-          <div className="flex flex-1 items-center justify-center">
+          <div className="flex flex-1 items-center justify-center bg-canvas/40">
             <Empty icon={<ChatsCircleIcon />}>Pilih chat untuk membaca</Empty>
           </div>
         )}
