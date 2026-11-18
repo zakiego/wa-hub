@@ -154,8 +154,15 @@ func (h *harness) sendFrom(s *fakeSocket, ev SocketEvent) {
 	h.settle()
 }
 
+// settle handles every queued event, lifecycle events before archive ones.
 func (h *harness) settle() {
 	for {
+		select {
+		case ev := <-h.ing.life:
+			h.ing.handle(bg, ev)
+			continue
+		default:
+		}
 		select {
 		case ev := <-h.ing.queue:
 			h.ing.handle(bg, ev)
@@ -317,9 +324,15 @@ func TestIngestorParksOnCode(t *testing.T) {
 			if !strings.Contains(strings.Join(h.logs, "\n"), "PARKED: "+ParkCodes[code]) {
 				t.Errorf("logs %v", h.logs)
 			}
-			// Events from the old socket after parking are ignored.
+			// Lifecycle events from the old socket after parking are ignored.
+			h.sendFrom(old, SocketEvent{Type: EventOpen})
+			if h.state() != "parked" {
+				t.Errorf("state %q after a late open", h.state())
+			}
+			// Unlike Node, a late archive event (a message whatsmeow had already
+			// received) is still stored: that talks to nobody (review 2, finding 3).
 			h.sendFrom(old, archive(t, w.Text(w.DMPN(false), "late", w.At("2026-11-13T01:00:00Z"))))
-			if n := h.count("SELECT count(*) AS n FROM messages"); n != 0 {
+			if n := h.count("SELECT count(*) AS n FROM messages"); n != 1 {
 				t.Errorf("%d messages", n)
 			}
 			// And a Connect while parked dials nothing.
@@ -522,12 +535,16 @@ func TestIngestorWritesTheRawRowBeforeQueueing(t *testing.T) {
 	if n := h.count("SELECT count(*) AS n FROM messages"); n != 1 {
 		t.Errorf("%d messages", n)
 	}
-	// A closed socket's late events are neither applied nor recorded.
+	// A closed socket's late events (whatsmeow finishing a history download
+	// after the disconnect) are still recorded and applied.
 	old := h.last()
 	h.close(428)
 	h.sendFrom(old, archive(t, w.Text(w.DMPN(false), "late", w.At("2026-11-13T01:01:00Z"))))
-	if n := h.count("SELECT count(*) AS n FROM raw_events"); n != 1 {
-		t.Errorf("%d raw rows after a late event", n)
+	if n := h.count("SELECT count(*) AS n FROM raw_events WHERE processed_at IS NOT NULL"); n != 2 {
+		t.Errorf("%d applied raw rows after a late event", n)
+	}
+	if n := h.count("SELECT count(*) AS n FROM messages"); n != 2 {
+		t.Errorf("%d messages after a late event", n)
 	}
 }
 
@@ -553,7 +570,7 @@ func TestIngestorRedialDoesNotWaitOnAHungStatusWrite(t *testing.T) {
 	h := newHarness(t, harnessOpts{store: func(s IngestStore) IngestStore { hs.IngestStore = s; return hs }})
 	h.connect()
 	h.last().emit(SocketEvent{Type: EventClosed, Code: 428})
-	ev := <-h.ing.queue
+	ev := <-h.ing.life
 	handled := make(chan struct{})
 	go func() { h.ing.handle(bg, ev); close(handled) }()
 	<-hs.entered
@@ -572,6 +589,55 @@ func TestIngestorRedialDoesNotWaitOnAHungStatusWrite(t *testing.T) {
 	<-handled
 	if len(h.sockets) != 2 {
 		t.Errorf("sockets %d", len(h.sockets))
+	}
+}
+
+// blockedApply holds every archive apply until release is closed.
+type blockedApply struct {
+	IngestStore
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b blockedApply) ApplyRecorded(ctx context.Context, rawID int64, kind string, payload []byte, now int64) (store.Result, error) {
+	b.entered <- struct{}{}
+	<-b.release
+	return b.IngestStore.ApplyRecorded(ctx, rawID, kind, payload, now)
+}
+
+// New: a close that arrives while a history blob is still applying is
+// redialed at once, not after the archive queue drains (Node set the redial
+// timer in onConnection, before any database write). Events queued from the
+// closed socket still land.
+func TestIngestorRedialsWhileAnArchiveApplyIsBlocked(t *testing.T) {
+	ba := blockedApply{entered: make(chan struct{}, 4), release: make(chan struct{})}
+	h := newHarness(t, harnessOpts{store: func(s IngestStore) IngestStore { ba.IngestStore = s; return ba }})
+	timerSet := make(chan struct{}, 4)
+	after := h.ing.d.AfterFunc
+	h.ing.d.AfterFunc = func(ms int64, fn func()) { after(ms, fn); timerSet <- struct{}{} }
+	h.connect()
+	h.send(SocketEvent{Type: EventOpen})
+	done := make(chan struct{})
+	go func() { h.ing.Run(bg); close(done) }()
+	s := h.last()
+	s.emit(archive(t, w.Text(w.DMPN(false), "blob", w.At("2026-11-13T01:00:00Z"))))
+	s.emit(archive(t, w.Text(w.DMPN(false), "after", w.At("2026-11-13T01:00:01Z"))))
+	<-ba.entered
+	s.emit(SocketEvent{Type: EventClosed, Code: 428})
+	select {
+	case <-timerSet:
+	case <-time.After(5 * time.Second):
+		close(ba.release)
+		t.Fatal("the close waited for the archive apply")
+	}
+	if st := h.state(); st != "closed" {
+		t.Errorf("state %q", st)
+	}
+	close(ba.release)
+	h.ing.Stop()
+	<-done
+	if n := h.count("SELECT count(*) AS n FROM messages"); n != 2 {
+		t.Errorf("%d messages after the close", n)
 	}
 }
 

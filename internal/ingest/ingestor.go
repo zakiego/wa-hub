@@ -26,16 +26,20 @@ import (
 //     person re-pairs. The process never exits, so no restart policy can loop it.
 //  8. A heartbeat at most every 10 minutes, never on start.
 //
-// Every socket event goes through one queue and one worker goroutine (Run),
-// so events apply in the order they arrived, as Node's promise queue did. An
-// archive event's raw row is written before it is queued, so one that a stop
-// leaves in the queue is still in raw_events, and the next start applies it
-// (store.ApplyPending).
+// Socket events go through two queues, each with its own worker goroutine
+// (Run). Archive events apply one at a time in the order they arrived, as
+// Node's promise queue did. Lifecycle events (open, closed, pairing) have
+// their own queue, so a close is redialed at once even while a history blob
+// takes minutes to apply, as Node's onConnection was. An archive event's raw
+// row is written before it is queued, so one that a stop leaves in the queue
+// is still in raw_events, and the next start applies it (store.ApplyPending).
 
 const (
 	HeartbeatMs        int64 = 10 * 60_000
 	MaxPairingAttempts       = 5
 	QueueSize                = 8192
+	// LifeQueueSize is the lifecycle queue's capacity: a few events per socket.
+	LifeQueueSize = 256
 )
 
 const notPairedReason = "not paired: set WA_PAIR_NUMBER to the account's number and restart its ingest container"
@@ -76,7 +80,7 @@ type Deps struct {
 	// AfterFunc runs fn after ms milliseconds. Nil means time.AfterFunc.
 	AfterFunc func(ms int64, fn func())
 	Backoff   *Backoff
-	// QueueSize is the event queue's capacity; 0 means QueueSize.
+	// QueueSize is the archive queue's capacity; 0 means QueueSize.
 	QueueSize int
 }
 
@@ -84,11 +88,12 @@ type Ingestor struct {
 	d     Deps
 	ctx   context.Context
 	stop  context.CancelFunc
-	queue chan SocketEvent
+	queue chan SocketEvent // archive events
+	life  chan SocketEvent // every other event
 
 	mu     sync.Mutex
 	socket Socket
-	gen    uint64 // the current socket's generation; events from others are dropped
+	gen    uint64 // the current socket's generation; lifecycle events from others are dropped
 	// liveGen mirrors gen for the emitter, which runs on whatsmeow's goroutine
 	// and must not wait on mu.
 	liveGen         atomic.Uint64
@@ -118,7 +123,7 @@ func NewIngestor(d Deps) *Ingestor {
 		d.QueueSize = QueueSize
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Ingestor{d: d, ctx: ctx, stop: cancel, queue: make(chan SocketEvent, d.QueueSize), state: "idle"}
+	return &Ingestor{d: d, ctx: ctx, stop: cancel, queue: make(chan SocketEvent, d.QueueSize), life: make(chan SocketEvent, LifeQueueSize), state: "idle"}
 }
 
 // State is the lifecycle state, and the park reason when parked.
@@ -133,11 +138,15 @@ func (i *Ingestor) logf(format string, a ...any) { i.d.Log(fmt.Sprintf(format, a
 // emitter is the emit func handed to the socket of generation gen. It
 // writes an archive event's raw row before queueing it, on whatsmeow's
 // handler goroutine, so the event is kept before whatsmeow moves on.
+// Archive events are kept whatever socket they came from: whatsmeow goes on
+// downloading history and finishing handlers after a disconnect, and what
+// it delivers then is still the account's messages.
 func (i *Ingestor) emitter(gen uint64) func(SocketEvent) {
 	return func(ev SocketEvent) {
 		ev.gen = gen
-		// Only the current socket's events are kept; the worker drops the rest.
-		if ev.Type == EventArchive && i.liveGen.Load() == gen {
+		q := i.life
+		if ev.Type == EventArchive {
+			q = i.queue
 			// Not cancelled by Stop: an event that arrives while stopping is
 			// still worth keeping for the next start.
 			id, err := i.d.Store.Record(context.WithoutCancel(i.ctx), ev.Kind, ev.Payload, i.d.Now())
@@ -148,7 +157,7 @@ func (i *Ingestor) emitter(gen uint64) func(SocketEvent) {
 			}
 		}
 		select {
-		case i.queue <- ev:
+		case q <- ev:
 		case <-i.ctx.Done():
 		}
 	}
@@ -207,17 +216,27 @@ func (i *Ingestor) connectFailed(gen uint64, err error) {
 	i.scheduleReconnect(i.ctx, i.d.Backoff.Next(i.d.Now()), fmt.Sprintf("connect failed: %s", err))
 }
 
-// Run hands queued events to the ingestor one at a time until Stop, then
-// applies what is still queued and returns.
+// Run hands queued events to the ingestor until Stop, then applies what is
+// still queued and returns. Archive events apply one at a time on a goroutine
+// of their own; lifecycle events are handled here, so neither waits on the other.
 func (i *Ingestor) Run(ctx context.Context) {
+	archived := make(chan struct{})
+	go func() { defer close(archived); i.serve(ctx, i.queue) }()
+	i.serve(ctx, i.life)
+	<-archived
+}
+
+// serve handles the events of q one at a time until Stop, then what is
+// still in q, and returns.
+func (i *Ingestor) serve(ctx context.Context, q chan SocketEvent) {
 	for {
 		select {
-		case ev := <-i.queue:
+		case ev := <-q:
 			i.handle(ctx, ev)
 		case <-i.ctx.Done():
 			for {
 				select {
-				case ev := <-i.queue:
+				case ev := <-q:
 					i.handle(ctx, ev)
 				default:
 					return
@@ -230,15 +249,17 @@ func (i *Ingestor) Run(ctx context.Context) {
 }
 
 func (i *Ingestor) handle(ctx context.Context, ev SocketEvent) {
+	// An archive event is applied whatever socket it came from: its raw row
+	// is already written, and dropping it would strand that row until the
+	// next start.
+	if ev.Type == EventArchive {
+		i.archive(ctx, ev)
+		return
+	}
 	i.mu.Lock()
 	current := ev.gen == i.gen && i.socket != nil
 	if !current {
 		i.mu.Unlock()
-		return
-	}
-	if ev.Type == EventArchive {
-		i.mu.Unlock()
-		i.archive(ctx, ev)
 		return
 	}
 	defer i.unlock()
@@ -308,12 +329,17 @@ func (i *Ingestor) opened(ctx context.Context) {
 	i.openedAt = now
 	i.pairingAttempts = 0
 	pn, lid := i.socket.Me()
-	i.record(i.d.Store.SetMe(ctx, pn, lid))
-	i.record(i.d.Store.SetSocket(ctx, "open", nil, now))
-	if pn == "" {
-		pn = "?"
+	// Written once mu is released (unlock), so a store busy with a history
+	// blob never holds up Stop or the socket's state.
+	i.later = append(i.later, func() {
+		i.record(i.d.Store.SetMe(ctx, pn, lid))
+		i.record(i.d.Store.SetSocket(ctx, "open", nil, now))
+	})
+	shown := pn
+	if shown == "" {
+		shown = "?"
 	}
-	i.logf("[ingest] connected as %s", pn)
+	i.logf("[ingest] connected as %s", shown)
 	if i.d.Backfill != nil {
 		i.d.Backfill.Wake()
 	}
@@ -443,8 +469,7 @@ func (i *Ingestor) Heartbeat(ctx context.Context) {
 }
 
 // Stop closes the socket and cancels pending redials. Run then applies what
-// is still queued and returns. Archive events already queued from the
-// current socket still land.
+// is still queued and returns. Archive events already queued still land.
 func (i *Ingestor) Stop() {
 	i.mu.Lock()
 	if i.socket != nil {
