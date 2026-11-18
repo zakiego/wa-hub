@@ -77,8 +77,9 @@ test("an agent can switch tabs, open a chat and triage it", async () => {
   await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/state"))).toBe(true));
   const posted = calls.find((c) => c.method === "POST" && c.path.endsWith("/state"))!.body as { state: string; until: number };
   expect(posted.state).toBe("snoozed");
-  // Tomorrow 08:00 WITA is 00:00 UTC.
-  expect(new Date(posted.until).toISOString()).toBe("2026-11-19T00:00:00.000Z");
+  // "Besok pagi" is 08.00 WITA (UTC+8) tomorrow, which is midnight UTC.
+  const DAY = 86_400_000;
+  expect(posted.until).toBe((Math.floor((Date.now() + 8 * 3_600_000) / DAY) + 1) * DAY);
 
   await screen.findByRole("button", { name: "Buka lagi" });
   const reopen = await agent.act({ steps: [{ ref: "Buka lagi", action: "press" }] });
