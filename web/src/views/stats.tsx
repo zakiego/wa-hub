@@ -1,241 +1,355 @@
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import { Button as BaseButton } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { CaretDownIcon, ChartBarIcon, HourglassMediumIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { Toggle } from "@ui-sdk/react/toggle";
+import { ArrowDownIcon, ArrowUpIcon, ChartBarIcon, ChartLineUpIcon, DownloadSimpleIcon, HourglassMediumIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import NumberFlow from "@number-flow/react";
 import { clsx } from "clsx";
-import type { ReactNode } from "react";
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from "recharts";
+import { useState, type ReactNode } from "react";
+import { ChartCard, Sparkline, TimeChart, type Series } from "../components/charts.tsx";
 import { useResource } from "../lib/api.ts";
 import { compact, duration, num, zoneLabel } from "../lib/format.ts";
+import { STAT_RANGES, statsPath, type StatRange } from "../lib/paths.ts";
 import { href, linkClick, navigate } from "../lib/router.ts";
-import type { Account, Stats } from "../lib/types.ts";
-import { Button } from "../ui/button.tsx";
+import type { Account, DaySeries, Stats } from "../lib/types.ts";
+import { Button, IconButton } from "../ui/button.tsx";
 import { Empty, Skeleton } from "../ui/misc.tsx";
+import { PageHeader } from "../ui/page.tsx";
 
-const RANGES = [1, 7, 30, 90] as const;
-type Range = (typeof RANGES)[number];
-const SERIES = [
+const MESSAGES: Series[] = [
   { key: "in", label: "Masuk", color: "var(--chart-in)" },
   { key: "out", label: "Balasan", color: "var(--chart-out)" },
-] as const;
+];
+const REPLY: Series[] = [{ key: "minutes", label: "Median", color: "var(--chart-in)" }];
+const NEW_CHATS: Series[] = [{ key: "newChats", label: "Chat baru", color: "var(--chart-new)" }];
 
-const shortDay = (day: string) =>
-  new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
-const longDay = (day: string) =>
-  new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+const utc = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { ...opts, timeZone: "UTC" });
+const shortFmt = utc({ day: "numeric", month: "short" });
+const longFmt = utc({ weekday: "long", day: "numeric", month: "long" });
+const shortDay = (day: string) => shortFmt.format(new Date(`${day}T00:00:00Z`));
+const longDay = (day: string) => longFmt.format(new Date(`${day}T00:00:00Z`));
 const hour = (h: number) => `${String(h).padStart(2, "0")}.00`;
+const minutesTick = (m: number) => (m >= 60 ? `${Math.round(m / 60)} j` : `${Math.round(m)} m`);
+const rangeLabel = (d: number) => (d === 1 ? "Hari ini" : `${d} hari`);
 
-function Kpi({ label, value, hint }: { label: string; value: string; hint?: ReactNode }) {
+type Good = "up" | "down" | null;
+
+function Delta({ now, before, good }: { now: number; before: number | null; good: Good }) {
+  if (before == null || before === 0) return <span className="h-4" />;
+  const pct = ((now - before) / before) * 100;
+  if (Math.abs(pct) < 0.5) return <span className="text-xs text-subtle">Sama seperti sebelumnya</span>;
+  const up = pct > 0;
+  const tone = good == null ? "text-subtle" : up === (good === "up") ? "text-ok-text" : "text-bad-text";
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-surface px-4 pt-3 pb-3.5 ring-edge">
-      <span className="truncate text-xs font-medium text-label">{label}</span>
-      <span className="truncate text-2xl leading-[30px] font-semibold text-strong tabular-nums">{value}</span>
-      {hint && <span className="truncate text-xs text-subtle">{hint}</span>}
+    <span className={clsx("flex items-center gap-0.5 text-xs font-[510] tabular-nums", tone)}>
+      {up ? <ArrowUpIcon aria-hidden="true" weight="bold" className="size-3 rotate-45" /> : <ArrowDownIcon aria-hidden="true" weight="bold" className="size-3 -rotate-45" />}
+      <span className="sr-only">{up ? "naik" : "turun"} </span>
+      {Math.abs(pct).toLocaleString("id-ID", { maximumFractionDigits: Math.abs(pct) < 10 ? 1 : 0 })}%
+      <span className="sr-only"> dari periode sebelumnya</span>
+    </span>
+  );
+}
+
+function Kpi({ label, children, delta, spark, color }: { label: string; children: ReactNode; delta: ReactNode; spark: Array<number | null>; color: string }) {
+  return (
+    <div className="relative flex min-w-0 flex-col gap-1 overflow-hidden bg-surface px-4 pt-3.5 pb-12 md:px-5">
+      <span className="truncate text-xs font-[510] text-subtle">{label}</span>
+      <span className="truncate text-2xl leading-[30px] font-[590] tracking-[-0.012em] text-strong tabular-nums">{children}</span>
+      {delta}
+      <Sparkline values={spark} color={color} className="absolute inset-x-0 bottom-0 h-10 w-full" />
     </div>
   );
 }
 
-function ChartCard({ title, legend, children }: { title: string; legend?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-4 rounded-lg bg-surface p-4 ring-edge md:p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="text-sm font-semibold text-strong">{title}</h2>
-        {legend}
-      </div>
-      {children}
-    </section>
+function Count({ value }: { value: number }) {
+  return <NumberFlow value={value} locales="id-ID" format={value >= 10_000 ? { notation: "compact", maximumFractionDigits: 1 } : undefined} />;
+}
+
+function Duration({ ms }: { ms: number | null }) {
+  if (ms == null) return <>–</>;
+  const mins = ms / 60_000;
+  return mins < 60 ? (
+    <NumberFlow value={Math.round(mins)} locales="id-ID" suffix=" mnt" />
+  ) : (
+    <NumberFlow value={mins / 60} locales="id-ID" format={{ maximumFractionDigits: 1 }} suffix=" j" />
   );
 }
 
-function Tip({ active, payload, label, unit }: TooltipContentProps<number, string> & { unit?: "duration" }) {
-  if (!active || !payload?.length) return null;
+function Legend({ series, hidden, onToggle, totals }: { series: Series[]; hidden: Set<string>; onToggle: (key: string) => void; totals: Record<string, number> }) {
   return (
-    <div className="min-w-36 rounded-lg bg-control p-2 text-xs shadow-[0_0_0_1px_var(--line),var(--shadow-lg)]">
-      <p className="mb-1 font-semibold text-text">{longDay(String(label))}</p>
-      {payload.map((p) => (
-        <p key={String(p.dataKey)} className="flex items-center gap-2 text-label">
-          <span aria-hidden="true" className="size-2 rounded-full" style={{ background: p.color }} />
-          <span className="flex-1">{p.name}</span>
-          <span className="font-semibold text-text tabular-nums">{unit === "duration" ? duration(p.value == null ? null : Number(p.value) * 60_000) : num(Number(p.value))}</span>
-        </p>
+    <div role="group" aria-label="Tampilkan seri" className="flex gap-1">
+      {series.map((s) => (
+        <Toggle
+          key={s.key}
+          pressed={!hidden.has(s.key)}
+          onPressedChange={() => onToggle(s.key)}
+          className="flex h-7 cursor-default items-center gap-1.5 rounded-md px-2 text-xs text-label outline-none hover:bg-tint focus-visible:outline-2 focus-visible:outline-brand data-[pressed]:text-text [&:not([data-pressed])]:opacity-50"
+        >
+          <span aria-hidden="true" className="size-2 rounded-full" style={{ background: s.color }} />
+          {s.label}
+          <span className="font-[590] text-text tabular-nums">{num(totals[s.key] ?? 0)}</span>
+        </Toggle>
       ))}
     </div>
   );
 }
 
-const axis = { fontSize: 11, fill: "var(--subtle)" };
+type SortKey = "day" | "in" | "out" | "newChats" | "medianResponseMs";
+const COLUMNS: Array<{ key: SortKey; label: string }> = [
+  { key: "day", label: "Hari" },
+  { key: "in", label: "Masuk" },
+  { key: "out", label: "Balasan" },
+  { key: "newChats", label: "Chat baru" },
+  { key: "medianResponseMs", label: "Median balas" },
+];
+
+function DayTable({ series }: { series: DaySeries[] }) {
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "day", desc: true });
+  const rows = [...series].sort((a, b) => {
+    const av = a[sort.key];
+    const bv = b[sort.key];
+    const c = av == null ? (bv == null ? 0 : -1) : bv == null ? 1 : av < bv ? -1 : av > bv ? 1 : 0;
+    return sort.desc ? -c : c;
+  });
+  return (
+    <section aria-labelledby="per-hari" className="overflow-hidden rounded-lg bg-surface ring-edge">
+      <h2 id="per-hari" className="border-b border-hairline px-4 py-3 text-[13px] font-[590] text-strong md:px-5">
+        Per hari
+      </h2>
+      <div className="max-h-[26rem] overflow-auto">
+        <table className="w-full text-[13px] tabular-nums">
+          <thead className="sticky top-0 z-[1] bg-elevated text-left text-xs text-subtle shadow-[0_1px_0_var(--hairline)]">
+            <tr>
+              {COLUMNS.map((c, i) => {
+                const active = sort.key === c.key;
+                const Icon = active && !sort.desc ? ArrowUpIcon : ArrowDownIcon;
+                return (
+                  <th key={c.key} aria-sort={active ? (sort.desc ? "descending" : "ascending") : "none"} className={clsx("px-2 py-1.5 font-[510] md:px-3", i > 0 && "text-right")}>
+                    <BaseButton
+                      onClick={() => setSort((s) => ({ key: c.key, desc: s.key === c.key ? !s.desc : true }))}
+                      className={clsx(
+                        "inline-flex h-7 cursor-default items-center gap-1 rounded-md px-2 whitespace-nowrap outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand",
+                        active && "text-text",
+                        i > 0 && "flex-row-reverse",
+                      )}
+                    >
+                      {c.label}
+                      <Icon aria-hidden="true" className={clsx("size-3", active ? "opacity-100" : "opacity-0")} />
+                    </BaseButton>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((d) => (
+              <tr key={d.day} className="border-t border-hairline first:border-t-0 hover:bg-tint">
+                <td className="px-4 py-2 whitespace-nowrap text-text md:px-5">{shortDay(d.day)}</td>
+                <td className="px-4 py-2 text-right text-text md:px-5">{num(d.in)}</td>
+                <td className="px-4 py-2 text-right text-text md:px-5">{num(d.out)}</td>
+                <td className="px-4 py-2 text-right text-text md:px-5">{num(d.newChats)}</td>
+                <td className="px-4 py-2 text-right whitespace-nowrap text-text md:px-5">{duration(d.medianResponseMs)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function downloadCsv(account: string, stats: Stats) {
+  const lines = [
+    "day,in,out,new_chats,median_response_minutes,responses",
+    ...stats.series.map((d) => [d.day, d.in, d.out, d.newChats, d.medianResponseMs == null ? "" : Math.round(d.medianResponseMs / 60_000), d.responses].join(",")),
+  ];
+  const url = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: `wa-hub-${account}-${stats.days}d.csv` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export function StatsView({ account, params }: { account: Account; params: URLSearchParams }) {
   const raw = Number(params.get("days"));
-  const days: Range = (RANGES as readonly number[]).includes(raw) ? (raw as Range) : 30;
-  const res = useResource<Stats>(`/accounts/${account.id}/stats?days=${days}`);
+  const days: StatRange = (STAT_RANGES as readonly number[]).includes(raw) ? (raw as StatRange) : 30;
+  const res = useResource<Stats>(statsPath(account.id, days));
+  const wide = useResource<Stats>(statsPath(account.id, Math.min(days * 2, 180)));
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
   const stats = res.data;
   const stale = res.loading && stats != null && stats.days !== days;
 
   const t = stats?.totals;
   const series = stats?.series ?? [];
+  const before = wide.data && t && wide.data.days === Math.min(days * 2, 180) ? wide.data.totals : null;
+  const prev = (key: "in" | "out" | "newChats") => (before && t ? before[key] - t[key] : null);
   const empty = t != null && t.in + t.out === 0;
-  const response = series.map((d) => ({ day: d.day, minutes: d.medianResponseMs == null ? null : d.medianResponseMs / 60_000 }));
-  const anyResponse = response.some((r) => r.minutes != null);
+  const reply = series.map((d) => ({ day: d.day, minutes: d.medianResponseMs == null ? null : d.medianResponseMs / 60_000 }));
+  const anyReply = reply.some((r) => r.minutes != null);
+  const anyNew = series.some((d) => d.newChats > 0);
+  const shown = MESSAGES.filter((s) => !hidden.has(s.key));
+
+  const toggle = (key: string) =>
+    setHidden((h) => {
+      const next = new Set(h);
+      if (next.has(key)) next.delete(key);
+      else if (MESSAGES.length - next.size > 1) next.add(key);
+      return next;
+    });
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[1100px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <h1 className="text-xl font-semibold text-strong max-lg:sr-only">Statistik</h1>
-            {stats && (
-              <p className="text-[13px] text-label">
-                Jam kerja {hour(stats.businessHours.open)}–{hour(stats.businessHours.close)} {zoneLabel(stats.businessHours.tz)}
-              </p>
-            )}
-          </div>
-          <SegmentedControl
-            aria-label="Rentang"
-            value={String(days)}
-            onValueChange={(v) => v && navigate(href(account.id, "stats", { days: v === "30" ? null : v }), { replace: true })}
-            className="relative isolate flex h-9 rounded-lg bg-recessed p-0.5 shadow-[0_0_0_1px_var(--hairline)] max-sm:w-full"
-          >
-            <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-0 -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) translate-x-(--segmented-control-indicator-left) rounded-md bg-surface shadow-[0_0_0_1px_var(--line),0_1px_3px_#0000001a] transition-[translate,width] duration-200 ease-[cubic-bezier(.4,0,.2,1)] motion-reduce:transition-none" />
-            {RANGES.map((d) => (
-              <SegmentedControlItem
-                key={d}
-                value={String(d)}
-                className="h-8 flex-1 cursor-default rounded-md px-3 text-[13px] font-medium whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-checked:text-strong sm:flex-none"
-              >
-                {d === 1 ? "Hari ini" : `${d} hari`}
-              </SegmentedControlItem>
-            ))}
-          </SegmentedControl>
+    <>
+      <PageHeader title="Statistik" icon={<ChartLineUpIcon />}>
+        <SegmentedControl
+          aria-label="Rentang"
+          value={String(days)}
+          onValueChange={(v) => v && navigate(href(account.id, "stats", { days: v === "30" ? null : v }), { replace: true })}
+          className="relative isolate flex h-8 rounded-md bg-recessed p-0.5"
+        >
+          <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-0 -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) translate-x-(--segmented-control-indicator-left) rounded-[5px] bg-control shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] transition-[translate,width] duration-200 ease-[cubic-bezier(.4,0,.2,1)] motion-reduce:transition-none" />
+          {STAT_RANGES.map((d) => (
+            <SegmentedControlItem
+              key={d}
+              value={String(d)}
+              className="h-7 cursor-default rounded-[5px] px-2 text-xs font-[510] whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-checked:text-strong sm:px-2.5"
+            >
+              {rangeLabel(d)}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+        <IconButton aria-label="Unduh CSV" disabled={!stats} onClick={() => stats && downloadCsv(account.id, stats)}>
+          <DownloadSimpleIcon />
+        </IconButton>
+      </PageHeader>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-8">
+          {res.error && !stats && (
+            <Empty icon={<WarningCircleIcon />} action={<Button onClick={() => res.reload()}>Coba lagi</Button>}>
+              {res.error.message}
+            </Empty>
+          )}
+
+          {!stats && !res.error && (
+            <div aria-busy="true" aria-label="Memuat statistik" className="flex flex-col gap-4">
+              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-hairline ring-edge lg:grid-cols-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="flex h-[124px] flex-col gap-3 bg-surface px-5 pt-4">
+                    <Skeleton className="w-16" />
+                    <Skeleton className="h-5 w-20" />
+                  </div>
+                ))}
+              </div>
+              <div className="h-[316px] rounded-lg bg-surface ring-edge" />
+            </div>
+          )}
+
+          {stats && t && (
+            <div aria-busy={stale} className={clsx("flex flex-col gap-4 transition-opacity duration-150", stale && "opacity-60")}>
+              <section aria-label="Ringkasan" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-hairline ring-edge lg:grid-cols-4">
+                <Kpi label="Pesan masuk" delta={<Delta now={t.in} before={prev("in")} good={null} />} spark={series.map((d) => d.in)} color="var(--chart-in)">
+                  <Count value={t.in} />
+                </Kpi>
+                <Kpi label="Balasan" delta={<Delta now={t.out} before={prev("out")} good="up" />} spark={series.map((d) => d.out)} color="var(--chart-out)">
+                  <Count value={t.out} />
+                </Kpi>
+                <Kpi
+                  label="Chat baru"
+                  delta={stats.historyPending > 0 ? <span className="truncate text-xs text-subtle">+{num(stats.historyPending)} belum pasti</span> : <Delta now={t.newChats} before={prev("newChats")} good="up" />}
+                  spark={series.map((d) => d.newChats)}
+                  color="var(--chart-new)"
+                >
+                  <Count value={t.newChats} />
+                </Kpi>
+                <Kpi
+                  label="Median balas"
+                  delta={<span className="truncate text-xs text-subtle">{t.responses > 0 ? `dari ${num(t.responses)} balasan` : ""}</span>}
+                  spark={reply.map((r) => r.minutes)}
+                  color="var(--chart-in)"
+                >
+                  <Duration ms={t.medianResponseMs} />
+                </Kpi>
+              </section>
+
+              {t.waitingOver2h > 0 && (
+                <a
+                  href={href(account.id, "", { late: 1 })}
+                  onClick={linkClick}
+                  className="flex w-fit items-center gap-2 rounded-md px-1 text-[13px] text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
+                >
+                  <HourglassMediumIcon aria-hidden="true" weight="fill" className="size-4 text-warn" />
+                  <span>
+                    <span className="font-[590] text-text tabular-nums">{num(t.waitingOver2h)}</span> chat menunggu lebih dari 2 jam
+                  </span>
+                  <span aria-hidden="true" className="text-subtle">
+                    →
+                  </span>
+                </a>
+              )}
+
+              <ChartCard title="Pesan per hari" aside={!empty && <Legend series={MESSAGES} hidden={hidden} onToggle={toggle} totals={{ in: t.in, out: t.out }} />}>
+                {empty ? (
+                  <Empty icon={<ChartBarIcon />}>Belum ada pesan di {rangeLabel(days).toLowerCase()}</Empty>
+                ) : (
+                  <TimeChart
+                    data={series}
+                    series={shown}
+                    kind={series.length > 1 ? "area" : "bar"}
+                    format={(v) => num(v ?? 0)}
+                    tick={compact}
+                    dayLabel={shortDay}
+                    longDayLabel={longDay}
+                    label={`Pesan per hari: ${num(t.in)} masuk, ${num(t.out)} balasan`}
+                  />
+                )}
+              </ChartCard>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <ChartCard
+                  title="Median waktu balas"
+                  aside={
+                    <span className="text-xs text-subtle">
+                      Jam kerja {hour(stats.businessHours.open)}–{hour(stats.businessHours.close)} {zoneLabel(stats.businessHours.tz)}
+                    </span>
+                  }
+                >
+                  {anyReply ? (
+                    <TimeChart
+                      data={reply}
+                      series={REPLY}
+                      height={200}
+                      format={(v) => duration(v == null ? null : v * 60_000)}
+                      tick={minutesTick}
+                      dayLabel={shortDay}
+                      longDayLabel={longDay}
+                      label={`Median waktu balas: ${duration(t.medianResponseMs)}`}
+                    />
+                  ) : (
+                    <Empty icon={<ChartBarIcon />}>Belum ada balasan di rentang ini</Empty>
+                  )}
+                </ChartCard>
+                <ChartCard title="Chat baru per hari">
+                  {anyNew ? (
+                    <TimeChart
+                      data={series}
+                      series={NEW_CHATS}
+                      kind="bar"
+                      height={200}
+                      format={(v) => num(v ?? 0)}
+                      tick={compact}
+                      dayLabel={shortDay}
+                      longDayLabel={longDay}
+                      label={`Chat baru: ${num(t.newChats)}`}
+                    />
+                  ) : (
+                    <Empty icon={<ChartBarIcon />}>Belum ada chat baru di rentang ini</Empty>
+                  )}
+                </ChartCard>
+              </div>
+
+              <DayTable series={series} />
+            </div>
+          )}
         </div>
-
-        {res.error && !stats && (
-          <Empty icon={<WarningCircleIcon />} action={<Button onClick={() => res.reload()}>Coba lagi</Button>}>
-            {res.error.message}
-          </Empty>
-        )}
-
-        {!stats && !res.error && (
-          <div aria-busy="true" aria-label="Memuat statistik" className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="flex h-[84px] flex-col justify-center gap-3 rounded-lg bg-surface px-4 ring-edge">
-                  <Skeleton className="w-16" />
-                  <Skeleton className="h-5 w-20" />
-                </div>
-              ))}
-            </div>
-            <div className="h-72 rounded-lg bg-surface ring-edge" />
-          </div>
-        )}
-
-        {stats && t && (
-          <div aria-busy={stale} className={clsx("flex flex-col gap-4 transition-opacity duration-150", stale && "opacity-60")}>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Kpi label="Pesan masuk" value={num(t.in)} />
-              <Kpi label="Balasan" value={num(t.out)} />
-              <Kpi label="Chat baru" value={num(t.newChats)} hint={stats.historyPending > 0 ? `+${num(stats.historyPending)} belum pasti` : undefined} />
-              <Kpi label="Median balas" value={duration(t.medianResponseMs)} hint={t.responses > 0 ? `${num(t.responses)} balasan` : undefined} />
-            </div>
-
-            <a
-              href={href(account.id)}
-              onClick={linkClick}
-              className="flex w-fit items-center gap-1.5 rounded text-[13px] text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
-            >
-              <HourglassMediumIcon aria-hidden="true" weight="fill" className={clsx("size-4", t.waitingOver2h > 0 ? "text-warn" : "text-subtle")} />
-              <span>
-                <span className="font-medium text-text tabular-nums">{num(t.waitingOver2h)}</span> chat menunggu lebih dari 2 jam
-              </span>
-            </a>
-
-            <ChartCard
-              title="Pesan per hari"
-              legend={
-                !empty && (
-                  <ul className="flex gap-4 text-xs text-label">
-                    {SERIES.map((s) => (
-                      <li key={s.key} className="flex items-center gap-1.5">
-                        <span aria-hidden="true" className="size-2 rounded-full" style={{ background: s.color }} />
-                        {s.label}
-                        <span className="font-medium text-text tabular-nums">{num(t[s.key])}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )
-              }
-            >
-              {empty ? (
-                <Empty icon={<ChartBarIcon />}>Belum ada pesan di rentang ini</Empty>
-              ) : (
-                <div role="img" aria-label={`Pesan per hari: ${num(t.in)} masuk, ${num(t.out)} balasan`} className="h-60 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={series} barGap={2} barCategoryGap={series.length > 40 ? "15%" : "25%"} margin={{ top: 4, right: 0, bottom: 0, left: -8 }}>
-                      <CartesianGrid vertical={false} stroke="var(--hairline)" strokeDasharray="3 3" />
-                      <XAxis dataKey="day" tickFormatter={shortDay} tick={axis} tickLine={false} axisLine={false} minTickGap={24} />
-                      <YAxis allowDecimals={false} tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={compact} />
-                      <Tooltip cursor={{ fill: "var(--tint)" }} isAnimationActive={false} content={(p) => <Tip {...(p as TooltipContentProps<number, string>)} />} />
-                      {SERIES.map((s) => (
-                        <Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
-                      ))}
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </ChartCard>
-
-            <ChartCard title="Median waktu balas per hari">
-              {anyResponse ? (
-                <div role="img" aria-label={`Median waktu balas: ${duration(t.medianResponseMs)}`} className="h-52 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={response} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
-                      <CartesianGrid vertical={false} stroke="var(--hairline)" strokeDasharray="3 3" />
-                      <XAxis dataKey="day" tickFormatter={shortDay} tick={axis} tickLine={false} axisLine={false} minTickGap={24} />
-                      <YAxis tick={axis} tickLine={false} axisLine={false} width={48} tickFormatter={(m: number) => (m >= 60 ? `${Math.round(m / 60)} j` : `${Math.round(m)} m`)} />
-                      <Tooltip cursor={{ stroke: "var(--inactive)" }} isAnimationActive={false} content={(p) => <Tip {...(p as TooltipContentProps<number, string>)} unit="duration" />} />
-                      <Line dataKey="minutes" name="Median" stroke="var(--chart-in)" strokeWidth={2} dot={{ r: 3, strokeWidth: 0, fill: "var(--chart-in)" }} activeDot={{ r: 4, stroke: "var(--base)", strokeWidth: 2 }} connectNulls isAnimationActive={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              ) : (
-                <Empty icon={<ChartBarIcon />}>Belum ada balasan di rentang ini</Empty>
-              )}
-            </ChartCard>
-
-            <Collapsible>
-              <CollapsibleTrigger className="group flex h-8 cursor-default items-center gap-1 rounded-md text-[13px] font-medium text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand">
-                Tabel per hari
-                <CaretDownIcon aria-hidden="true" className="size-3.5 transition-transform duration-200 group-data-open:rotate-180 motion-reduce:transition-none" />
-              </CollapsibleTrigger>
-              <CollapsiblePanel className="disclose">
-                <div className="mt-2 overflow-x-auto rounded-lg bg-surface ring-edge">
-                  <table className="w-full text-sm tabular-nums">
-                    <thead className="bg-canvas text-left text-[13px] text-subtle">
-                      <tr>
-                        <th className="px-4 py-2.5 font-medium">Hari</th>
-                        <th className="px-4 py-2.5 text-right font-medium">Masuk</th>
-                        <th className="px-4 py-2.5 text-right font-medium">Balasan</th>
-                        <th className="px-4 py-2.5 text-right font-medium">Chat baru</th>
-                        <th className="px-4 py-2.5 text-right font-medium">Median balas</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...series].reverse().map((d) => (
-                        <tr key={d.day} className="border-t border-hairline">
-                          <td className="px-4 py-2.5 whitespace-nowrap">{shortDay(d.day)}</td>
-                          <td className="px-4 py-2.5 text-right">{num(d.in)}</td>
-                          <td className="px-4 py-2.5 text-right">{num(d.out)}</td>
-                          <td className="px-4 py-2.5 text-right">{num(d.newChats)}</td>
-                          <td className="px-4 py-2.5 text-right whitespace-nowrap">{duration(d.medianResponseMs)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </CollapsiblePanel>
-            </Collapsible>
-          </div>
-        )}
       </div>
-    </div>
+    </>
   );
 }
