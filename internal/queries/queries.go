@@ -192,7 +192,7 @@ type ListOptions struct {
 const LateMs = 2 * 3_600_000
 
 // displayName is the name the dashboard shows (chatName in web/src/lib/format.ts).
-const displayName = "(CASE WHEN c.kind = 'group' THEN nullif(trim(c.title), '') ELSE coalesce(nullif(trim(saved_name), ''), nullif(trim(profile_name), ''), c.wa_id, nullif(trim(c.title), '')) END)"
+const displayName = "(CASE WHEN c.kind = 'group' THEN nullif(trim(c.title), '') ELSE coalesce(nullif(trim(saved_name), ''), nullif(trim(profile_name), ''), nullif(trim(c.wa_id), ''), nullif(trim(c.title), '')) END)"
 
 var listOrders = map[string]map[string]string{
 	"unanswered": {
