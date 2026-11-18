@@ -303,9 +303,17 @@ func splitConversation(c *waHistorySync.Conversation, limit int) ([]*waHistorySy
 	return append(out, cur), nil
 }
 
+// protoSize is the bytes m takes inside a stored part. json.Marshal escapes
+// <, > and & in an embedded RawMessage as \u003c and the like, so the size
+// is measured after that escaping: measured before it, a blob of chat text
+// full of links packs parts that come out over the limit.
 func protoSize(m proto.Message) (int, error) {
 	b, err := Proto(m)
-	return len(b), err
+	if err != nil {
+		return 0, err
+	}
+	esc, err := json.Marshal(b)
+	return len(esc), err
 }
 
 func wrapHistory(h *waHistorySync.HistorySync, part, parts int) ([]byte, error) {
