@@ -37,6 +37,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -77,8 +78,11 @@ type Options struct {
 	// Reader reads documents and voice notes for MCP's get_media; nil serves
 	// images and text only.
 	Reader reader.Reader
-	Now    func() int64
-	Log    func(string)
+	// Web is the built dashboard (web/dist), served at /app; nil answers
+	// 404 there.
+	Web fs.FS
+	Now func() int64
+	Log func(string)
 }
 
 // What a media answer passes on; nothing else goes back.
@@ -343,9 +347,14 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) error {
 	case strings.HasPrefix(path, "/v1/"):
 		rest := strings.TrimPrefix(path, "/v1")
 		return a.logged(a.bearer(func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)
-	case strings.HasPrefix(path, "/app/api/"):
+	case strings.HasPrefix(path, "/app/api/") || path == "/app/api":
 		rest := strings.TrimPrefix(path, "/app/api")
 		return a.logged(a.accessAuth(func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)
+	case path == "/app" || strings.HasPrefix(path, "/app/"):
+		return a.web(w, r, path)
+	case path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		http.Redirect(w, r, "/app/", http.StatusFound)
+		return nil
 	}
 	return notFound(w)
 }
