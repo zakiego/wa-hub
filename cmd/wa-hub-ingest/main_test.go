@@ -259,39 +259,96 @@ func TestMissingAccountIDExits(t *testing.T) {
 	}
 }
 
-// The quiet timer asks for history_idle only while the sync still runs, and
-// only for the newest chunk.
+// The quiet timer marks the sync done only while it still runs, and only
+// for the newest chunk. It writes through the store, not a socket event.
 func TestHistoryQuietTimer(t *testing.T) {
-	d := w.FreshDB(t, "vorneo")
-	var timers []func()
+	q, d, timers, completed := newQuiet(t)
 	var got []ingest.SocketEvent
-	q := &historyQuiet{db: d, afterFunc: func(_ int64, fn func()) { timers = append(timers, fn) }, log: func(string, ...any) {}}
 	emit := q.watch(func(ev ingest.SocketEvent) { got = append(got, ev) })
 	hist := ingest.SocketEvent{Type: ingest.EventArchive, Kind: event.KindHistory}
 	emit(hist)
 	emit(hist)
 	emit(ingest.SocketEvent{Type: ingest.EventArchive, Kind: event.KindHistory, OnDemand: true}) // no timer
-	if len(timers) != 2 {
-		t.Fatalf("%d timers", len(timers))
+	if len(*timers) != 2 || len(got) != 3 {
+		t.Fatalf("%d timers, %d events", len(*timers), len(got))
 	}
-	if _, err := d.Run(context.Background(), "UPDATE accounts SET history_sync = 'running'"); err != nil {
+	setHistory(t, d, "running")
+	(*timers)[0]() // superseded by the second chunk
+	if *completed != 0 {
+		t.Fatal("an old timer fired")
+	}
+	(*timers)[1]()
+	if *completed != 1 {
+		t.Fatalf("completed %d", *completed)
+	}
+	if len(got) != 3 {
+		t.Errorf("the timer emitted a socket event: %v", got[3:])
+	}
+	setHistory(t, d, "done")
+	(*timers)[1]()
+	if *completed != 1 {
+		t.Errorf("fired for a finished sync")
+	}
+}
+
+// New: while history chunks are recorded but not yet applied, the timer
+// doesn't mark the sync done; it looks again later.
+func TestHistoryQuietWaitsForQueuedChunks(t *testing.T) {
+	q, d, timers, completed := newQuiet(t)
+	setHistory(t, d, "running")
+	if _, err := d.Run(context.Background(), "INSERT INTO raw_events (kind, received_at, payload) VALUES (?, 1, '{}')", event.KindHistory); err != nil {
 		t.Fatal(err)
 	}
-	got = nil
-	timers[0]() // superseded by the second chunk
-	if len(got) != 0 {
-		t.Fatalf("an old timer fired: %v", got)
+	q.watch(func(ingest.SocketEvent) {})(ingest.SocketEvent{Type: ingest.EventArchive, Kind: event.KindHistory})
+	(*timers)[0]()
+	if *completed != 0 || len(*timers) != 2 {
+		t.Fatalf("completed %d, timers %d", *completed, len(*timers))
 	}
-	timers[1]()
-	if len(got) != 1 || got[0].Type != ingest.EventHistoryIdle {
-		t.Fatalf("got %v", got)
-	}
-	if _, err := d.Run(context.Background(), "UPDATE accounts SET history_sync = 'done'"); err != nil {
+	if _, err := d.Run(context.Background(), "UPDATE raw_events SET processed_at = 2"); err != nil {
 		t.Fatal(err)
 	}
-	got = nil
-	timers[1]()
-	if len(got) != 0 {
-		t.Errorf("fired for a finished sync: %v", got)
+	(*timers)[1]()
+	if *completed != 1 {
+		t.Errorf("completed %d", *completed)
+	}
+}
+
+// New: after the start-up recovery, a sync still running arms the timer
+// once, since no chunk may arrive on the new socket to arm it.
+func TestHistoryQuietArmsAfterStart(t *testing.T) {
+	q, d, timers, completed := newQuiet(t)
+	q.afterStart(context.Background())
+	if len(*timers) != 0 {
+		t.Fatalf("armed for a sync that isn't running: %d", len(*timers))
+	}
+	setHistory(t, d, "running")
+	q.afterStart(context.Background())
+	if len(*timers) != 1 {
+		t.Fatalf("%d timers", len(*timers))
+	}
+	(*timers)[0]()
+	if *completed != 1 {
+		t.Errorf("completed %d", *completed)
+	}
+}
+
+func newQuiet(t *testing.T) (*historyQuiet, db.DB, *[]func(), *int) {
+	d := w.FreshDB(t, "vorneo")
+	timers := &[]func(){}
+	completed := new(int)
+	q := &historyQuiet{
+		db:        d,
+		complete:  func(context.Context, int64) error { *completed++; return nil },
+		now:       func() int64 { return 1 },
+		afterFunc: func(_ int64, fn func()) { *timers = append(*timers, fn) },
+		log:       func(string, ...any) {},
+	}
+	return q, d, timers, completed
+}
+
+func setHistory(t *testing.T, d db.DB, state string) {
+	t.Helper()
+	if _, err := d.Run(context.Background(), "UPDATE accounts SET history_sync = ?", state); err != nil {
+		t.Fatal(err)
 	}
 }

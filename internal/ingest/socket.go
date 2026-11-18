@@ -38,9 +38,6 @@ const (
 	EventOpen         = "open"
 	EventClosed       = "closed" // Code is WhatsApp's status, 0 when none
 	EventArchive      = "archive"
-	// EventHistoryIdle says the initial history sync went quiet; the
-	// ingestor marks it done.
-	EventHistoryIdle = "history_idle"
 )
 
 // SocketEvent is one thing a socket reports. Archive events carry a wm.*

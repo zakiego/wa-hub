@@ -168,7 +168,7 @@ func run(ctx context.Context, e env) int {
 	}
 	logf("[ingest] backfill: %s; avatars: %s; reupload: %s", onOff(backfill != nil), onOff(avatars != nil), onOff(reupload != nil))
 
-	quiet := &historyQuiet{db: d, afterFunc: afterFunc, log: logf}
+	quiet := &historyQuiet{db: d, complete: st.HistoryComplete, now: nowMs, afterFunc: afterFunc, log: logf}
 	deps := ingest.Deps{
 		Store:      st,
 		Media:      media,
@@ -222,6 +222,9 @@ func run(ctx context.Context, e env) int {
 			if err != nil && ctx.Err() == nil {
 				logf("[ingest] applying events left from the last stop failed: %v", err)
 			}
+			if ctx.Err() == nil {
+				quiet.afterStart(ctx)
+			}
 		})
 	}
 
@@ -264,11 +267,14 @@ func onOff(on bool) string {
 }
 
 // historyQuiet marks the history sync done 30 minutes after the last initial
-// history chunk if it is still running. It watches what a socket emits and
-// asks the ingestor through the same socket, so a timer from an old socket
-// is dropped like its events.
+// history chunk if it is still running. It is about the database's state,
+// not a socket's, so it survives a reconnect and writes through the store
+// itself. While history chunks are recorded but not yet applied, the sync
+// isn't over: it looks again 30 minutes later.
 type historyQuiet struct {
 	db        db.DB
+	complete  func(ctx context.Context, now int64) error // Store.HistoryComplete
+	now       func() int64
 	afterFunc func(ms int64, fn func())
 	log       func(string, ...any)
 
@@ -282,26 +288,58 @@ func (q *historyQuiet) watch(emit func(ingest.SocketEvent)) func(ingest.SocketEv
 		if ev.Type != ingest.EventArchive || ev.Kind != event.KindHistory || ev.OnDemand {
 			return
 		}
-		q.mu.Lock()
-		q.last++
-		n := q.last
-		q.mu.Unlock()
-		q.afterFunc(HistoryQuietMs, func() {
-			q.mu.Lock()
-			latest := q.last == n
-			q.mu.Unlock()
-			if !latest {
-				return
-			}
-			r, err := q.db.Get(context.Background(), "SELECT history_sync FROM accounts WHERE id = ?", q.db.Account())
-			if err != nil {
-				q.log("[ingest] history status failed: %v", err)
-				return
-			}
-			if db.Str(r, "history_sync") == "running" {
-				q.log("[ingest] history quiet for 30 min; marking it done")
-				emit(ingest.SocketEvent{Type: ingest.EventHistoryIdle})
-			}
-		})
+		q.arm()
 	}
+}
+
+// afterStart arms the timer once if the sync is still running after the
+// start-up recovery: chunks a stop left behind were applied, and none may
+// ever arrive on the new socket to arm it.
+func (q *historyQuiet) afterStart(ctx context.Context) {
+	if q.running(ctx) {
+		q.arm()
+	}
+}
+
+func (q *historyQuiet) arm() {
+	q.mu.Lock()
+	q.last++
+	n := q.last
+	q.mu.Unlock()
+	q.afterFunc(HistoryQuietMs, func() { q.fire(n) })
+}
+
+func (q *historyQuiet) fire(n uint64) {
+	q.mu.Lock()
+	latest := q.last == n
+	q.mu.Unlock()
+	if !latest {
+		return
+	}
+	ctx := context.Background()
+	if !q.running(ctx) {
+		return
+	}
+	r, err := q.db.Get(ctx, "SELECT count(*) AS n FROM raw_events WHERE processed_at IS NULL AND error IS NULL AND kind = ?", event.KindHistory)
+	if err != nil {
+		q.log("[ingest] history status failed: %v", err)
+		return
+	}
+	if db.Int(r, "n") > 0 {
+		q.arm()
+		return
+	}
+	q.log("[ingest] history quiet for 30 min; marking it done")
+	if err := q.complete(ctx, q.now()); err != nil {
+		q.log("[ingest] history status failed: %v", err)
+	}
+}
+
+func (q *historyQuiet) running(ctx context.Context) bool {
+	r, err := q.db.Get(ctx, "SELECT history_sync FROM accounts WHERE id = ?", q.db.Account())
+	if err != nil {
+		q.log("[ingest] history status failed: %v", err)
+		return false
+	}
+	return db.Str(r, "history_sync") == "running"
 }

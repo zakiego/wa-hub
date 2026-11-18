@@ -54,7 +54,6 @@ type IngestStore interface {
 	SetMe(ctx context.Context, pn, lid string) error
 	SetSocket(ctx context.Context, socket string, detail *string, now int64) error
 	Heartbeat(ctx context.Context, now int64) error
-	HistoryComplete(ctx context.Context, now int64) error
 }
 
 // Waker is a loop that can be told there is work.
@@ -275,10 +274,6 @@ func (i *Ingestor) handle(ctx context.Context, ev SocketEvent) {
 		i.closed(ctx, ev)
 	case EventPairFailed:
 		i.pairingFailed(ctx, "pairing failed: "+ev.Reason)
-	case EventHistoryIdle:
-		if err := i.d.Store.HistoryComplete(ctx, i.d.Now()); err != nil {
-			i.logf("[ingest] history status failed: %s", err)
-		}
 	}
 }
 
