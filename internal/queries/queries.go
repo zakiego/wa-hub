@@ -173,12 +173,67 @@ func CountsOf(ctx context.Context, q db.Sql, account string, now int64) (Counts,
 	return c, nil
 }
 
-// ListOptions picks a tab and a page.
+// ListOptions picks a tab, an order, a filter and a page.
 type ListOptions struct {
 	Tab    string // unanswered, all or snoozed
 	Now    int64
 	Limit  int
 	Cursor *string
+	// Sort is the tab's order: unanswered takes oldest (default), newest or most;
+	// all takes recent (default), oldest or name. Anything else is the default.
+	Sort string
+	// Kind keeps only "dm" or "group" chats; empty keeps both.
+	Kind string
+	// Late keeps only chats waiting longer than LateMs.
+	Late bool
+}
+
+// LateMs is how long a chat waits before the dashboard calls it late.
+const LateMs = 2 * 3_600_000
+
+var listOrders = map[string]map[string]string{
+	"unanswered": {
+		"oldest": "c.awaiting_since ASC, c.id",
+		"newest": "c.awaiting_since DESC, c.id DESC",
+		"most":   "c.unanswered_count DESC, c.awaiting_since ASC, c.id",
+	},
+	"all": {
+		"oldest": "c.last_message_at ASC, c.id",
+		"name":   "coalesce(saved_name, profile_name, c.title, c.wa_id, c.lid) COLLATE NOCASE, c.id",
+	},
+}
+
+// filters is the extra WHERE for Kind and Late, and its arguments.
+func (o ListOptions) filters() (string, []any) {
+	where, args := "", []any{}
+	if o.Kind == "dm" || o.Kind == "group" {
+		where += " AND c.kind = ?"
+		args = append(args, o.Kind)
+	}
+	if o.Late {
+		where += " AND c.needs_reply = 1 AND c.awaiting_since IS NOT NULL AND c.awaiting_since <= ?"
+		args = append(args, o.Now-LateMs)
+	}
+	return where, args
+}
+
+// offsetPage is one page ordered by `order`, paged by offset: fine for lists of hundreds.
+func offsetPage(ctx context.Context, q db.Sql, where string, args []any, order string, limit int, cursor string) ([]ChatItem, *string, error) {
+	offset := int64(0)
+	if v, ok := Num(cursor); ok && v > 0 {
+		offset = int64(v)
+	}
+	rows, err := q.All(ctx, chatSelect+" WHERE "+where+" ORDER BY "+order+" LIMIT ? OFFSET ?", append(args, limit+1, offset)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	var next *string
+	if len(rows) > limit {
+		s := fmt.Sprint(offset + int64(limit))
+		next = &s
+		rows = rows[:limit]
+	}
+	return chatItems(rows), next, nil
 }
 
 // ListChats is one page of a tab and the cursor of the next, or nil.
@@ -188,30 +243,25 @@ func ListChats(ctx context.Context, q db.Sql, account string, o ListOptions) ([]
 	if o.Cursor != nil {
 		cursor = *o.Cursor
 	}
+	extra, extraArgs := o.filters()
 	switch o.Tab {
 	case "unanswered":
-		// Oldest wait first, as a queue. Offset paging is fine for a queue of tens.
-		offset := int64(0)
-		if v, ok := Num(cursor); ok && v > 0 {
-			offset = int64(v)
+		// Oldest wait first by default, as a queue. Offset paging is fine for a queue of tens.
+		order, ok := listOrders["unanswered"][o.Sort]
+		if !ok {
+			order = listOrders["unanswered"]["oldest"]
 		}
-		rows, err := q.All(ctx, chatSelect+" WHERE "+visibleUnanswered+" ORDER BY c.awaiting_since ASC, c.id LIMIT ? OFFSET ?", account, o.Now, limit+1, offset)
-		if err != nil {
-			return nil, nil, err
-		}
-		var next *string
-		if len(rows) > limit {
-			s := fmt.Sprint(offset + int64(limit))
-			next = &s
-			rows = rows[:limit]
-		}
-		return chatItems(rows), next, nil
+		return offsetPage(ctx, q, visibleUnanswered+extra, append([]any{account, o.Now}, extraArgs...), order, limit, cursor)
 	case "snoozed":
-		rows, err := q.All(ctx, chatSelect+` WHERE c.account_id = ? AND c.state = 'snoozed' AND c.snoozed_until > ? ORDER BY c.snoozed_until LIMIT ?`, account, o.Now, limit)
+		rows, err := q.All(ctx, chatSelect+` WHERE c.account_id = ? AND c.state = 'snoozed' AND c.snoozed_until > ?`+extra+` ORDER BY c.snoozed_until LIMIT ?`,
+			append(append([]any{account, o.Now}, extraArgs...), limit)...)
 		if err != nil {
 			return nil, nil, err
 		}
 		return chatItems(rows), nil, nil
+	}
+	if order, ok := listOrders["all"][o.Sort]; ok {
+		return offsetPage(ctx, q, "c.account_id = ? AND c.last_message_at IS NOT NULL"+extra, append([]any{account}, extraArgs...), order, limit, cursor)
 	}
 	// Newest first, keyset paging on (last_message_at, id).
 	parts := strings.Split(cursor, ":")
@@ -221,10 +271,10 @@ func ListChats(ctx context.Context, q db.Sql, account string, o ListOptions) ([]
 	if len(parts) > 1 {
 		id, idOK = Num(parts[1])
 	}
-	args := []any{account}
-	where := ""
+	args := append([]any{account}, extraArgs...)
+	where := extra
 	if tok && idOK && t != 0 && id != 0 {
-		where = "AND (c.last_message_at < ? OR (c.last_message_at = ? AND c.id < ?))"
+		where += " AND (c.last_message_at < ? OR (c.last_message_at = ? AND c.id < ?))"
 		args = append(args, numArg(t), numArg(t), numArg(id))
 	}
 	args = append(args, limit+1)

@@ -429,3 +429,46 @@ func TestNum(t *testing.T) {
 		}
 	}
 }
+
+func (f *fix) listWith(o ListOptions) []ChatItem {
+	f.t.Helper()
+	o.Now, o.Limit = NOW, 50
+	chats, _, err := ListChats(bg, f.db, f.db.Account(), o)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return chats
+}
+
+func TestSortsAndFiltersTheList(t *testing.T) {
+	f := setup(t, "vorneo", "all")
+	f.live(
+		w.Text(dm("6280000000801", false), "a", w.At("2026-11-13T00:00:00Z")),
+		w.Text(dm("6280000000802", false), "b1", w.At("2026-11-13T01:00:00Z")),
+		w.Text(dm("6280000000802", false), "b2", w.At("2026-11-13T01:01:00Z")),
+		w.Text(dm("6280000000803", false), "c", NOW-10*60_000),
+		w.Text(w.Key{Chat: w.Group, Participant: "6280000000556@s.whatsapp.net"}, "g", w.At("2026-11-13T02:00:00Z")),
+	)
+	order := func(o ListOptions) string { return strings.Join(bodies(f.listWith(o)), ",") }
+
+	eq(t, "unanswered default", order(ListOptions{Tab: "unanswered"}), "a,b2,c")
+	eq(t, "unanswered newest", order(ListOptions{Tab: "unanswered", Sort: "newest"}), "c,b2,a")
+	eq(t, "unanswered most", order(ListOptions{Tab: "unanswered", Sort: "most"}), "b2,a,c")
+	eq(t, "unanswered late", order(ListOptions{Tab: "unanswered", Late: true}), "a,b2")
+	eq(t, "unknown sort is the default", order(ListOptions{Tab: "unanswered", Sort: "nope"}), "a,b2,c")
+
+	eq(t, "all recent", order(ListOptions{Tab: "all"}), "c,g,b2,a")
+	eq(t, "all oldest", order(ListOptions{Tab: "all", Sort: "oldest"}), "a,b2,g,c")
+	eq(t, "all groups", order(ListOptions{Tab: "all", Kind: "group"}), "g")
+	eq(t, "all dms oldest", order(ListOptions{Tab: "all", Kind: "dm", Sort: "oldest"}), "a,b2,c")
+	eq(t, "name sort runs", len(f.listWith(ListOptions{Tab: "all", Sort: "name"})), 4)
+
+	// A non-default order pages by offset.
+	p1, next, err := ListChats(bg, f.db, "vorneo", ListOptions{Tab: "all", Sort: "oldest", Now: NOW, Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "offset page 1", strings.Join(bodies(p1), ","), "a,b2")
+	p2, _, _ := ListChats(bg, f.db, "vorneo", ListOptions{Tab: "all", Sort: "oldest", Now: NOW, Limit: 2, Cursor: next})
+	eq(t, "offset page 2", strings.Join(bodies(p2), ","), "g,c")
+}

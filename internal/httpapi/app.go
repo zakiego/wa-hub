@@ -9,7 +9,7 @@
 //	/app/api/...  the same routes for the dashboard, behind Cloudflare Access
 //
 //	GET    /accounts                              the accounts the caller may read
-//	GET    /accounts/{account}/chats?tab=&cursor=&limit=
+//	GET    /accounts/{account}/chats?tab=&cursor=&limit=&sort=&kind=dm|group&late=1
 //	GET    /accounts/{account}/chats/{id}?before=|around=&limit=
 //	POST   /accounts/{account}/chats/{id}/state   { state: open|done|snoozed, until? }   triage
 //	POST   /accounts/{account}/chats/{id}/notes   { body }                               triage
@@ -547,9 +547,13 @@ func (a *app) listChats(w http.ResponseWriter, r *http.Request, c *AccountCtx) e
 	if v, ok := query(r, "cursor"); ok {
 		cursor = &v
 	}
+	sort, _ := query(r, "sort")
+	kind, _ := query(r, "kind")
+	late, _ := query(r, "late")
 	t := a.now()
 	chats, next, err := queries.ListChats(r.Context(), c.DB, c.Account.ID, queries.ListOptions{
 		Tab: tab, Now: t, Limit: clampInt(orDefault(limit, hasLimit, 50), 1, 100), Cursor: cursor,
+		Sort: sort, Kind: kind, Late: late == "1",
 	})
 	if err != nil {
 		return err
