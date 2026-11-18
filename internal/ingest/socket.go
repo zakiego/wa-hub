@@ -54,7 +54,8 @@ type SocketEvent struct {
 	Payload  []byte
 	OnDemand bool
 
-	gen uint64 // the socket it came from, set by the ingestor
+	gen   uint64 // the socket it came from, set by the ingestor
+	rawID int64  // its raw_events row, once the ingestor wrote it
 }
 
 // StatusError is an HTTP or IQ status from WhatsApp.

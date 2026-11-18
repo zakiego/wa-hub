@@ -200,6 +200,36 @@ func TestStopDrainsTheQueue(t *testing.T) {
 	}
 }
 
+// New: an event recorded raw before a stop but never applied is applied on
+// the next start.
+func TestStartAppliesEventsLeftFromTheLastStop(t *testing.T) {
+	h := newHarness(t, nil)
+	d := h.db(t)
+	if _, err := d.Run(context.Background(), "INSERT INTO raw_events (kind, received_at, payload) VALUES (?, ?, ?)", event.KindMessage, w.At("2026-11-13T01:00:00Z"), string(text(t, "left", 0).Payload)); err != nil {
+		t.Fatal(err)
+	}
+	h.start(t)
+	<-h.connected
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		r, err := d.Get(context.Background(), "SELECT count(*) AS n FROM messages")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if db.Int(r, "n") == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the left event was not applied:\n%s", h.out.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	h.stop(t)
+	if out := h.out.String(); !strings.Contains(out, "[ingest] applied 1 events left from the last stop (0 failed)") {
+		t.Errorf("output:\n%s", out)
+	}
+}
+
 func TestBackfillOffStartsNoBackfill(t *testing.T) {
 	h := newHarness(t, map[string]string{"WA_BACKFILL": "off"})
 	h.start(t)

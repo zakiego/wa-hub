@@ -203,6 +203,28 @@ func run(ctx context.Context, e env) int {
 	queueDone := make(chan struct{})
 	go func() { ing.Run(context.Background()); close(queueDone) }()
 
+	// Events recorded raw before the last stop but never applied (they were
+	// still queued when it came) are applied now, beside the live ones. The
+	// bound is taken before the socket dials, so rows the new socket records
+	// are left to the worker.
+	if upTo, err := st.LastRawID(ctx); err != nil {
+		logf("[ingest] could not look for unapplied events: %v", err)
+	} else {
+		start(func(ctx context.Context) {
+			applied, failed, err := st.ApplyPending(ctx, upTo, func(r store.Result) {
+				if len(r.Media) > 0 {
+					media.Wake()
+				}
+			})
+			if applied > 0 || failed > 0 {
+				logf("[ingest] applied %d events left from the last stop (%d failed)", applied, failed)
+			}
+			if err != nil && ctx.Err() == nil {
+				logf("[ingest] applying events left from the last stop failed: %v", err)
+			}
+		})
+	}
+
 	// A failed dial is logged and redialed by the ingestor itself.
 	_ = ing.Connect(ctx)
 	// The first beat comes after one interval, never at start: a crash loop

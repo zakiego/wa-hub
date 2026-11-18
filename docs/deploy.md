@@ -159,8 +159,16 @@ Only after step 7 for vorneo. Never two of our devices on one number.
    type the code. The device shows up as "Chrome (Mac OS)". The code expires in about a
    minute; ingest asks for a new one by itself, up to 5 times, then parks.
 4. The log says `[ingest] connected as 62...`. History sync runs for minutes to hours;
-   the dashboard's status page shows it moving to done and media draining.
-5. Recreate the container without the number:
+   the dashboard's status page shows it moving to done and media draining. WhatsApp sends
+   the initial history once. Each blob is written to `raw_events` as it arrives, so a
+   restart doesn't lose it: the next start applies what was left
+   (`[ingest] applied N events left from the last stop`). Still, don't restart the
+   container during the sync without a reason.
+5. Hold deploys until the status page shows history done. A deploy runs
+   `docker compose up -d` without `WA_PAIR_NUMBER_PERSONAL` in its shell, so it recreates
+   the container. Don't merge anything that triggers a deploy (the `paths` in step 4) in
+   that window.
+6. Once history is done, recreate the container without the number:
 
    ```bash
    docker compose up -d ingest-personal

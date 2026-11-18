@@ -114,11 +114,39 @@ func (s *Store) inTx(ctx context.Context, fn func(t *tx) error) (Result, error) 
 func (s *Store) Ingest(ctx context.Context, kind string, payload []byte, now int64) (Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row, err := s.db.Get(ctx, "INSERT INTO raw_events (kind, received_at, payload) VALUES (?, ?, ?) RETURNING id", kind, now, string(payload))
+	rawID, err := s.record(ctx, kind, payload, now)
 	if err != nil {
 		return Result{}, err
 	}
-	rawID := db.Int(row, "id")
+	return s.applyRecorded(ctx, rawID, kind, payload, now)
+}
+
+// Record stores one event raw and returns its id without applying it. The
+// ingest calls it as an event arrives, before the event waits in memory, so
+// a stop can't lose it: ApplyPending applies it on the next start. It doesn't
+// wait for the store's turn, only for the database's, so a long history
+// apply never holds up the socket.
+func (s *Store) Record(ctx context.Context, kind string, payload []byte, now int64) (int64, error) {
+	return s.record(ctx, kind, payload, now)
+}
+
+func (s *Store) record(ctx context.Context, kind string, payload []byte, now int64) (int64, error) {
+	row, err := s.db.Get(ctx, "INSERT INTO raw_events (kind, received_at, payload) VALUES (?, ?, ?) RETURNING id", kind, now, string(payload))
+	if err != nil {
+		return 0, err
+	}
+	return db.Int(row, "id"), nil
+}
+
+// ApplyRecorded applies an event Record stored, and marks its raw row
+// processed, or failed with the error.
+func (s *Store) ApplyRecorded(ctx context.Context, rawID int64, kind string, payload []byte, now int64) (Result, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.applyRecorded(ctx, rawID, kind, payload, now)
+}
+
+func (s *Store) applyRecorded(ctx context.Context, rawID int64, kind string, payload []byte, now int64) (Result, error) {
 	res, err := s.apply(ctx, kind, payload, now, &rawID)
 	if err != nil {
 		_, _ = s.db.Run(context.WithoutCancel(ctx), "UPDATE raw_events SET error = ? WHERE id = ?", err.Error(), rawID)
@@ -128,6 +156,48 @@ func (s *Store) Ingest(ctx context.Context, kind string, payload []byte, now int
 		return res, err
 	}
 	return res, nil
+}
+
+// LastRawID is the newest raw row's id, 0 when there is none.
+func (s *Store) LastRawID(ctx context.Context) (int64, error) {
+	row, err := s.db.Get(ctx, "SELECT coalesce(max(id), 0) AS id FROM raw_events")
+	if err != nil {
+		return 0, err
+	}
+	return db.Int(row, "id"), nil
+}
+
+// ApplyPending applies, in id order, the raw rows up to upTo that were
+// recorded but never applied (processed_at and error both null): events a
+// stop cut off while they waited in the ingest's queue. Each row is applied
+// at its received_at, as replay does, and one at a time, so live events
+// interleave with them. A row that fails keeps its error and is skipped.
+// each, when set, sees every applied row's result.
+func (s *Store) ApplyPending(ctx context.Context, upTo int64, each func(Result)) (applied, failed int, err error) {
+	var after int64
+	for {
+		// One row per request: a history payload can be megabytes.
+		row, err := s.db.Get(ctx, "SELECT id, kind, received_at, payload FROM raw_events WHERE id > ? AND id <= ? AND processed_at IS NULL AND error IS NULL ORDER BY id LIMIT 1", after, upTo)
+		if err != nil {
+			return applied, failed, err
+		}
+		if row == nil {
+			return applied, failed, nil
+		}
+		after = db.Int(row, "id")
+		res, err := s.ApplyRecorded(ctx, after, db.Str(row, "kind"), []byte(db.Str(row, "payload")), db.Int(row, "received_at"))
+		if err != nil {
+			if ctx.Err() != nil {
+				return applied, failed, ctx.Err()
+			}
+			failed++
+			continue
+		}
+		applied++
+		if each != nil {
+			each(res)
+		}
+	}
 }
 
 // Apply applies one event without storing it raw.

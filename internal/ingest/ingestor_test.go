@@ -497,6 +497,39 @@ func TestIngestorFailedRedialSchedulesOneMore(t *testing.T) {
 	}
 }
 
+// New: an archive event's raw row is written as it is emitted, before it
+// waits in the queue, so a stop can't lose it; the worker then applies that
+// row instead of writing a second one.
+func TestIngestorWritesTheRawRowBeforeQueueing(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	h.connect()
+	h.send(SocketEvent{Type: EventOpen})
+	h.last().emit(archive(t, w.Text(w.DMPN(false), "m", w.At("2026-11-13T01:00:00Z"))))
+	if n := h.count("SELECT count(*) AS n FROM raw_events WHERE processed_at IS NULL AND error IS NULL"); n != 1 {
+		t.Fatalf("%d pending raw rows while queued", n)
+	}
+	if n := h.count("SELECT count(*) AS n FROM messages"); n != 0 {
+		t.Fatalf("%d messages before the worker ran", n)
+	}
+	h.settle()
+	if n := h.count("SELECT count(*) AS n FROM raw_events"); n != 1 {
+		t.Errorf("%d raw rows after apply", n)
+	}
+	if n := h.count("SELECT count(*) AS n FROM raw_events WHERE processed_at IS NOT NULL"); n != 1 {
+		t.Errorf("raw row not marked processed")
+	}
+	if n := h.count("SELECT count(*) AS n FROM messages"); n != 1 {
+		t.Errorf("%d messages", n)
+	}
+	// A closed socket's late events are neither applied nor recorded.
+	old := h.last()
+	h.close(428)
+	h.sendFrom(old, archive(t, w.Text(w.DMPN(false), "late", w.At("2026-11-13T01:01:00Z"))))
+	if n := h.count("SELECT count(*) AS n FROM raw_events"); n != 1 {
+		t.Errorf("%d raw rows after a late event", n)
+	}
+}
+
 type failingStatus struct{ IngestStore }
 
 func (failingStatus) SetSocket(context.Context, string, *string, int64) error {

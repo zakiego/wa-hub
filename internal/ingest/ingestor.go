@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/zakiego/wa-hub/internal/store"
@@ -26,7 +27,10 @@ import (
 //  8. A heartbeat at most every 10 minutes, never on start.
 //
 // Every socket event goes through one queue and one worker goroutine (Run),
-// so events apply in the order they arrived, as Node's promise queue did.
+// so events apply in the order they arrived, as Node's promise queue did. An
+// archive event's raw row is written before it is queued, so one that a stop
+// leaves in the queue is still in raw_events, and the next start applies it
+// (store.ApplyPending).
 
 const (
 	HeartbeatMs        int64 = 10 * 60_000
@@ -39,6 +43,10 @@ const notPairedReason = "not paired: set WA_PAIR_NUMBER to the account's number 
 // IngestStore is what the ingestor writes. *store.Store implements it.
 type IngestStore interface {
 	Ingest(ctx context.Context, kind string, payload []byte, now int64) (store.Result, error)
+	// Record stores an event raw as it arrives; ApplyRecorded applies it
+	// once the worker reaches it.
+	Record(ctx context.Context, kind string, payload []byte, now int64) (int64, error)
+	ApplyRecorded(ctx context.Context, rawID int64, kind string, payload []byte, now int64) (store.Result, error)
 	SetMe(ctx context.Context, pn, lid string) error
 	SetSocket(ctx context.Context, socket string, detail *string, now int64) error
 	Heartbeat(ctx context.Context, now int64) error
@@ -78,9 +86,12 @@ type Ingestor struct {
 	stop  context.CancelFunc
 	queue chan SocketEvent
 
-	mu              sync.Mutex
-	socket          Socket
-	gen             uint64 // the current socket's generation; events from others are dropped
+	mu     sync.Mutex
+	socket Socket
+	gen    uint64 // the current socket's generation; events from others are dropped
+	// liveGen mirrors gen for the emitter, which runs on whatsmeow's goroutine
+	// and must not wait on mu.
+	liveGen         atomic.Uint64
 	state           string // idle, connecting, open, closed, parked, stopped
 	parkedReason    string
 	openedAt        int64
@@ -117,10 +128,23 @@ func (i *Ingestor) State() (string, string) {
 
 func (i *Ingestor) logf(format string, a ...any) { i.d.Log(fmt.Sprintf(format, a...)) }
 
-// emitter is the emit func handed to the socket of generation gen.
+// emitter is the emit func handed to the socket of generation gen. It
+// writes an archive event's raw row before queueing it, on whatsmeow's
+// handler goroutine, so the event is kept before whatsmeow moves on.
 func (i *Ingestor) emitter(gen uint64) func(SocketEvent) {
 	return func(ev SocketEvent) {
 		ev.gen = gen
+		// Only the current socket's events are kept; the worker drops the rest.
+		if ev.Type == EventArchive && i.liveGen.Load() == gen {
+			// Not cancelled by Stop: an event that arrives while stopping is
+			// still worth keeping for the next start.
+			id, err := i.d.Store.Record(context.WithoutCancel(i.ctx), ev.Kind, ev.Payload, i.d.Now())
+			if err != nil {
+				i.logf("[ingest] %s raw write failed: %s; storing it from the queue", ev.Kind, err)
+			} else {
+				ev.rawID = id
+			}
+		}
 		select {
 		case i.queue <- ev:
 		case <-i.ctx.Done():
@@ -141,6 +165,7 @@ func (i *Ingestor) Connect(ctx context.Context) error {
 	i.state = "connecting"
 	i.askedForCode = false
 	i.gen++
+	i.liveGen.Store(i.gen)
 	gen := i.gen
 	i.mu.Unlock()
 
@@ -237,7 +262,13 @@ func (i *Ingestor) handle(ctx context.Context, ev SocketEvent) {
 // archive stores one event. A failure leaves the raw row with its error, for
 // replay after a fix.
 func (i *Ingestor) archive(ctx context.Context, ev SocketEvent) {
-	res, err := i.d.Store.Ingest(ctx, ev.Kind, ev.Payload, i.d.Now())
+	var res store.Result
+	var err error
+	if ev.rawID != 0 {
+		res, err = i.d.Store.ApplyRecorded(ctx, ev.rawID, ev.Kind, ev.Payload, i.d.Now())
+	} else {
+		res, err = i.d.Store.Ingest(ctx, ev.Kind, ev.Payload, i.d.Now())
+	}
 	if err != nil {
 		i.logf("[ingest] %s failed: %s", ev.Kind, err)
 		return
@@ -350,6 +381,7 @@ func (i *Ingestor) detach() {
 	}
 	i.socket = nil
 	i.gen++
+	i.liveGen.Store(i.gen)
 }
 
 // scheduleReconnect is called with mu held.
