@@ -365,7 +365,7 @@ func TestIngestorPairingCodeOnceThenPark(t *testing.T) {
 	for i := 0; i <= MaxPairingAttempts; i++ {
 		s := h.last()
 		if i%2 == 0 {
-			h.close(401)
+			h.close(0) // the server closes when the codes run out
 		} else {
 			h.send(SocketEvent{Type: EventPairFailed, Reason: "bad code"})
 		}
@@ -413,6 +413,19 @@ func TestIngestorHeartbeatNotOnStart(t *testing.T) {
 	h.ing.Heartbeat(bg)
 	if db.Int(h.health(), "heartbeat_at") == 0 {
 		t.Error("no heartbeat")
+	}
+}
+
+// New: whatsmeow deletes the device store on a logout before the event
+// reaches the ingestor, so an unpaired socket closing with 401 still parks.
+func TestIngestorLogoutParksEvenOnceUnpaired(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	h.connect()
+	h.send(SocketEvent{Type: EventOpen})
+	h.last().paired = false
+	h.close(401)
+	if h.state() != "parked" || len(h.timers) != 0 || h.last().cleared != 0 {
+		t.Fatalf("state %q, timers %d", h.state(), len(h.timers))
 	}
 }
 

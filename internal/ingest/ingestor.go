@@ -272,13 +272,15 @@ func (i *Ingestor) closed(ctx context.Context, ev SocketEvent) {
 	now := i.d.Now()
 	i.d.Backoff.Opened(i.openedAt, now)
 	i.openedAt = 0
+	// Park codes come first: whatsmeow deletes its device store itself on a
+	// logout, so a logged out socket already reads as unpaired here.
+	if reason, ok := ParkCodes[ev.Code]; ok {
+		i.park(ctx, reason)
+		return
+	}
 	if !i.socket.Paired() {
 		// The pairing never completed (code expired or nobody typed it).
 		i.pairingFailed(ctx, "")
-		return
-	}
-	if reason, ok := ParkCodes[ev.Code]; ok {
-		i.park(ctx, reason)
 		return
 	}
 	if ev.Code == 515 {
