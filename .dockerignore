@@ -1,9 +1,12 @@
+.git
 node_modules
+web/node_modules
+web/dist
 data
-test
-scripts
+bin
+.impeccable
+docs
 *.md
 .env
 .env.*
-.git
 .DS_Store
