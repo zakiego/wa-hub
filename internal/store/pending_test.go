@@ -110,3 +110,24 @@ func TestApplyPendingLeavesARowAStopCutShort(t *testing.T) {
 	eq(t, "failed", failed, 0)
 	eq(t, "messages", count("SELECT count(*) AS n FROM messages"), 1)
 }
+
+// New: a row the Node ingest (Baileys) left unapplied is not the Go store's
+// to apply. ApplyPending leaves it as it is (ADR 0007) and doesn't count it.
+func TestApplyPendingLeavesBaileysRowsAlone(t *testing.T) {
+	f := fresh(t)
+	f.run("INSERT INTO raw_events (kind, received_at, payload) VALUES ('messages.upsert', ?, '{}')", NOW)
+	if _, err := f.store.Record(bg, event.KindMessage, w.Text(w.DMPN(false), "queued", w.At("2026-11-13T01:00:00Z")).Payload(t), NOW); err != nil {
+		t.Fatal(err)
+	}
+	upTo, err := f.store.LastRawID(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, failed, err := f.store.ApplyPending(bg, upTo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "applied", applied, 1)
+	eq(t, "failed", failed, 0)
+	eq(t, "baileys row untouched", f.n("SELECT count(*) AS n FROM raw_events WHERE kind = 'messages.upsert' AND processed_at IS NULL AND error IS NULL"), 1)
+}

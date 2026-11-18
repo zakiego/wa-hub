@@ -177,12 +177,14 @@ func (s *Store) LastRawID(ctx context.Context) (int64, error) {
 // stop cut off while they waited in the ingest's queue. Each row is applied
 // at its received_at, as replay does, and one at a time, so live events
 // interleave with them. A row that fails keeps its error and is skipped.
+// Only wm.* rows are taken: rows the Node ingest left stay as they are
+// (ADR 0007).
 // each, when set, sees every applied row's result.
 func (s *Store) ApplyPending(ctx context.Context, upTo int64, each func(Result)) (applied, failed int, err error) {
 	var after int64
 	for {
 		// One row per request: a history payload can be megabytes.
-		row, err := s.db.Get(ctx, "SELECT id, kind, received_at, payload FROM raw_events WHERE id > ? AND id <= ? AND processed_at IS NULL AND error IS NULL ORDER BY id LIMIT 1", after, upTo)
+		row, err := s.db.Get(ctx, "SELECT id, kind, received_at, payload FROM raw_events WHERE id > ? AND id <= ? AND processed_at IS NULL AND error IS NULL AND kind LIKE 'wm.%' ORDER BY id LIMIT 1", after, upTo)
 		if err != nil {
 			return applied, failed, err
 		}
