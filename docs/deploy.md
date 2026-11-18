@@ -30,7 +30,12 @@ lumbung --url http://127.0.0.1:4805 db create wa-personal
 lumbung --url http://127.0.0.1:4805 bucket create wa-personal
 lumbung --url http://127.0.0.1:4805 token create --name wa-hub-vorneo --grant db=vorneo-wa:write --grant bucket=vorneo-wa:write
 lumbung --url http://127.0.0.1:4805 token create --name wa-hub-personal --grant db=wa-personal:write --grant bucket=wa-personal:write
+lumbung --url http://127.0.0.1:4805 token create --name wa-hub-pre-deploy --grant db=vorneo-wa:admin --grant db=wa-personal:admin
 ```
+
+The last one is optional. `scripts/pre-deploy.sh` uses it only to delete its own old
+snapshots, which needs admin on the database. Without it, old `pre-deploy-*` snapshots
+pile up and the deploy log warns each time.
 
 Each token is printed once. Paste it straight into its file in step 2. Don't reuse
 `~/.secrets/vorneo-wa/lumbung-token`: vorneo-wa keeps its own until it's removed.
@@ -45,6 +50,7 @@ Docker secrets, so none is in the checkout or an env file:
 | `lumbung-token-vorneo` | `app`, `ingest-vorneo` | the `wa-hub-vorneo` token from step 1 |
 | `lumbung-token-personal` | `app`, `ingest-personal` | the `wa-hub-personal` token |
 | `tokens.json` | `app` | wa-hub's own bearer tokens, hashed (ADR 0004) |
+| `lumbung-admin-token` | none, read by `scripts/pre-deploy.sh` on the host | optional: the `wa-hub-pre-deploy` token, to prune old snapshots |
 
 ```bash
 mkdir -p ~/.secrets/wa-hub && chmod 700 ~/.secrets/wa-hub
@@ -109,7 +115,10 @@ gh repo clone zakiego/wa-hub ~/selfhost/wa-hub
 ```
 
 `deploy.sh` runs `scripts/pre-deploy.sh` first: a Lumbung snapshot of every account's
-database, labelled `pre-deploy-<UTC time>`. A failed snapshot stops the deploy. It then
+database, labelled `pre-deploy-<UTC time>`. A failed snapshot stops the deploy. A
+snapshot is a full copy, so it's skipped when the database's `PRAGMA user_version`
+already equals the checkout's migration count (the deploy runs no migration), and only
+the newest 3 `pre-deploy-*` snapshots per database are kept. It then
 builds both images, waits for `app` to be healthy (`/wa-hub healthcheck`, which asks
 `/livez`) and keeps `wa-hub:prev`.
 
@@ -222,7 +231,7 @@ Baileys' files, owned by another uid.
 ## 8. Backups and replay
 
 The archive is in Lumbung, so Lumbung's nightly backup covers it, and every deploy takes a
-snapshot per account first. Take one by hand before a risky change:
+snapshot per account first when it brings a new migration. Take one by hand before a risky change:
 
 ```bash
 lumbung --url http://127.0.0.1:4805 snapshot create --db vorneo-wa --label before-<what>
