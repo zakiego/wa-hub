@@ -175,3 +175,20 @@ test("the command palette opens a page", async () => {
   await waitFor(() => expect(location.pathname).toBe("/app/vorneo/stats"));
   expect(screen.queryByRole("dialog", { name: "Perintah" })).toBeNull();
 });
+
+test("J and K walk the inbox, and E marks done then opens the next chat", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await screen.findByText("Bu Rahmah");
+  await user.keyboard("j");
+  await waitFor(() => expect(location.pathname).toBe("/app/vorneo/chat/1"));
+  await screen.findByText("Masih, Bu");
+  await user.keyboard("j");
+  await waitFor(() => expect(location.pathname).toBe("/app/vorneo/chat/2"));
+  await user.keyboard("k");
+  await waitFor(() => expect(location.pathname).toBe("/app/vorneo/chat/1"));
+  await screen.findByRole("button", { name: "Selesai" });
+  await user.keyboard("e");
+  await waitFor(() => expect(calls.find((c) => c.path.endsWith("/chats/1/state"))?.body).toEqual({ state: "done" }));
+  await waitFor(() => expect(location.pathname).toBe("/app/vorneo/chat/2"));
+});
