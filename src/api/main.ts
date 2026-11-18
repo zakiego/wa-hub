@@ -1,40 +1,55 @@
 /**
- * The wa-api container.
+ * The app container: REST, MCP and the dashboard over every account in the registry.
  *
  * Env:
- *   ACCOUNT_ID        required: which account in accounts.json it serves
- *   WA_HUB_ACCOUNTS   the registry file, default ./accounts.json
- *   PORT              default 3000
- *   HOST              default 0.0.0.0
- *   WA_API_TOKEN      the bearer vorneo's Worker sends, else the Docker secret
- *                     /run/secrets/wa-api-token; neither answers 503
- *   LUMBUNG_URL       the engine's base URL. Unset: a local file (DATA_DIR/inbox.db)
- *                     and local media (DATA_DIR/media-store), for dev.
- *   LUMBUNG_DATABASE  default vorneo-wa, always its main branch
- *   LUMBUNG_BUCKET    default vorneo-wa
- *   LUMBUNG_TOKEN     else the Docker secret /run/secrets/lumbung-token
- *   DATA_DIR          default /data, only used without LUMBUNG_URL
+ *   WA_HUB_ACCOUNTS     the registry file, default ./accounts.json
+ *   WA_HUB_TOKENS       the token file (tokens.ts), else the Docker secret
+ *                       /run/secrets/wa-hub-tokens; none means /v1 and /mcp answer 503
+ *   ACCESS_TEAM_DOMAIN, ACCESS_AUD, ACCESS_EMAILS
+ *                       Cloudflare Access for /app (access.ts); unset turns /app/api off
+ *   WA_HUB_DEV_IDENTITY dev only: an email /app/api trusts without Access
+ *   PORT                default 3000
+ *   HOST                default 0.0.0.0
+ *   LUMBUNG_URL         the engine's base URL. Unset: local files under DATA_DIR/<account>/.
+ *   LUMBUNG_TOKEN_<ID>  per account, else the Docker secret /run/secrets/lumbung-token-<id>
+ *   DATA_DIR            default /data, only used without LUMBUNG_URL
  */
+import { existsSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { loadRegistry } from "../shared/accounts.ts";
-import { dbConfigFor, openDb, secret } from "../shared/db.ts";
+import { dbConfigFor, openDb } from "../shared/db.ts";
 import { objectStoreFor } from "../shared/objects.ts";
-import { createApp } from "./app.ts";
+import { accessFromEnv } from "./access.ts";
+import { createApp, type AccountCtx } from "./app.ts";
+import { fileTokens } from "./tokens.ts";
 
-const account = loadRegistry(process.env).require(process.env.ACCOUNT_ID);
-const db = await openDb(dbConfigFor(process.env, account), account);
-const objects = objectStoreFor(process.env, account);
-const app = createApp({ db, objects, policy: account.policy, token: secret(process.env, "WA_API_TOKEN", "wa-api-token") });
-const port = Number(process.env.PORT) || 3000;
-const hostname = process.env.HOST ?? "0.0.0.0";
+const env = process.env;
+const registry = loadRegistry(env);
+const accounts: AccountCtx[] = [];
+for (const account of registry.accounts) {
+  const db = await openDb(dbConfigFor(env, account), account);
+  accounts.push({ account, db, objects: objectStoreFor(env, account) });
+}
+const tokenFile = env.WA_HUB_TOKENS || "/run/secrets/wa-hub-tokens";
+const access = accessFromEnv(env);
+const app = createApp({
+  accounts,
+  tokens: fileTokens(tokenFile),
+  access,
+  devIdentity: access ? null : env.WA_HUB_DEV_IDENTITY || null,
+});
+const port = Number(env.PORT) || 3000;
+const hostname = env.HOST ?? "0.0.0.0";
 
 const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
-  console.log(`[api] listening on ${info.address}:${info.port}; database: ${db.label}; media: ${objects.label}`);
+  console.log(`[app] listening on ${info.address}:${info.port}`);
+  for (const a of accounts) console.log(`[app] ${a.account.id}: database ${a.db.label}; media ${a.objects?.label}`);
+  console.log(`[app] tokens: ${existsSync(tokenFile) ? tokenFile : "none"}; access: ${access ? "on" : env.WA_HUB_DEV_IDENTITY ? "dev identity" : "off"}`);
 });
 
 function shutdown() {
   server.close(() => {
-    db.close();
+    for (const a of accounts) a.db.close();
     process.exit(0);
   });
   setTimeout(() => process.exit(0), 5_000).unref();

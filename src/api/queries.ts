@@ -58,7 +58,6 @@ function chatItem(r: Row) {
     state: String(r.state) as "open" | "snoozed" | "done",
     stateAt: n(r.state_at),
     snoozedUntil: n(r.snoozed_until),
-    dealRef: s(r.vorneo_deal_ref),
     /** The profile photo in the bucket (avatars/…), served on /v1/media/; null for none yet. */
     avatarKey: s(r.avatar_key),
   };
@@ -387,4 +386,11 @@ export async function status(db: Sql, account: string, now: number) {
       deferred: media.deferred ?? 0,
     },
   };
+}
+
+/** A client's own references on a chat (ADR 0006). */
+export async function externalRefs(db: Sql, chatId: number) {
+  return (
+    await db.all("SELECT id, system, ref, url, actor, created_at FROM external_refs WHERE chat_id = ? ORDER BY created_at, id", [chatId])
+  ).map((r) => ({ id: Number(r.id), system: String(r.system), ref: String(r.ref), url: s(r.url), actor: String(r.actor), createdAt: Number(r.created_at) }));
 }

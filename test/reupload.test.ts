@@ -239,9 +239,9 @@ describe("the migration", () => {
     const store = new Store(db);
     await store.ingest("messages.upsert", upsert([image(dmPn(), "x", at("2026-09-28T02:00:00Z"))], "append"), NOW);
     await db.run("UPDATE media SET status = 'failed', attempts = 6, error = 'Failed to fetch stream'");
-    // Re-run the last migration's UPDATE as it shipped.
+    // Re-run the media re-upload migration's UPDATE (the fourth) as it shipped.
     const { MIGRATIONS } = await import("../src/shared/schema.ts");
-    const last = MIGRATIONS[MIGRATIONS.length - 1]!;
+    const last = MIGRATIONS[3]!;
     await db.run(last[last.length - 1]!);
     const row = await db.get<{ status: string; attempts: number; error: string | null }>("SELECT status, attempts, error FROM media");
     assert.deepEqual({ ...row }, { status: "pending", attempts: 0, error: null });

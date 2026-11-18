@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createApp } from "../src/api/app.ts";
+import { memoryTokens, mintToken } from "../src/api/tokens.ts";
+import { accountOf } from "../src/shared/accounts.ts";
 import { ftsQuery, MARK_END, MARK_START } from "../src/api/queries.ts";
 import { businessMs, median, responseGaps, witaDay } from "../src/api/stats.ts";
 import { Store } from "../src/ingest/store.ts";
@@ -9,20 +11,24 @@ import { freshDb, tempDir } from "./db.ts";
 import { GROUP, at, dmLid, dmPn, edit, image, key, reaction, revoke, text, upsert } from "./fixtures.ts";
 
 const NOW = Date.parse("2026-11-13T06:00:00Z"); // 14:00 WITA
-const TOKEN = "test-token";
+const minted = mintToken({ name: "test", accounts: ["vorneo"], scopes: ["read", "triage"] });
+const TOKEN = minted.token;
+const tokens = memoryTokens([minted.record]);
+/** The routes moved under /v1/accounts/<account>/ (ADR 0004); these tests are vorneo's. */
+const v1 = (path: string) => path.replace(/^\/v1\/(?!accounts)/, "/v1/accounts/vorneo/");
 
 async function setup(opts: { objects?: ObjectStore | null } = {}) {
   const db = await freshDb();
   const store = new Store(db);
   const logs: string[] = [];
   const objects = opts.objects === undefined ? createLocalStore(tempDir()) : opts.objects;
-  const app = createApp({ db, objects, token: TOKEN, now: () => NOW, log: (l) => logs.push(l) });
+  const app = createApp({ accounts: [{ account: accountOf("vorneo"), db, objects }], tokens, now: () => NOW, log: (l) => logs.push(l) });
   const call = async (path: string, init: RequestInit & { actor?: string } = {}) => {
     const headers = new Headers(init.headers);
     if (!headers.has("authorization")) headers.set("authorization", `Bearer ${TOKEN}`);
-    if (init.actor) headers.set("x-vorneo-actor", init.actor);
+    if (init.actor) headers.set("x-actor", init.actor);
     if (init.body) headers.set("content-type", "application/json");
-    const res = await app.request(path, { ...init, headers });
+    const res = await app.request(v1(path), { ...init, headers });
     return { status: res.status, body: (await res.json()) as Record<string, any> };
   };
   return { db, store, call, logs, app, objects };
@@ -39,8 +45,8 @@ describe("auth", () => {
 
   it("fails closed when no token is configured", async () => {
     const db = await freshDb();
-    const app = createApp({ db, objects: null, token: null, log: () => {} });
-    assert.equal((await app.request("/v1/chats", { headers: { authorization: "Bearer " } })).status, 503);
+    const app = createApp({ accounts: [{ account: accountOf("vorneo"), db, objects: null }], tokens: memoryTokens([]), log: () => {} });
+    assert.equal((await app.request("/v1/accounts/vorneo/chats", { headers: { authorization: "Bearer " } })).status, 503);
     assert.equal((await app.request("/livez")).status, 200);
   });
 });
@@ -177,19 +183,22 @@ describe("inbox", () => {
 describe("health, status and stats", () => {
   it("health is ok only with an open socket and a fresh pulse", async () => {
     const { store, call } = await setup();
-    let h = await call("/health", { headers: { authorization: "" } });
+    let h = await call("/health/vorneo", { headers: { authorization: "" } });
     assert.equal(h.body.ok, false);
     await store.setSocket("open", null, NOW - 60_000);
-    h = await call("/health");
+    h = await call("/health/vorneo");
     assert.equal(h.body.ok, true);
     await store.setSocket("open", null, NOW - 20 * 60_000);
-    assert.equal((await call("/health")).body.stale, true);
+    assert.equal((await call("/health/vorneo")).body.stale, true);
     await store.heartbeat(NOW - 2 * 60_000);
-    assert.equal((await call("/health")).body.ok, true);
+    assert.equal((await call("/health/vorneo")).body.ok, true);
     await store.setSocket("parked", "logged out", NOW);
-    const parked = await call("/health");
+    const parked = await call("/health/vorneo");
     assert.equal(parked.body.ok, false);
-    assert.equal(parked.body.detail, "logged out");
+    assert.equal(parked.body.detail, undefined, "no park reason without a token");
+    assert.equal((await call("/v1/status")).body.health.detail, "logged out");
+    const all = await call("/health");
+    assert.deepEqual([all.body.ok, all.body.accounts.vorneo.socket], [false, "parked"]);
   });
 
   it("status counts media and history", async () => {
@@ -276,12 +285,12 @@ describe("health, status and stats", () => {
 describe("media", () => {
   const KEY = `media/vorneo/2026/11/${"c".repeat(64)}`;
   const get = (app: Awaited<ReturnType<typeof setup>>["app"], path: string, headers: Record<string, string> = {}) =>
-    app.request(path, { headers: { authorization: `Bearer ${TOKEN}`, ...headers } });
+    app.request(v1(path), { headers: { authorization: `Bearer ${TOKEN}`, ...headers } });
 
   it("needs the bearer like every /v1 route", async () => {
     const { app } = await setup();
-    assert.equal((await app.request(`/v1/media/${KEY}`)).status, 401);
-    assert.equal((await app.request(`/v1/media/${KEY}`, { headers: { authorization: "Bearer nope" } })).status, 401);
+    assert.equal((await app.request(v1(`/v1/media/${KEY}`))).status, 401);
+    assert.equal((await app.request(v1(`/v1/media/${KEY}`), { headers: { authorization: "Bearer nope" } })).status, 401);
   });
 
   it("answers 404 for any key the ingest process wouldn't write", async () => {
@@ -313,7 +322,8 @@ describe("media", () => {
     assert.equal(full.status, 200);
     assert.equal(full.headers.get("content-type"), "audio/ogg");
     assert.equal(full.headers.get("content-length"), "10");
-    assert.deepEqual([...full.headers.keys()].sort(), ["content-length", "content-type", "etag"]);
+    assert.deepEqual([...full.headers.keys()].sort(), ["cache-control", "content-length", "content-type", "etag"]);
+    assert.equal(full.headers.get("cache-control"), "private, max-age=86400");
     assert.deepEqual([...new Uint8Array(await full.arrayBuffer())], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 
     const part = await get(app, `/v1/media/${KEY}`, { range: "bytes=2-4" });

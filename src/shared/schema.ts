@@ -216,4 +216,20 @@ export const MIGRATIONS: readonly (readonly string[])[] = [
     // its source kept. One more go each: an expired link now goes to the phone.
     `UPDATE media SET status = 'pending', attempts = 0, next_attempt_at = 0, error = NULL WHERE status = 'failed' AND source IS NOT NULL`,
   ],
+  // wa-hub (ADR 0006): a client's own reference on a chat (a deal in vorneo, a
+  // ticket elsewhere), instead of client-named columns. chats.assignee and
+  // chats.vorneo_deal_ref stay in old databases, unread.
+  [
+    `CREATE TABLE external_refs (
+      id         INTEGER PRIMARY KEY,
+      chat_id    INTEGER NOT NULL REFERENCES chats (id),
+      system     TEXT NOT NULL,              -- who owns the ref: vorneo, linear, ...
+      ref        TEXT NOT NULL,              -- its id there
+      url        TEXT,
+      actor      TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      UNIQUE (chat_id, system, ref)
+    )`,
+    `CREATE INDEX external_refs_lookup ON external_refs (system, ref)`,
+  ],
 ];
