@@ -1,5 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
+import { clearCache } from "../lib/api.ts";
 
 declare global {
   var __UI_SDK_STRICT__: boolean | undefined;
@@ -41,4 +42,7 @@ window.matchMedia ??= ((query: string) => ({
 })) as typeof window.matchMedia;
 document.head.append(Object.assign(document.createElement("style"), { textContent: "[popover] { display: block !important }" }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearCache();
+});

@@ -3,6 +3,7 @@ import { ArrowDownIcon, ArrowLeftIcon, InfoIcon, LockSimpleIcon, WarningCircleIc
 import { clsx } from "clsx";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, useResource } from "../lib/api.ts";
+import { THREAD_PAGE, threadPath } from "../lib/paths.ts";
 import { chatName, dayLabel, dayOf, waMe, waNumber } from "../lib/format.ts";
 import { linkClick, navigate } from "../lib/router.ts";
 import type { Chat, ChatEvent, ExternalRef, Media, Message, Thread as ThreadData } from "../lib/types.ts";
@@ -13,7 +14,7 @@ import { Spinner } from "./media.tsx";
 import { Bubble, SystemLine } from "./message.tsx";
 import { TriageActions } from "./triage.tsx";
 
-const PAGE = 60;
+const PAGE = THREAD_PAGE;
 
 const SKELETON = [
   { w: "56%", out: false },
@@ -52,7 +53,7 @@ export function ThreadView({
   newestHref: string;
   onChanged: () => void;
 }) {
-  const first = useResource<ThreadData>(`/accounts/${account}/chats/${chatId}?limit=${PAGE}${around ? `&around=${around}` : ""}`);
+  const first = useResource<ThreadData>(threadPath(account, chatId, around));
   const [chat, setChat] = useState<Chat | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [events, setEvents] = useState<ChatEvent[]>([]);

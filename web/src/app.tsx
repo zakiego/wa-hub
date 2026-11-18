@@ -1,14 +1,16 @@
 import { CloudSlashIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useResource } from "./lib/api.ts";
+import { loadStats, warm } from "./lib/paths.ts";
 import { href, navigate, useLocation } from "./lib/router.ts";
 import type { AccountList } from "./lib/types.ts";
 import { Shell } from "./shell.tsx";
 import { Button } from "./ui/button.tsx";
 import { Empty, Skeleton } from "./ui/misc.tsx";
 import { InboxView } from "./views/inbox.tsx";
-import { StatsView } from "./views/stats.tsx";
 import { StatusView } from "./views/status.tsx";
+
+const StatsView = lazy(() => loadStats().then((m) => ({ default: m.StatsView })));
 
 export function App() {
   const { route, params } = useLocation();
@@ -19,6 +21,14 @@ export function App() {
   useEffect(() => {
     if (route.view === "home" && list[0]) navigate(href(list[0].id), { replace: true });
   }, [route.view, list]);
+
+  // Once the first page is up, warm the others so switching never waits.
+  const currentId = current?.id;
+  useEffect(() => {
+    if (!currentId) return;
+    const t = window.setTimeout(() => (["inbox", "stats", "status"] as const).forEach((v) => warm(currentId, v)), 600);
+    return () => window.clearTimeout(t);
+  }, [currentId]);
 
   if (!accounts.data) {
     if (accounts.error) {
@@ -52,7 +62,11 @@ export function App() {
   return (
     <Shell accounts={list} current={current} route={route} hideTopBar={route.view === "inbox" && route.chatId != null}>
       {route.view === "inbox" && <InboxView key={current.id} account={current} chatId={route.chatId} params={params} onChanged={refreshCounts} />}
-      {route.view === "stats" && <StatsView key={current.id} account={current} params={params} />}
+      {route.view === "stats" && (
+        <Suspense>
+          <StatsView key={current.id} account={current} params={params} />
+        </Suspense>
+      )}
       {route.view === "status" && <StatusView key={current.id} account={current} />}
     </Shell>
   );
