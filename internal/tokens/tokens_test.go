@@ -53,7 +53,8 @@ func TestFileIsReReadWhenItChanges(t *testing.T) {
 func TestStoresOnlyAHash(t *testing.T) {
 	token, rec := Mint("a", []string{"vorneo"}, []string{"read"}, 1)
 	js, _ := json.Marshal(rec)
-	if strings.Contains(string(js), strings.Split(token, "_")[2]) {
+	// The secret is everything after wah_<id>_; it can hold "_" itself.
+	if strings.Contains(string(js), strings.SplitN(token, "_", 3)[2]) {
 		t.Fatal("the record holds the secret")
 	}
 	src := Memory([]Record{rec})

@@ -157,7 +157,7 @@ describe("token file", () => {
 
   it("stores only a hash, and refuses a wrong secret for a known id", () => {
     const { token, record } = mintToken({ name: "a", accounts: ["vorneo"], scopes: ["read"] });
-    assert.ok(!JSON.stringify(record).includes(token.split("_")[2]!));
+    assert.ok(!JSON.stringify(record).includes(token.split("_").slice(2).join("_")));
     const src = memoryTokens([record]);
     assert.equal(src.verify(`${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`), null);
     assert.equal(src.verify("wah_short"), null);
