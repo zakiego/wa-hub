@@ -213,7 +213,19 @@ docker run --rm -v wa-hub_<id>:/data alpine sh -c 'mv /data/whatsmeow.db /data/w
 ## 7. The vorneo cutover
 
 A re-pair, not a volume copy: Baileys' `wa-auth/` and whatsmeow's device store are
-different formats (ADR 0007). Needs the Vorneo phone, in a quiet window. In this order:
+different formats (ADR 0007). Needs the Vorneo phone, in a quiet window.
+
+Until then vorneo is not in `accounts.json`, on purpose: wa-hub's first open migrates a
+database to the current schema, and the old vorneo-wa containers refuse to start on a
+schema newer than theirs. So vorneo-wa keeps running untouched. Step 0 of the cutover adds
+it back, in a commit to `main` that deploys:
+
+```json
+{ "id": "vorneo", "label": "Vorneo", "database": "vorneo-wa", "bucket": "vorneo-wa" }
+```
+
+Then `go run ./cmd/wa-hub compose`, and in `internal/accounts/accounts_test.go` turn
+`TestShippedAccountsJSONParses` back to expecting vorneo. In this order:
 
 1. Stop the old ingest: `cd ~/selfhost/vorneo-wa/apps/vorneo/wa-inbox && docker compose stop ingest`.
 2. On the Vorneo phone, Linked devices: unlink the old "Chrome (Mac OS)" device. Only now

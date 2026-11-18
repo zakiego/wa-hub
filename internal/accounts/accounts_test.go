@@ -147,9 +147,10 @@ func TestShippedAccountsJSONParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := r.Require("vorneo")
-	if v = mustAccount(t, v, err); v.Database != "vorneo-wa" {
-		t.Errorf("vorneo database = %s", v.Database)
+	// vorneo stays on the old vorneo-wa stack until the cutover (docs/deploy.md,
+	// runbook 7), so wa-hub never migrates its live database before then.
+	if _, err := r.Require("vorneo"); err == nil {
+		t.Error("vorneo is in accounts.json before the cutover")
 	}
 	p, err := r.Require("personal")
 	if p = mustAccount(t, p, err); p.Policy.Media != "on-demand" {
