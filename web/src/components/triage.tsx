@@ -3,17 +3,13 @@ import { toast } from "@ui-sdk/react/toast";
 import { ArrowCounterClockwiseIcon, BellSlashIcon, CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { post } from "../lib/api.ts";
-import { fromLocalInput, snoozePresets, stamp, toLocalInput, zoneLabel } from "../lib/format.ts";
+import { fromLocalInput, isSnoozed, snoozePresets, stamp, toLocalInput, zoneLabel } from "../lib/format.ts";
 import type { Chat, ChatState } from "../lib/types.ts";
 import { Button, buttonClass } from "../ui/button.tsx";
 import { Field, Input } from "../ui/form.tsx";
 import { MenuLine, MenuPopup, MenuRow, Modal } from "../ui/popups.tsx";
 
 type Change = { state: ChatState; until?: number };
-
-export function isSnoozed(chat: Chat, now: number) {
-  return chat.state === "snoozed" && chat.snoozedUntil != null && chat.snoozedUntil > now;
-}
 
 /** Selesai, Tunda and Buka lagi on one chat. Each shows a toast that can undo it. */
 export function TriageActions({

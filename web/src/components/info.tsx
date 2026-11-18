@@ -4,13 +4,12 @@ import { toast } from "@ui-sdk/react/toast";
 import { ArrowSquareOutIcon, PlusIcon, TrashIcon, WhatsappLogoIcon, XIcon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import { api, post } from "../lib/api.ts";
-import { chatName, stamp, waitingFor, waMe, waNumber } from "../lib/format.ts";
+import { chatName, isSnoozed, stamp, waitingFor, waMe, waNumber } from "../lib/format.ts";
 import type { Chat, ChatEvent, ExternalRef } from "../lib/types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { Field, Input, Textarea } from "../ui/form.tsx";
 import { ChatAvatar } from "../ui/misc.tsx";
 import { Panel } from "../ui/popups.tsx";
-import { isSnoozed } from "./triage.tsx";
 
 const STATE_TEXT: Record<string, string> = { done: "Selesai", snoozed: "Ditunda", open: "Dibuka lagi" };
 

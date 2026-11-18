@@ -1,6 +1,5 @@
 import { Button as BaseButton } from "@ui-sdk/react/button";
 import { ArrowDownIcon, ArrowLeftIcon, InfoIcon, LockSimpleIcon, WarningCircleIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
-import { clsx } from "clsx";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, useResource } from "../lib/api.ts";
 import { THREAD_PAGE, threadPath } from "../lib/paths.ts";
@@ -8,33 +7,13 @@ import { chatName, dayLabel, dayOf, waMe, waNumber } from "../lib/format.ts";
 import { linkClick, navigate } from "../lib/router.ts";
 import type { Chat, ChatEvent, ExternalRef, Media, Message, Thread as ThreadData } from "../lib/types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
-import { ChatAvatar, Empty, Skeleton } from "../ui/misc.tsx";
+import { ChatAvatar, Empty, Skeleton, ThreadSkeleton } from "../ui/misc.tsx";
 import { ChatInfo } from "./info.tsx";
 import { Spinner } from "./media.tsx";
 import { Bubble, SystemLine } from "./message.tsx";
 import { TriageActions } from "./triage.tsx";
 
 const PAGE = THREAD_PAGE;
-
-const SKELETON = [
-  { w: "56%", out: false },
-  { w: "40%", out: false },
-  { w: "48%", out: true },
-  { w: "64%", out: false },
-  { w: "32%", out: true },
-];
-
-function ThreadSkeleton() {
-  return (
-    <div aria-busy="true" aria-label="Memuat pesan" className="mx-auto flex max-w-3xl flex-col justify-end gap-3 pt-10">
-      {SKELETON.map((b) => (
-        <span key={b.w} className={clsx("flex", b.out ? "justify-end" : "justify-start")}>
-          <span className="skeleton block h-9 rounded-2xl" style={{ width: b.w }} />
-        </span>
-      ))}
-    </div>
-  );
-}
 
 export function ThreadView({
   account,

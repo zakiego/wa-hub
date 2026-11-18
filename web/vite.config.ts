@@ -10,7 +10,20 @@ export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   base: "/app/",
   plugins: [react(), tailwindcss()],
-  build: { outDir: "dist", emptyOutDir: true },
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    // React changes less often than the app, so it gets a chunk of its own that stay cached across deploys.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 3 },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5829,
     proxy: { "/app/api": `http://127.0.0.1:${process.env.WA_HUB_API_PORT ?? 4829}` },

@@ -19,12 +19,22 @@ export const threadPath = (account: string, chatId: number, around?: number | nu
 export const statsPath = (account: string, days: number) => `/accounts/${account}/stats?days=${days}`;
 export const statusPath = (account: string) => `/accounts/${account}/status`;
 
+// Each page is its own chunk. Loading one twice returns the same promise.
+export const loadInbox = () => import("../views/inbox.tsx");
+export const loadThread = () => import("../components/thread.tsx");
 export const loadStats = () => import("../views/stats.tsx");
+export const loadStatus = () => import("../views/status.tsx");
 
-/** Warm what a page reads before it opens: its data and, for stats, its chart code. */
+/** Start a page's code without waiting for it, e.g. alongside the first API request. */
+export function warmCode(view: "inbox" | "stats" | "status" | "chat") {
+  const load = { inbox: loadInbox, stats: loadStats, status: loadStatus, chat: loadThread }[view];
+  void load().catch(() => {});
+}
+
+/** Warm what a page reads before it opens: its code and its data. */
 export function warm(account: string, view: "inbox" | "stats" | "status") {
+  warmCode(view);
   if (view === "stats") {
-    void loadStats();
     prefetch(statsPath(account, 30));
     prefetch(statsPath(account, 60));
   } else if (view === "status") prefetch(statusPath(account));

@@ -4,18 +4,33 @@ import { Menu, MenuCheckboxItem, MenuGroupLabel, MenuItemIndicator, MenuRadioGro
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { BellSlashIcon, ChatsCircleIcon, CheckIcon, ChecksIcon, MagnifyingGlassIcon, SealCheckIcon, SlidersHorizontalIcon, TrayIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { ThreadView } from "../components/thread.tsx";
-import { isSnoozed } from "../components/triage.tsx";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, load, peek, prefetch, useResource } from "../lib/api.ts";
-import { chatsPath, threadPath, type ListView } from "../lib/paths.ts";
-import { chatName, compact, LATE_MS, listTime, previewBody, snippetParts, waitingFor } from "../lib/format.ts";
+import { chatsPath, loadThread, threadPath, warmCode, type ListView } from "../lib/paths.ts";
+import { chatName, compact, isSnoozed, LATE_MS, listTime, previewBody, snippetParts, waitingFor } from "../lib/format.ts";
 import { href, navigate } from "../lib/router.ts";
 import type { Account, Chat, ChatPage, SearchResult, Tab } from "../lib/types.ts";
 import { Button, buttonClass } from "../ui/button.tsx";
-import { ChatAvatar, Empty, Skeleton } from "../ui/misc.tsx";
+import { ChatAvatar, Empty, Skeleton, ThreadSkeleton } from "../ui/misc.tsx";
 import { Kbd, PageHeader } from "../ui/page.tsx";
 import { MenuLine, MenuPopup } from "../ui/popups.tsx";
+
+const ThreadView = lazy(() => loadThread().then((m) => ({ default: m.ThreadView })));
+
+/** What the thread pane shows while its code loads: the same frame, empty. */
+function ThreadLoading() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-canvas">
+      <div className="flex h-[52px] shrink-0 items-center gap-3 border-b border-hairline bg-surface px-4">
+        <span className="skeleton block size-8 rounded-full" />
+        <Skeleton className="w-32" />
+      </div>
+      <div className="min-h-0 flex-1 px-3 md:px-8">
+        <ThreadSkeleton />
+      </div>
+    </div>
+  );
+}
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "unanswered", label: "Belum dibalas" },
@@ -84,7 +99,10 @@ function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Ch
       value={String(chat.id)}
       label={name}
       onPointerEnter={(e) => {
-        const t = window.setTimeout(() => prefetch(threadPath(account, chat.id), 30_000), 120);
+        const t = window.setTimeout(() => {
+          warmCode("chat");
+          prefetch(threadPath(account, chat.id), 30_000);
+        }, 120);
         e.currentTarget.addEventListener("pointerleave", () => window.clearTimeout(t), { once: true });
       }}
       className={clsx(ROW, i != null && "list-enter")} style={i != null ? ({ "--delay": `${STAGGER[Math.min(i, STAGGER.length - 1)]}ms` } as CSSProperties) : undefined}>
@@ -478,6 +496,10 @@ export function InboxView({
   onChanged: () => void;
 }) {
   const tz = account.policy.timezone;
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 300));
+    idle(() => warmCode("chat"));
+  }, []);
   const view = readListView(params);
   const { tab } = view;
   const q = (params.get("q") ?? "").trim().slice(0, 200);
@@ -531,6 +553,7 @@ export function InboxView({
       </section>
       <section aria-label="Chat" className={clsx("min-h-0 min-w-0 flex-1 flex-col", chatId == null ? "hidden md:flex" : "flex")}>
         {chatId != null ? (
+          <Suspense fallback={<ThreadLoading />}>
           <ThreadView
             key={`${chatId}:${around ?? ""}`}
             account={account.id}
@@ -544,6 +567,7 @@ export function InboxView({
               window.dispatchEvent(new Event("wa-hub:changed"));
             }}
           />
+          </Suspense>
         ) : (
           <div className="flex flex-1 items-center justify-center bg-canvas/40">
             <Empty icon={<ChatsCircleIcon />}>Pilih chat untuk membaca</Empty>

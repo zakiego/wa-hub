@@ -1,16 +1,24 @@
 import { CloudSlashIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useResource } from "./lib/api.ts";
-import { loadStats, warm } from "./lib/paths.ts";
-import { href, navigate, useLocation } from "./lib/router.ts";
+import { loadInbox, loadStats, loadStatus, warm, warmCode } from "./lib/paths.ts";
+import { href, navigate, parseRoute, useLocation } from "./lib/router.ts";
 import type { AccountList } from "./lib/types.ts";
 import { Shell } from "./shell.tsx";
 import { Button } from "./ui/button.tsx";
 import { Empty, Skeleton } from "./ui/misc.tsx";
-import { InboxView } from "./views/inbox.tsx";
-import { StatusView } from "./views/status.tsx";
 
+const InboxView = lazy(() => loadInbox().then((m) => ({ default: m.InboxView })));
 const StatsView = lazy(() => loadStats().then((m) => ({ default: m.StatsView })));
+const StatusView = lazy(() => loadStatus().then((m) => ({ default: m.StatusView })));
+
+// The first page's code loads alongside the accounts request, not after it.
+if (typeof location !== "undefined") {
+  const first = parseRoute(location.pathname);
+  if (first.view === "inbox" || first.view === "home") warmCode("inbox");
+  if (first.view === "inbox" && first.chatId != null) warmCode("chat");
+  if (first.view === "stats" || first.view === "status") warmCode(first.view);
+}
 
 // A lazy page whose file is gone (a deploy since this tab opened) offers a reload instead of a blank screen.
 class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -80,15 +88,13 @@ export function App() {
   const refreshCounts = () => void accounts.reload();
   return (
     <Shell accounts={list} current={current} route={route}>
-      {route.view === "inbox" && <InboxView key={current.id} account={current} chatId={route.chatId} params={params} onChanged={refreshCounts} />}
-      {route.view === "stats" && (
-        <PageBoundary>
-          <Suspense>
-            <StatsView key={current.id} account={current} params={params} />
-          </Suspense>
-        </PageBoundary>
-      )}
-      {route.view === "status" && <StatusView key={current.id} account={current} />}
+      <PageBoundary key={route.view}>
+        <Suspense>
+          {route.view === "inbox" && <InboxView key={current.id} account={current} chatId={route.chatId} params={params} onChanged={refreshCounts} />}
+          {route.view === "stats" && <StatsView key={current.id} account={current} params={params} />}
+          {route.view === "status" && <StatusView key={current.id} account={current} />}
+        </Suspense>
+      </PageBoundary>
     </Shell>
   );
 }

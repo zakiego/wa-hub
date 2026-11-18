@@ -77,3 +77,23 @@ export function Toasts() {
     </ToastRegion>
   );
 }
+
+const BUBBLES = [
+  { w: "56%", out: false },
+  { w: "40%", out: false },
+  { w: "48%", out: true },
+  { w: "64%", out: false },
+  { w: "32%", out: true },
+];
+
+export function ThreadSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Memuat pesan" className="mx-auto flex max-w-3xl flex-col justify-end gap-3 pt-10">
+      {BUBBLES.map((b) => (
+        <span key={b.w} className={clsx("flex", b.out ? "justify-end" : "justify-start")}>
+          <span className="skeleton block h-9 rounded-2xl" style={{ width: b.w }} />
+        </span>
+      ))}
+    </div>
+  );
+}
