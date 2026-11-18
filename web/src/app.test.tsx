@@ -1,8 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { beforeEach, expect, test } from "vitest";
 import { App } from "./app.tsx";
-import { account, chat, message, mockApi, NOW, stats, thread } from "./test/fixtures.ts";
+import { account, chat, message, mockApi, NOW, stats, status, thread } from "./test/fixtures.ts";
 import type { Chat, ChatEvent, ExternalRef } from "./lib/types.ts";
 
 let approve = false;
@@ -37,6 +37,7 @@ beforeEach(() => {
     },
     "GET /accounts/vorneo/search": (u) => ({ q: u.searchParams.get("q"), chats: [current], messages: [] }),
     "GET /accounts/vorneo/stats": () => stats,
+    "GET /accounts/vorneo/status": () => status,
   });
   history.replaceState(null, "", "/app/vorneo/");
 });
@@ -124,7 +125,6 @@ test("search shows matching chats", async () => {
   await waitFor(() => expect(new URLSearchParams(location.search).get("q")).toBe("rahmah"), { timeout: 2000 });
   await screen.findByRole("listbox", { name: "Chat" });
 });
-// stats-test
 test("stats show the account's business hours and switch range", async () => {
   history.replaceState(null, "", "/app/vorneo/stats");
   render(<App />);
@@ -134,4 +134,14 @@ test("stats show the account's business hours and switch range", async () => {
   expect(range.ok, range.error?.message).toBe(true);
   await waitFor(() => expect(new URLSearchParams(location.search).get("days")).toBe("7"));
   await waitFor(() => expect(calls.some((c) => c.path.endsWith("/stats?days=7"))).toBe(true));
+});
+test("status shows the socket, the park reason and sync progress", async () => {
+  render(<App />);
+  await screen.findByText("Bu Rahmah");
+  await act(async () => {
+    await agent.act({ steps: [{ ref: "Status", action: "press" }] });
+  });
+  await screen.findByText("Berhenti, perlu ditautkan ulang");
+  expect(screen.getByText("logged out (401)")).toBeTruthy();
+  expect(screen.getByText("24 dari 28")).toBeTruthy();
 });
