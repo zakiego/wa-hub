@@ -21,19 +21,20 @@ const SOCKET: Record<string, string> = {
 const HISTORY: Record<string, string> = { pending: "Belum mulai", running: "Berjalan", done: "Selesai" };
 const MEDIA_POLICY: Record<string, string> = { all: "Unduh semua", "on-demand": "Unduh saat dibuka", none: "Tidak diunduh" };
 
-function Card({ title, children, className }: { title?: string; children: ReactNode; className?: string }) {
+/** A titled block on the page: the title in a left column on wide screens, its rows on the right. No card around it. */
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className={clsx("rounded-lg bg-surface ring-edge", className)}>
-      {title && <h2 className="border-b border-hairline px-5 py-3 text-[13px] font-[590] text-strong">{title}</h2>}
-      {children}
+    <section className="grid gap-x-10 gap-y-2 border-t border-hairline pt-5 lg:grid-cols-[11rem_minmax(0,1fr)]">
+      <h2 className="text-[13px] leading-8 font-[590] text-strong">{title}</h2>
+      <div className="min-w-0">{children}</div>
     </section>
   );
 }
 
-function Row({ label, children, tone }: { label: string; children: ReactNode; tone?: "bad" }) {
+function Row({ label, children, tone }: { label: ReactNode; children: ReactNode; tone?: "bad" }) {
   return (
-    <div className="flex min-h-11 items-center justify-between gap-4 border-t border-hairline px-5 py-2.5 text-[13px] first:border-t-0">
-      <dt className="text-label">{label}</dt>
+    <div className="flex min-h-10 items-center justify-between gap-4 border-t border-hairline py-2 text-[13px] first:border-t-0">
+      <dt className="flex min-w-0 items-center gap-2 text-label">{label}</dt>
       <dd className={clsx("min-w-0 text-right tabular-nums", tone === "bad" ? "font-medium text-bad-text" : "text-text")}>{children}</dd>
     </div>
   );
@@ -42,12 +43,12 @@ function Row({ label, children, tone }: { label: string; children: ReactNode; to
 function SyncRow({ label, done, total, doneText }: { label: string; done: number; total: number; doneText: string }) {
   if (total === 0 || done >= total) return <Row label={label}>{doneText}</Row>;
   return (
-    <div className="border-t border-hairline px-5 py-3 first:border-t-0">
+    <div className="border-t border-hairline py-2.5 text-[13px] first:border-t-0">
       <Progress value={Math.max(0, done)} max={total} format={(v: number) => `${num(v)} dari ${num(total)}`} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2">
         <ProgressLabel className="text-label">{label}</ProgressLabel>
         <ProgressValue className="text-text tabular-nums" />
-        <ProgressTrack className="col-span-2 h-1.5 overflow-hidden rounded-full bg-fill">
-          <ProgressIndicator className="h-full rounded-full bg-brand transition-[width] duration-200 ease-out motion-reduce:transition-none" />
+        <ProgressTrack className="col-span-2 h-1 overflow-hidden rounded-full bg-fill">
+          <ProgressIndicator className="h-full rounded-full bg-label transition-[width] duration-200 ease-out motion-reduce:transition-none" />
         </ProgressTrack>
       </Progress>
     </div>
@@ -62,15 +63,19 @@ const MEDIA = [
   { key: "failed", label: "Gagal", color: "bg-bad" },
 ] as const;
 
-function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 bg-surface px-5 py-4">
-      <span className="text-xs font-[510] text-subtle">{label}</span>
-      <span className="truncate text-2xl leading-[30px] font-[590] tracking-[-0.012em] text-strong tabular-nums">{value}</span>
-      {hint && <span className="truncate text-xs text-subtle">{hint}</span>}
+    <div className="flex min-w-0 flex-col gap-1 py-1 sm:px-5 sm:first:pl-0">
+      <dt className="text-xs font-medium text-subtle">{label}</dt>
+      <dd className="flex min-w-0 items-baseline gap-1.5">
+        <span className="truncate text-2xl leading-[30px] font-[590] tracking-[-0.012em] text-strong tabular-nums">{value}</span>
+        {hint && <span className="truncate text-xs text-subtle">{hint}</span>}
+      </dd>
     </div>
   );
 }
+
+const PAGE = "mx-auto flex w-full max-w-[880px] flex-col gap-8 px-4 py-8 md:px-8";
 
 export function StatusView({ account }: { account: Account }) {
   const res = useResource<Status>(statusPath(account.id), { poll: 30_000 });
@@ -91,10 +96,18 @@ export function StatusView({ account }: { account: Account }) {
     return (
       <>
         <PageHeader title="Status" icon={<PulseIcon />} />
-        <div aria-busy="true" aria-label="Memuat status" className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-8">
-          <div className="flex h-28 flex-col justify-center gap-3 rounded-lg bg-surface px-5 ring-edge">
-            <Skeleton className="h-4 w-48" />
+        <div aria-busy="true" aria-label="Memuat status" className={PAGE}>
+          <div className="flex flex-col gap-3">
+            <Skeleton className="h-5 w-44" />
             <Skeleton className="w-64" />
+          </div>
+          <div className="grid grid-cols-2 gap-6 border-t border-hairline pt-5 sm:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <span key={i} className="flex flex-col gap-2.5">
+                <Skeleton className="w-14" />
+                <Skeleton className="h-5 w-20" />
+              </span>
+            ))}
           </div>
         </div>
       </>
@@ -112,39 +125,39 @@ export function StatusView({ account }: { account: Account }) {
   const avatars = t.avatarsStored + t.avatarsNone + t.avatarsPending;
   const mediaTotal = MEDIA.reduce((n, m) => n + s.media[m.key], 0);
   const p = s.policy;
+  const number = waNumber(s.account.meWaId);
 
   return (
     <>
-    <PageHeader title="Status" icon={<PulseIcon />} />
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-8">
-
-        <Card>
-          <div className="flex flex-col gap-1 px-5 pt-4 pb-4">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-[590] text-strong">
-              <Icon aria-hidden="true" weight="fill" className={clsx("size-[18px] shrink-0", tone === "ok" ? "text-ok" : tone === "bad" ? "text-bad" : "text-warn")} />
+      <PageHeader title="Status" icon={<PulseIcon />} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={PAGE}>
+          <div className="flex flex-col gap-1.5">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xl leading-7 font-[590] tracking-[-0.012em] text-strong">
+              <Icon aria-hidden="true" weight="fill" className={clsx("size-5 shrink-0", tone === "ok" ? "text-ok" : tone === "bad" ? "text-bad" : "text-warn")} />
               {stale && s.health.socket === "open" ? "Tidak ada kabar" : (SOCKET[s.health.socket] ?? s.health.socket)}
-              {s.health.socketAt && !stale && <span className="text-sm font-normal text-label">sejak {at(s.health.socketAt)}</span>}
             </p>
-            {reason && <p className="text-[13px] break-words text-label">{reason}</p>}
+            {s.health.socketAt && !stale && <p className="text-[13px] text-subtle tabular-nums">sejak {at(s.health.socketAt)}</p>}
+            {reason && <p className={clsx("text-[13px] break-words", tone === "bad" ? "text-bad-text" : "text-label")}>{reason}</p>}
           </div>
-          <dl className="border-t border-hairline text-sm">
-            <Row label="Nomor">{waNumber(s.account.meWaId) ?? "Belum ditautkan"}</Row>
-            <Row label="Detak terakhir">{at(beat)}</Row>
-            <Row label="Event terakhir">{at(s.health.lastEventAt)}</Row>
+
+          <dl className="grid grid-cols-2 gap-y-4 border-t border-hairline pt-5 sm:grid-cols-4 sm:divide-x sm:divide-hairline">
+            <Stat label="Chat" value={compact(t.chats)} hint={t.groups ? `${compact(t.groups)} grup` : undefined} />
+            <Stat label="Pesan" value={compact(t.messages)} />
+            <Stat label="Kontak" value={compact(t.contacts)} />
+            <Stat label="Database" value={bytes(t.dbBytes) || "0 KB"} />
           </dl>
-        </Card>
 
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-hairline ring-edge md:grid-cols-4">
-          <Tile label="Chat" value={compact(t.chats)} hint={t.groups ? `${compact(t.groups)} grup` : undefined} />
-          <Tile label="Pesan" value={compact(t.messages)} />
-          <Tile label="Kontak" value={compact(t.contacts)} />
-          <Tile label="Database" value={bytes(t.dbBytes) || "0 KB"} />
-        </div>
+          <Section title="Koneksi">
+            <dl>
+              <Row label="Nomor">{number ?? "Belum ditautkan"}</Row>
+              <Row label="Detak terakhir">{at(beat)}</Row>
+              <Row label="Event terakhir">{at(s.health.lastEventAt)}</Row>
+            </dl>
+          </Section>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card title="Sinkronisasi">
-            <dl className="text-sm">
+          <Section title="Sinkronisasi">
+            <dl>
               <Row label="Riwayat awal">
                 {HISTORY[s.account.historySync] ?? s.account.historySync} · {num(s.account.historyMessages)} pesan
               </Row>
@@ -154,42 +167,42 @@ export function StatusView({ account }: { account: Account }) {
                 {num(t.rawErrors)}
               </Row>
             </dl>
-          </Card>
+          </Section>
 
-          <Card title="Media">
-            <div className="flex flex-col gap-4 px-5 py-4">
-              <div aria-hidden="true" className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-fill">
-                {mediaTotal > 0 && MEDIA.map((m) => (s.media[m.key] > 0 ? <span key={m.key} className={clsx("h-full min-w-1", m.color)} style={{ flexGrow: s.media[m.key] }} /> : null))}
-              </div>
-              <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
-                {MEDIA.map((m) => (
-                  <div key={m.key} className="flex min-w-0 flex-col gap-0.5">
-                    <dt className="flex items-center gap-1.5 text-[13px] text-label">
-                      <span aria-hidden="true" className={clsx("size-2 shrink-0 rounded-[2px]", m.color)} />
-                      {m.label}
-                    </dt>
-                    <dd className={clsx("text-base font-medium tabular-nums", m.key === "failed" && s.media.failed > 0 ? "text-bad-text" : "text-text")}>
-                      {num(s.media[m.key])}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+          <Section title="Media">
+            <div aria-hidden="true" className="mt-3 mb-2 flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-fill">
+              {mediaTotal > 0 && MEDIA.map((m) => (s.media[m.key] > 0 ? <span key={m.key} className={clsx("h-full min-w-1", m.color)} style={{ flexGrow: s.media[m.key] }} /> : null))}
             </div>
-          </Card>
-        </div>
+            <dl>
+              {MEDIA.map((m) => (
+                <Row
+                  key={m.key}
+                  tone={m.key === "failed" && s.media.failed > 0 ? "bad" : undefined}
+                  label={
+                    <>
+                      <span aria-hidden="true" className={clsx("size-2 shrink-0 rounded-full", m.color)} />
+                      {m.label}
+                    </>
+                  }
+                >
+                  {num(s.media[m.key])}
+                </Row>
+              ))}
+            </dl>
+          </Section>
 
-        <Card title="Aturan">
-          <dl className="text-sm">
-            <Row label="Zona waktu">{zoneLabel(p.timezone)}</Row>
-            <Row label="Media">{MEDIA_POLICY[p.media] ?? p.media}</Row>
-            <Row label="Grup">{p.groups ? "Disimpan" : "Tidak disimpan"}</Row>
-            <Row label="Jam tenang">
-              {String(p.quietHours.from).padStart(2, "0")}.00–{String(p.quietHours.until).padStart(2, "0")}.00
-            </Row>
-          </dl>
-        </Card>
+          <Section title="Aturan">
+            <dl>
+              <Row label="Zona waktu">{zoneLabel(p.timezone)}</Row>
+              <Row label="Media">{MEDIA_POLICY[p.media] ?? p.media}</Row>
+              <Row label="Grup">{p.groups ? "Disimpan" : "Tidak disimpan"}</Row>
+              <Row label="Jam tenang">
+                {String(p.quietHours.from).padStart(2, "0")}.00–{String(p.quietHours.until).padStart(2, "0")}.00
+              </Row>
+            </dl>
+          </Section>
+        </div>
       </div>
-    </div>
     </>
   );
 }
