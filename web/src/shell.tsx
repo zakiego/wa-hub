@@ -148,17 +148,17 @@ function Sidebar({ accounts, current, route, onNavigate, onSearch }: { accounts:
         ))}
       </nav>
       <div className="mt-auto flex items-center gap-1">
-        <a
-          href={href(current.id, "status")}
+        <BaseButton
+          render={<a href={href(current.id, "status")} />}
           onClick={(e) => {
             linkClick(e);
             onNavigate?.();
           }}
-          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-xs text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
+          className="flex h-8 min-w-0 flex-1 cursor-default items-center gap-2 rounded-md px-2 text-xs text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
         >
           <Dot tone={tone} />
           <span className="truncate">{HEALTH[tone]}</span>
-        </a>
+        </BaseButton>
         <ThemeMenu />
       </div>
     </div>

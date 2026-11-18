@@ -34,7 +34,7 @@ export function setTheme(next: Theme) {
   listeners.forEach((l) => l());
 }
 
-const CHROME = { light: "#f5f5f6", dark: "#08090a" };
+const CHROME = { light: "#ffffff", dark: "#0f1011" };
 
 export function useTheme(): Theme {
   return useSyncExternalStore(

@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createAgent } from "@ui-sdk/react/agent";
 import { beforeEach, expect, test } from "vitest";
 import { App } from "./app.tsx";
@@ -145,4 +146,32 @@ test("status shows the socket, the park reason and sync progress", async () => {
   await screen.findByText("Berhenti, perlu ditautkan ulang");
   expect(screen.getByText("logged out (401)")).toBeTruthy();
   expect(screen.getByText("24 dari 28")).toBeTruthy();
+});
+test("an agent can sort and filter the inbox, then clear a filter", async () => {
+  history.replaceState(null, "", "/app/vorneo/?tab=all");
+  render(<App />);
+  await screen.findByText("Bu Rahmah");
+  const sort = await agent.act({ steps: [{ ref: "Urutkan dan saring", action: "press", args: ["Aktivitas terlama"] }] });
+  expect(sort.ok, sort.error?.message).toBe(true);
+  await waitFor(() => expect(new URLSearchParams(location.search).get("sort")).toBe("oldest"));
+  await waitFor(() => expect(calls.some((c) => c.path.includes("tab=all") && c.path.includes("sort=oldest"))).toBe(true));
+  const kind = await agent.act({ steps: [{ ref: "Urutkan dan saring", action: "press", args: ["Grup"] }] });
+  expect(kind.ok, kind.error?.message).toBe(true);
+  await waitFor(() => expect(new URLSearchParams(location.search).get("kind")).toBe("group"));
+  const clear = await agent.act({ steps: [{ ref: "Hapus Grup", action: "press" }] });
+  expect(clear.ok, clear.error?.message).toBe(true);
+  await waitFor(() => expect(new URLSearchParams(location.search).get("kind")).toBeNull());
+  expect(new URLSearchParams(location.search).get("sort")).toBe("oldest");
+});
+
+test("the command palette opens a page", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await screen.findByText("Bu Rahmah");
+  await user.keyboard("{Meta>}k{/Meta}");
+  const input = await screen.findByRole("combobox", { name: "Cari halaman, chat atau perintah" });
+  await user.type(input, "statis");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(location.pathname).toBe("/app/vorneo/stats"));
+  expect(screen.queryByRole("dialog", { name: "Perintah" })).toBeNull();
 });

@@ -35,7 +35,7 @@ export function Palette({ open, onOpenChange, accounts, current }: { open: boole
   return (
     <Dialog open={open} onOpenChange={(o) => onOpenChange(o)}>
       <DialogBackdrop className="fixed inset-0 z-40 bg-(--scrim)" />
-      <DialogContent className="popup fixed top-[12vh] left-1/2 z-50 flex max-h-[min(30rem,76vh)] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-xl bg-control text-text shadow-[0_0_0_1px_var(--line),0_4px_40px_var(--shade),0_3px_12px_var(--shade)] outline-none [--transform-origin:top] data-ending-style:duration-0">
+      <DialogContent className="fixed top-[12vh] left-1/2 z-50 flex max-h-[min(30rem,76vh)] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-xl bg-control text-text shadow-[0_0_0_1px_var(--line),0_4px_40px_var(--shade),0_3px_12px_var(--shade)] outline-none">
         <DialogTitle className="sr-only">Perintah</DialogTitle>
         <Command onAction={run} className="flex min-h-0 flex-col">
           <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-hairline px-4">
@@ -43,7 +43,7 @@ export function Palette({ open, onOpenChange, accounts, current }: { open: boole
             <CommandInput
               aria-label="Cari halaman, chat atau perintah"
               placeholder="Cari halaman, chat atau perintah…"
-              className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-strong outline-none placeholder:text-placeholder"
+              className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-strong max-md:text-base outline-none placeholder:text-placeholder"
             />
             <Kbd>Esc</Kbd>
           </div>
