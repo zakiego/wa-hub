@@ -42,8 +42,11 @@ Each token is printed once. Paste it straight into its file in step 2. Don't reu
 
 ## 2. Secrets
 
-Every secret is a file in `~/.secrets/wa-hub/` (mode 600). `compose.yaml` mounts them as
-Docker secrets, so none is in the checkout or an env file:
+Every secret but one is a file in `~/.secrets/wa-hub/` (mode 600). `compose.yaml` mounts
+them as Docker secrets, so they're not in the checkout or an env file. The exception is
+`CF_AI_TOKEN`, which goes in `.env` below: compose refuses to start anything when a
+secret's file is missing, and Workers AI is optional, so it's an env var instead. Treat
+`.env` as a secret file for that reason (mode 600, never committed).
 
 | File | Mounted in | What |
 |---|---|---|
@@ -72,7 +75,7 @@ docker run --rm --user "$(id -u)" -v ~/.secrets/wa-hub:/s --entrypoint /wa-hub w
 `--triage` adds note and state writes. `token list` and `token revoke <id>` work the same
 way. The app re-reads the file on change, so no restart.
 
-Plain settings go in `~/selfhost/wa-hub/.env`, which compose reads for the `${...}` in
+Settings go in `~/selfhost/wa-hub/.env`, which compose reads for the `${...}` in
 `compose.yaml`. Create it in Terminal (`cd ~/selfhost/wa-hub && umask 077 && nano .env`):
 
 ```
