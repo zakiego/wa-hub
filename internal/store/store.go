@@ -181,6 +181,23 @@ func (s *Store) apply(ctx context.Context, kind string, payload []byte, now int6
 			return res, err
 		}
 		apply = func(t *tx) error { return t.learnFrom(m.LID, m.PN, now) }
+	case event.KindPushName, event.KindBizName:
+		var n event.Name
+		if err := decode(kind, payload, &n); err != nil {
+			return res, err
+		}
+		apply = func(t *tx) error { return t.applyName(kind, n, now) }
+	case event.KindGroup:
+		var g event.Group
+		if err := decode(kind, payload, &g); err != nil {
+			return res, err
+		}
+		apply = func(t *tx) error {
+			if jid.Kind(g.JID) == jid.KindGroup && g.Subject != "" {
+				return t.setGroupTitle(g.JID, g.Subject, &now)
+			}
+			return nil
+		}
 	default:
 		return res, fmt.Errorf("store: unknown event kind %q", kind)
 	}
@@ -826,14 +843,20 @@ func (t *tx) upsertContact(pn, lid string, n names, now int64) error {
 /* ------------------------------------------------------------------- history */
 
 // historyFirst runs in a blob's first transaction, before its messages: the
-// LID pairs, so its messages resolve to the right chats.
+// LID pairs, so its messages resolve to the right chats, then the push names
+// and the chat titles.
 func (t *tx) historyFirst(h *waHistorySync.HistorySync, now int64) error {
 	for _, m := range h.GetPhoneNumberToLidMappings() {
 		if err := t.learnFrom(m.GetLidJID(), m.GetPnJID(), now); err != nil {
 			return err
 		}
 	}
-	return nil
+	for _, p := range h.GetPushnames() {
+		if err := t.applyName(event.KindPushName, event.Name{JID: p.GetID(), Name: p.GetPushname()}, now); err != nil {
+			return err
+		}
+	}
+	return t.applyTitles(h.GetConversations())
 }
 
 // historyProgress counts the chunk's messages. Only the syncs that report
