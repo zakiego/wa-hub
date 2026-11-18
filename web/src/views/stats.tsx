@@ -123,7 +123,7 @@ function DayTable({ series }: { series: DaySeries[] }) {
       </h2>
       <div className="overflow-x-auto md:max-h-[26rem] md:overflow-y-auto">
         <table className="w-full text-[13px] tabular-nums">
-          <thead className="sticky top-0 z-[1] bg-elevated text-left text-xs text-subtle shadow-[0_1px_0_var(--hairline)]">
+          <thead className="z-[1] md:sticky md:top-0 bg-elevated text-left text-xs text-subtle shadow-[0_1px_0_var(--hairline)]">
             <tr>
               {COLUMNS.map((c, i) => {
                 const active = sort.key === c.key;
@@ -178,7 +178,7 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
   const raw = Number(params.get("days"));
   const days: StatRange = (STAT_RANGES as readonly number[]).includes(raw) ? (raw as StatRange) : 30;
   const res = useResource<Stats>(statsPath(account.id, days));
-  const wide = useResource<Stats>(statsPath(account.id, Math.min(days * 2, 180)));
+  const wide = useResource<Stats>(days > 1 ? statsPath(account.id, Math.min(days * 2, 180)) : null);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const stats = res.data;
   const stale = res.loading && stats != null && stats.days !== days;

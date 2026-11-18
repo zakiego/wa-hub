@@ -72,6 +72,8 @@ export function ThreadView({
   // The first answer (often from cache) sets the thread; a fresher one merges in, so
   // older pages already loaded and the scroll position stay put.
   const applied = useRef(false);
+  const shown = useRef(messages);
+  shown.current = messages;
   useEffect(() => {
     const d = first.data;
     if (!d) return;
@@ -79,7 +81,9 @@ export function ThreadView({
     setEvents(d.events);
     setRefs(d.refs);
     setNow(d.now);
-    if (applied.current) {
+    const seen = new Set(shown.current.map((m) => m.id));
+    // Merge only when the pages overlap; a cached page from long ago would leave a hole.
+    if (applied.current && d.messages.some((m) => seen.has(m.id))) {
       setMessages((have) => {
         const byId = new Map(have.map((m) => [m.id, m]));
         for (const m of d.messages) byId.set(m.id, m);
