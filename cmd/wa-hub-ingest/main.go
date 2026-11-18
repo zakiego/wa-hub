@@ -317,16 +317,21 @@ func (q *historyQuiet) fire(n uint64) {
 		return
 	}
 	ctx := context.Background()
-	if !q.running(ctx) {
-		return
-	}
+	// Chunks still waiting come first, whatever the state says: a chunk sets
+	// running only in its last transaction, so the state can still read
+	// pending (or done from an earlier sync) while one applies. A failed read
+	// re-arms too, so no timer is lost to one bad answer.
 	r, err := q.db.Get(ctx, "SELECT count(*) AS n FROM raw_events WHERE processed_at IS NULL AND error IS NULL AND kind = ?", event.KindHistory)
 	if err != nil {
 		q.log("[ingest] history status failed: %v", err)
+		q.arm()
 		return
 	}
 	if db.Int(r, "n") > 0 {
 		q.arm()
+		return
+	}
+	if !q.running(ctx) {
 		return
 	}
 	q.log("[ingest] history quiet for 30 min; marking it done")

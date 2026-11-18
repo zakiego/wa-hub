@@ -313,6 +313,33 @@ func TestHistoryQuietWaitsForQueuedChunks(t *testing.T) {
 	}
 }
 
+// New (review 3, finding 3): a chunk still applying when the timer fires keeps
+// it armed even though the state doesn't read running yet, since a chunk sets
+// running only in its last transaction.
+func TestHistoryQuietWaitsWhileTheStateIsNotRunningYet(t *testing.T) {
+	for _, state := range []string{"pending", "done"} {
+		q, d, timers, completed := newQuiet(t)
+		setHistory(t, d, state)
+		if _, err := d.Run(context.Background(), "INSERT INTO raw_events (kind, received_at, payload) VALUES (?, 1, '{}')", event.KindHistory); err != nil {
+			t.Fatal(err)
+		}
+		q.watch(func(ingest.SocketEvent) {})(ingest.SocketEvent{Type: ingest.EventArchive, Kind: event.KindHistory})
+		(*timers)[0]()
+		if *completed != 0 || len(*timers) != 2 {
+			t.Fatalf("%s: completed %d, timers %d", state, *completed, len(*timers))
+		}
+		// The chunk lands and sets running; the next quiet period completes it.
+		if _, err := d.Run(context.Background(), "UPDATE raw_events SET processed_at = 2"); err != nil {
+			t.Fatal(err)
+		}
+		setHistory(t, d, "running")
+		(*timers)[1]()
+		if *completed != 1 {
+			t.Errorf("%s: completed %d", state, *completed)
+		}
+	}
+}
+
 // New: after the start-up recovery, a sync still running arms the timer
 // once, since no chunk may arrive on the new socket to arm it.
 func TestHistoryQuietArmsAfterStart(t *testing.T) {
