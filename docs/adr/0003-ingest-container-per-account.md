@@ -1,0 +1,17 @@
+# 0003: One ingest container per account
+
+Date: 2026-11-18. Status: accepted.
+
+## Context
+
+A Baileys socket can crash, get logged out, get replaced (440) or get restricted. Each of these should stay with the number it happened to. A deploy that touches ingest code reconnects every socket it restarts.
+
+## Decision
+
+One ingest container per account, all from the same image, picked by `ACCOUNT_ID`. Each has its own auth volume, `wa-hub_<account>`. The app (REST, MCP, dashboard) is one container that reads every account.
+
+Adding an account is a line in `accounts.json` plus a regenerated `compose.yaml` (`node scripts/compose.ts`), not code.
+
+## Consequences
+
+A park or crash on one number never touches the other. Each socket has its own pace (`pace.ts`), so one account's backfill never spends the other's budget. One more container per account costs about 100 MB of memory each.
