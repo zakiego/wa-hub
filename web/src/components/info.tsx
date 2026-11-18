@@ -151,7 +151,7 @@ function Refs({ account, chat, refs, onRefs }: { account: string; chat: Chat; re
           ))}
         </ul>
       )}
-      {refs.length === 0 && !open && <p className="text-[13px] text-placeholder">Belum ada</p>}
+      {refs.length === 0 && !open && <p className="text-[13px] text-subtle">Belum ada</p>}
       <CollapsiblePanel className="disclose">
         <form
           className="flex flex-col gap-3 pt-1"

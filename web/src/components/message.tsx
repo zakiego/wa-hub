@@ -91,7 +91,7 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
         <span
           className={clsx(
             "absolute right-2.5 flex items-center gap-1 text-[11px] leading-none whitespace-nowrap tabular-nums",
-            overImage ? "right-2! bottom-2 rounded-full bg-black/50 px-1.5 py-1 text-white" : "bottom-2 text-placeholder",
+            overImage ? "right-2! bottom-2 rounded-full bg-black/50 px-1.5 py-1 text-white" : "bottom-2 text-subtle",
           )}
         >
           {m.revokedAt && (
