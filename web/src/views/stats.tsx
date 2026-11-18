@@ -28,14 +28,20 @@ const longFmt = utc({ weekday: "long", day: "numeric", month: "long" });
 const shortDay = (day: string) => shortFmt.format(new Date(`${day}T00:00:00Z`));
 const longDay = (day: string) => longFmt.format(new Date(`${day}T00:00:00Z`));
 const hour = (h: number) => `${String(h).padStart(2, "0")}.00`;
-const minutesTick = (m: number) => (m >= 60 ? `${Math.round(m / 60)} j` : `${Math.round(m)} m`);
+const minutesTick = (m: number) => (m >= 60 ? `${Math.round((m / 60) * 10) / 10} j`.replace(".", ",") : `${Math.round(m)} m`);
+// Reply time gridlines land on whole hours once the chart reaches an hour.
+const minuteTicks = (max: number) => {
+  if (max < 60) return [];
+  const step = 60 * Math.max(1, Math.ceil(max / 60 / 4));
+  return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step);
+};
 const rangeLabel = (d: number) => (d === 1 ? "Hari ini" : `${d} hari`);
 
 type Good = "up" | "down" | null;
 
-function Delta({ now, before, good }: { now: number; before: number | null; good: Good }) {
-  if (before == null || before === 0) return <span className="h-4" />;
-  const pct = ((now - before) / before) * 100;
+function Delta({ change, good }: { change: { now: number; before: number } | null; good: Good }) {
+  if (change == null || change.before === 0) return <span className="h-4" />;
+  const pct = ((change.now - change.before) / change.before) * 100;
   if (Math.abs(pct) < 0.5) return <span className="text-xs text-subtle">Sama seperti sebelumnya</span>;
   const up = pct > 0;
   const tone = good == null ? "text-subtle" : up === (good === "up") ? "text-ok-text" : "text-bad-text";
@@ -67,7 +73,7 @@ function Count({ value }: { value: number }) {
 function Duration({ ms }: { ms: number | null }) {
   if (ms == null) return <>–</>;
   const mins = ms / 60_000;
-  return mins < 60 ? (
+  return Math.round(mins) < 60 ? (
     <NumberFlow value={Math.round(mins)} locales="id-ID" suffix=" mnt" />
   ) : (
     <NumberFlow value={mins / 60} locales="id-ID" format={{ maximumFractionDigits: 1 }} suffix=" j" />
@@ -115,7 +121,7 @@ function DayTable({ series }: { series: DaySeries[] }) {
       <h2 id="per-hari" className="border-b border-hairline px-4 py-3 text-[13px] font-[590] text-strong md:px-5">
         Per hari
       </h2>
-      <div className="max-h-[26rem] overflow-auto">
+      <div className="overflow-x-auto md:max-h-[26rem] md:overflow-y-auto">
         <table className="w-full text-[13px] tabular-nums">
           <thead className="sticky top-0 z-[1] bg-elevated text-left text-xs text-subtle shadow-[0_1px_0_var(--hairline)]">
             <tr>
@@ -143,11 +149,11 @@ function DayTable({ series }: { series: DaySeries[] }) {
           <tbody>
             {rows.map((d) => (
               <tr key={d.day} className="border-t border-hairline first:border-t-0 hover:bg-tint">
-                <td className="px-4 py-2 whitespace-nowrap text-text md:px-5">{shortDay(d.day)}</td>
-                <td className="px-4 py-2 text-right text-text md:px-5">{num(d.in)}</td>
-                <td className="px-4 py-2 text-right text-text md:px-5">{num(d.out)}</td>
-                <td className="px-4 py-2 text-right text-text md:px-5">{num(d.newChats)}</td>
-                <td className="px-4 py-2 text-right whitespace-nowrap text-text md:px-5">{duration(d.medianResponseMs)}</td>
+                <td className="px-3 py-2 whitespace-nowrap text-text md:px-5">{shortDay(d.day)}</td>
+                <td className="px-3 py-2 text-right text-text md:px-5">{num(d.in)}</td>
+                <td className="px-3 py-2 text-right text-text md:px-5">{num(d.out)}</td>
+                <td className="px-3 py-2 text-right text-text md:px-5">{num(d.newChats)}</td>
+                <td className="px-3 py-2 text-right whitespace-nowrap text-text md:px-5">{duration(d.medianResponseMs)}</td>
               </tr>
             ))}
           </tbody>
@@ -179,8 +185,14 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
 
   const t = stats?.totals;
   const series = stats?.series ?? [];
-  const before = wide.data && t && wide.data.days === Math.min(days * 2, 180) ? wide.data.totals : null;
-  const prev = (key: "in" | "out" | "newChats") => (before && t ? before[key] - t[key] : null);
+  // Today is still running, so compare whole days only: the last N-1 days against the N-1 before them.
+  const whole = days > 1 && wide.data?.days === Math.min(days * 2, 180) ? wide.data.series.slice(0, -1) : null;
+  const span = whole ? Math.min(days - 1, Math.floor(whole.length / 2)) : 0;
+  const change = (key: "in" | "out" | "newChats") => {
+    if (!whole || span < 1) return null;
+    const sum = (rows: DaySeries[]) => rows.reduce((n, d) => n + d[key], 0);
+    return { now: sum(whole.slice(-span)), before: sum(whole.slice(-2 * span, -span)) };
+  };
   const empty = t != null && t.in + t.out === 0;
   const reply = series.map((d) => ({ day: d.day, minutes: d.medianResponseMs == null ? null : d.medianResponseMs / 60_000 }));
   const anyReply = reply.some((r) => r.minutes != null);
@@ -204,7 +216,7 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
           onValueChange={(v) => v && navigate(href(account.id, "stats", { days: v === "30" ? null : v }), { replace: true })}
           className="relative isolate flex h-8 rounded-md bg-recessed p-0.5"
         >
-          <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-0 -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) translate-x-(--segmented-control-indicator-left) rounded-[5px] bg-control shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] transition-[translate,width] duration-200 ease-[cubic-bezier(.4,0,.2,1)] motion-reduce:transition-none" />
+          <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-0 -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) translate-x-(--segmented-control-indicator-left) rounded-[5px] bg-control shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] transition-[translate,width] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none" />
           {STAT_RANGES.map((d) => (
             <SegmentedControlItem
               key={d}
@@ -245,15 +257,15 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
           {stats && t && (
             <div aria-busy={stale} className={clsx("flex flex-col gap-4 transition-opacity duration-150", stale && "opacity-60")}>
               <section aria-label="Ringkasan" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-hairline ring-edge lg:grid-cols-4">
-                <Kpi label="Pesan masuk" delta={<Delta now={t.in} before={prev("in")} good={null} />} spark={series.map((d) => d.in)} color="var(--chart-in)">
+                <Kpi label="Pesan masuk" delta={<Delta change={change("in")} good={null} />} spark={series.map((d) => d.in)} color="var(--chart-in)">
                   <Count value={t.in} />
                 </Kpi>
-                <Kpi label="Balasan" delta={<Delta now={t.out} before={prev("out")} good="up" />} spark={series.map((d) => d.out)} color="var(--chart-out)">
+                <Kpi label="Balasan" delta={<Delta change={change("out")} good="up" />} spark={series.map((d) => d.out)} color="var(--chart-out)">
                   <Count value={t.out} />
                 </Kpi>
                 <Kpi
                   label="Chat baru"
-                  delta={stats.historyPending > 0 ? <span className="truncate text-xs text-subtle">+{num(stats.historyPending)} belum pasti</span> : <Delta now={t.newChats} before={prev("newChats")} good="up" />}
+                  delta={stats.historyPending > 0 ? <span className="truncate text-xs text-subtle">+{num(stats.historyPending)} belum pasti</span> : <Delta change={change("newChats")} good="up" />}
                   spark={series.map((d) => d.newChats)}
                   color="var(--chart-new)"
                 >
@@ -270,10 +282,10 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
               </section>
 
               {t.waitingOver2h > 0 && (
-                <a
-                  href={href(account.id, "", { late: 1 })}
+                <BaseButton
+                  render={<a href={href(account.id, "", { late: 1 })} />}
                   onClick={linkClick}
-                  className="flex w-fit items-center gap-2 rounded-md px-1 text-[13px] text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
+                  className="flex w-fit cursor-default items-center gap-2 rounded-md px-1 text-[13px] text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
                 >
                   <HourglassMediumIcon aria-hidden="true" weight="fill" className="size-4 text-warn" />
                   <span>
@@ -282,12 +294,12 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
                   <span aria-hidden="true" className="text-subtle">
                     →
                   </span>
-                </a>
+                </BaseButton>
               )}
 
               <ChartCard title="Pesan per hari" aside={!empty && <Legend series={MESSAGES} hidden={hidden} onToggle={toggle} totals={{ in: t.in, out: t.out }} />}>
                 {empty ? (
-                  <Empty icon={<ChartBarIcon />}>Belum ada pesan di {rangeLabel(days).toLowerCase()}</Empty>
+                  <Empty icon={<ChartBarIcon />}>{days === 1 ? "Belum ada pesan hari ini" : `Belum ada pesan dalam ${days} hari terakhir`}</Empty>
                 ) : (
                   <TimeChart
                     data={series}
@@ -318,6 +330,7 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
                       height={200}
                       format={(v) => duration(v == null ? null : v * 60_000)}
                       tick={minutesTick}
+                      ticks={minuteTicks}
                       dayLabel={shortDay}
                       longDayLabel={longDay}
                       label={`Median waktu balas: ${duration(t.medianResponseMs)}`}

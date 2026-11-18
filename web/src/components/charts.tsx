@@ -24,6 +24,7 @@ export function TimeChart({
   height = 240,
   format,
   tick,
+  ticks,
   dayLabel,
   longDayLabel,
   label,
@@ -34,6 +35,8 @@ export function TimeChart({
   height?: number;
   format: (v: number | null) => string;
   tick: (v: number) => string;
+  // Gridline values for a data maximum when round numbers read badly (minutes shown as hours); [] keeps the default.
+  ticks?: (max: number) => number[];
   dayLabel: (day: string) => string;
   longDayLabel: (day: string) => string;
   label: string;
@@ -46,8 +49,10 @@ export function TimeChart({
   const n = data.length;
 
   const max = Math.max(1, ...data.flatMap((r) => series.map((s) => value(r, s.key) ?? 0)));
-  const y = scaleLinear<number>({ domain: [0, max], range: [h, 0], nice: 4 });
-  const yTicks = y.ticks(4);
+  const own = ticks?.(max);
+  const custom = own && own.length > 1 ? own : null;
+  const y = custom ? scaleLinear<number>({ domain: [0, Math.max(...custom)], range: [h, 0] }) : scaleLinear<number>({ domain: [0, max], range: [h, 0], nice: 4 });
+  const yTicks = custom ?? y.ticks(4);
 
   const xLine = scaleLinear<number>({ domain: [0, Math.max(1, n - 1)], range: [0, w] });
   const band = scaleBand<string>({ domain: data.map((r) => r.day), range: [0, w], paddingInner: n > 40 ? 0.2 : 0.35, paddingOuter: 0.15 });
@@ -59,7 +64,8 @@ export function TimeChart({
 
   const onMove = (e: PointerEvent<SVGRectElement>) => {
     const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
-    const i = kind === "bar" ? Math.floor((px - band.paddingOuter() * band.step()) / band.step()) : Math.round(xLine.invert(px));
+    const first = band(data[0]?.day ?? "") ?? 0;
+    const i = kind === "bar" ? Math.floor((px - first + (band.step() * band.paddingInner()) / 2) / band.step()) : Math.round(xLine.invert(px));
     setHover(n === 0 ? null : Math.min(n - 1, Math.max(0, i)));
   };
 
@@ -129,15 +135,16 @@ export function TimeChart({
                 </g>
               ))}
 
-            <rect width={w} height={h} fill="transparent" onPointerMove={onMove} onPointerLeave={() => setHover(null)} />
+            <rect width={w} height={h} fill="transparent" onPointerDown={onMove} onPointerMove={onMove} onPointerLeave={() => setHover(null)} />
           </g>
         </svg>
       )}
       {hovered && hover != null && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-1 z-10 min-w-40 rounded-lg bg-control p-2.5 text-xs shadow-[0_0_0_1px_var(--line),var(--shadow-lg)]"
-          style={{ left: M.left + cx(hover), transform: flip ? "translateX(calc(-100% - 12px))" : "translateX(12px)" }}
+          data-flip={flip || undefined}
+          className="pointer-events-none absolute top-1 z-10 min-w-40 translate-x-3 rounded-lg bg-control p-2.5 text-xs shadow-[0_0_0_1px_var(--line),var(--shadow-lg)] data-flip:-translate-x-[calc(100%+12px)]"
+          style={{ left: M.left + cx(hover) }}
         >
           <p className="mb-1.5 font-[590] text-strong">{longDayLabel(hovered.day)}</p>
           {series.map((s) => (
