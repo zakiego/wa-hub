@@ -80,6 +80,8 @@ type Pacer struct {
 	log        []int64
 	nextAt     int64
 	untilBreak int
+	// Every request ever recorded, so loops can tell whether another one went in between.
+	taken uint64
 	// The drifted end of tonight's quiet hours, fixed once per night. 0 is unset.
 	morning int64
 }
@@ -124,6 +126,13 @@ func (p *Pacer) Take(now int64) int64 {
 		p.sent(now)
 	}
 	return w
+}
+
+// Taken is the number of requests recorded since the pacer was made.
+func (p *Pacer) Taken() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.taken
 }
 
 // InLastHour is the number of requests made in the hour before now, for logs and tests.
@@ -181,6 +190,7 @@ func (p *Pacer) wait(now int64) int64 {
 
 func (p *Pacer) sent(now int64) {
 	p.log = append(p.log, now)
+	p.taken++
 	gap := p.between(float64(p.o.MinGapMs), float64(p.o.MaxGapMs))
 	p.untilBreak--
 	if p.untilBreak <= 0 {
