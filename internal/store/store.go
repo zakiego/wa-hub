@@ -149,6 +149,11 @@ func (s *Store) ApplyRecorded(ctx context.Context, rawID int64, kind string, pay
 func (s *Store) applyRecorded(ctx context.Context, rawID int64, kind string, payload []byte, now int64) (Result, error) {
 	res, err := s.apply(ctx, kind, payload, now, &rawID)
 	if err != nil {
+		// A stop cut the apply short: the payload isn't at fault, so the row
+		// stays pending for the next start instead of being marked failed.
+		if ctx.Err() != nil {
+			return res, err
+		}
 		_, _ = s.db.Run(context.WithoutCancel(ctx), "UPDATE raw_events SET error = ? WHERE id = ?", err.Error(), rawID)
 		return res, err
 	}

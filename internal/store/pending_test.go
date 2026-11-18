@@ -1,8 +1,10 @@
 package store
 
 import (
+	"context"
 	"testing"
 
+	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/event"
 	w "github.com/zakiego/wa-hub/internal/watest"
 )
@@ -52,4 +54,59 @@ func TestApplyPendingAppliesWhatAStopCutOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	eq(t, "applied again", again, 0)
+}
+
+// cancelOnTx cancels the context the first time the store opens a
+// transaction, the way a stop lands while ApplyPending is inside a blob.
+type cancelOnTx struct {
+	db.DB
+	cancel context.CancelFunc
+	done   bool
+}
+
+func (d *cancelOnTx) Tx(ctx context.Context, fn func(q db.Sql) error) error {
+	if !d.done {
+		d.done = true
+		d.cancel()
+		return ctx.Err()
+	}
+	return d.DB.Tx(ctx, fn)
+}
+
+// New: a stop while start-up recovery is applying a row leaves the row as it
+// was, not failed, so the next start applies it.
+func TestApplyPendingLeavesARowAStopCutShort(t *testing.T) {
+	raw := w.FreshDB(t, "vorneo")
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	cdb := &cancelOnTx{DB: raw, cancel: cancel}
+	s := New(cdb, true, "all")
+	t1 := w.At("2026-11-13T01:00:00Z")
+	if _, err := s.Record(bg, event.KindMessage, w.Text(w.DMPN(false), "queued", t1).Payload(t), NOW); err != nil {
+		t.Fatal(err)
+	}
+	upTo, err := s.LastRawID(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.ApplyPending(ctx, upTo, nil); err == nil {
+		t.Fatal("ApplyPending: want the cancel back")
+	}
+	count := func(q string) int64 {
+		t.Helper()
+		row, err := raw.Get(bg, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db.Int(row, "n")
+	}
+	eq(t, "errors after the stop", count("SELECT count(*) AS n FROM raw_events WHERE error IS NOT NULL"), 0)
+
+	applied, failed, err := s.ApplyPending(bg, upTo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "applied", applied, 1)
+	eq(t, "failed", failed, 0)
+	eq(t, "messages", count("SELECT count(*) AS n FROM messages"), 1)
 }
