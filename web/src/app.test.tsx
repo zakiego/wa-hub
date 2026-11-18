@@ -1,0 +1,125 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import { createAgent } from "@ui-sdk/react/agent";
+import { beforeEach, expect, test } from "vitest";
+import { App } from "./app.tsx";
+import { account, chat, message, mockApi, NOW, thread } from "./test/fixtures.ts";
+import type { Chat, ChatEvent, ExternalRef } from "./lib/types.ts";
+
+let approve = false;
+const agent = createAgent({ allow: (step) => !step.confirm || approve });
+
+let current: Chat;
+let events: ChatEvent[];
+let refs: ExternalRef[];
+let calls: ReturnType<typeof mockApi>;
+
+beforeEach(() => {
+  approve = false;
+  current = chat();
+  events = [];
+  refs = [{ id: 7, system: "vorneo", ref: "D-1024", url: "https://vorneo.example/d/1024", actor: "dev@local", createdAt: NOW }];
+  calls = mockApi({
+    "GET /accounts": () => ({ accounts: [account(), account({ id: "personal", label: "Personal", counts: { unanswered: 0, snoozed: 0, all: 0 } })], now: NOW }),
+    "GET /accounts/vorneo/chats": () => ({ chats: [current, chat({ id: 2, savedName: "Andi Saputra", needsReply: false, unansweredCount: 0 })], nextCursor: null, counts: { unanswered: 1, snoozed: 0, all: 2 }, now: NOW }),
+    "GET /accounts/vorneo/chats/1": () => thread({ chat: current, events, refs, messages: [message(), message({ id: 11, direction: "out", body: "Masih, Bu", sentAt: NOW - 20 * 60_000 })] }),
+    "POST /accounts/vorneo/chats/1/state": (_u, init) => {
+      const body = JSON.parse(String(init!.body)) as { state: Chat["state"]; until?: number };
+      current = { ...current, state: body.state, snoozedUntil: body.until ?? null };
+      return { chat: current };
+    },
+    "POST /accounts/vorneo/chats/1/notes": (_u, init) => {
+      events = [...events, { id: events.length + 1, kind: "note", body: (JSON.parse(String(init!.body)) as { body: string }).body, actor: "dev@local", createdAt: NOW }];
+      return { events };
+    },
+    "DELETE /accounts/vorneo/chats/1/refs/7": () => {
+      refs = [];
+      return { refs };
+    },
+    "GET /accounts/vorneo/search": (u) => ({ q: u.searchParams.get("q"), chats: [current], messages: [] }),
+  });
+  history.replaceState(null, "", "/app/vorneo/");
+});
+
+const snapshotLabels = () =>
+  agent
+    .snapshot()
+    .filter((e) => !e.offPage && e.component !== "more")
+    .map((e) => {
+      expect(e.label, `${e.component} ${e.ref} has no name`).toBeTruthy();
+      return e.label;
+    });
+
+test("an agent can switch tabs, open a chat and triage it", async () => {
+  render(<App />);
+  await screen.findByText("Bu Rahmah");
+
+  const labels = snapshotLabels();
+  for (const label of ["Akun", "Cari chat atau pesan", "Saring chat", "Chat belum dibalas", "Inbox", "Statistik", "Status"]) {
+    expect(labels, `${label} is missing from the snapshot`).toContain(label);
+  }
+
+  const found = await agent.query({ within: "Chat belum dibalas", text: "Rahmah" });
+  if ("error" in found) throw new Error(found.error);
+  const item = found[0]?.items?.[0];
+  expect(item?.label).toMatch(/^Bu Rahmah, /);
+  const open = await agent.act({ steps: [{ ref: "Chat belum dibalas", action: "setValue", args: [item!.value] }] });
+  expect(open.ok, open.error?.message).toBe(true);
+  await waitFor(() => expect(location.pathname).toBe("/app/vorneo/chat/1"));
+  await screen.findByText("Masih, Bu");
+
+  const threadLabels = snapshotLabels();
+  for (const label of ["Tunda", "Selesai", "Info chat", "Kembali ke daftar chat"]) expect(threadLabels).toContain(label);
+
+  const snooze = await agent.act({ steps: [{ ref: "Tunda", action: "press", args: ["Besok pagi"] }] });
+  expect(snooze.ok, snooze.error?.message).toBe(true);
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/state"))).toBe(true));
+  const posted = calls.find((c) => c.method === "POST" && c.path.endsWith("/state"))!.body as { state: string; until: number };
+  expect(posted.state).toBe("snoozed");
+  // Tomorrow 08:00 WITA is 00:00 UTC.
+  expect(new Date(posted.until).toISOString()).toBe("2026-11-19T00:00:00.000Z");
+
+  await screen.findByRole("button", { name: "Buka lagi" });
+  const reopen = await agent.act({ steps: [{ ref: "Buka lagi", action: "press" }] });
+  expect(reopen.ok, reopen.error?.message).toBe(true);
+  await screen.findByRole("button", { name: "Selesai" });
+  const done = await agent.act({ steps: [{ ref: "Selesai", action: "press" }] });
+  expect(done.ok, done.error?.message).toBe(true);
+  await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/state")).map((c) => (c.body as { state: string }).state)).toEqual(["snoozed", "open", "done"]));
+});
+
+test("notes save from the info panel, and removing a ref needs a person", async () => {
+  history.replaceState(null, "", "/app/vorneo/chat/1");
+  render(<App />);
+  await screen.findByText("Masih, Bu");
+  expect(screen.getByText(/vorneo D-1024/)).toBeTruthy();
+
+  const info = await agent.act({ steps: [{ ref: "Info chat", action: "press" }] });
+  expect(info.ok, info.error?.message).toBe(true);
+  await screen.findByText("Catatan");
+
+  const note = await agent.act({
+    steps: [
+      { ref: "Catatan baru", action: "setValue", args: ["Survei Sabtu jam 9"] },
+      { ref: "Simpan catatan", action: "press" },
+    ],
+  });
+  expect(note.ok, note.error?.message).toBe(true);
+  await screen.findByText("Survei Sabtu jam 9");
+  expect(calls.find((c) => c.path.endsWith("/notes"))?.body).toEqual({ body: "Survei Sabtu jam 9" });
+
+  const remove = { steps: [{ ref: "Hapus vorneo D-1024", action: "press" }] };
+  expect((await agent.act(remove)).ok).toBe(false);
+  expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+  approve = true;
+  expect((await agent.act(remove)).ok).toBe(true);
+  await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path.endsWith("/refs/7"))).toBe(true));
+});
+
+test("search shows matching chats", async () => {
+  render(<App />);
+  await screen.findByText("Bu Rahmah");
+  const typed = await agent.act({ steps: [{ ref: "Cari chat atau pesan", action: "setValue", args: ["rahmah"] }] });
+  expect(typed.ok, typed.error?.message).toBe(true);
+  await waitFor(() => expect(new URLSearchParams(location.search).get("q")).toBe("rahmah"), { timeout: 2000 });
+  await screen.findByRole("listbox", { name: "Chat" });
+});
