@@ -45,20 +45,32 @@ func runReplay(ctx context.Context, args []string, getenv func(string) string, c
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	open := func(spec string) (db.DB, error) {
-		cfg, err := replayConfig(spec, getenv, account)
-		if err != nil {
-			return nil, err
-		}
-		return db.Open(ctx, cfg, account.ID, account.Label)
+	fromCfg, err := replayConfig(from, getenv, account)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
 	}
-	source, err := open(from)
+	toCfg, err := replayConfig(to, getenv, account)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	// Compare where the target resolves to, not how it was spelled.
+	if toCfg.Remote && toCfg.URL == db.ConfigFor(getenv, account, "").URL {
+		fmt.Fprintln(stderr, "refusing to replay into main, where the ingest process writes: use a fresh branch")
+		return 1
+	}
+	if fromCfg.URL == toCfg.URL {
+		fmt.Fprintln(stderr, replayUsage)
+		return 1
+	}
+	source, err := db.Open(ctx, fromCfg, account.ID, account.Label)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
 	defer source.Close()
-	target, err := open(to)
+	target, err := db.Open(ctx, toCfg, account.ID, account.Label)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -80,6 +92,10 @@ func replayConfig(spec string, getenv func(string) string, a accounts.Account) (
 	}
 	if getenv("LUMBUNG_URL") == "" {
 		return db.Config{}, fmt.Errorf("%s needs LUMBUNG_URL", spec)
+	}
+	// ConfigFor reads "" as main.
+	if branch == "" {
+		return db.Config{}, fmt.Errorf("lumbung: needs a branch (lumbung:<branch>)")
 	}
 	cfg := db.ConfigFor(getenv, a, branch)
 	cfg.Now = func() int64 { return time.Now().UnixMilli() }

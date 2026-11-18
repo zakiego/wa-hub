@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +35,27 @@ func TestReplayRefusesLumbungMain(t *testing.T) {
 	code := runReplay(context.Background(), []string{"lumbung:snap", "lumbung:main"}, env(nil), t.TempDir(), &out, &errb)
 	if code != 1 || !strings.Contains(errb.String(), "refusing to replay into main") {
 		t.Errorf("exit %d: %q", code, errb.String())
+	}
+}
+
+// New: an empty branch would resolve to main (BRANCH unset in
+// lumbung:$BRANCH). It is refused before anything is opened, on either side.
+func TestReplayRefusesAnEmptyBranch(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "accounts.json"), []byte(`{"accounts":[{"id":"vorneo"}]}`), 0o644)
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
+	defer srv.Close()
+	vars := env(map[string]string{"ACCOUNT_ID": "vorneo", "LUMBUNG_URL": srv.URL, "LUMBUNG_TOKEN_VORNEO": "t"})
+	for _, args := range [][]string{{"lumbung:snap", "lumbung:"}, {"lumbung:", "lumbung:fresh"}} {
+		var out, errb bytes.Buffer
+		code := runReplay(context.Background(), args, vars, dir, &out, &errb)
+		if code != 1 || !strings.Contains(errb.String(), "lumbung: needs a branch") {
+			t.Errorf("%v: exit %d: %q", args, code, errb.String())
+		}
+	}
+	if hits != 0 {
+		t.Errorf("%d requests to Lumbung", hits)
 	}
 }
 
