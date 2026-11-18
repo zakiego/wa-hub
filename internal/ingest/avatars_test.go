@@ -20,12 +20,10 @@ import (
 )
 
 type fakeTurn struct {
-	stepping atomic.Bool
-	wakes    atomic.Int64
+	wakes atomic.Int64
 }
 
-func (f *fakeTurn) Stepping() bool { return f.stepping.Load() }
-func (f *fakeTurn) Wake()          { f.wakes.Add(1) }
+func (f *fakeTurn) Wake() { f.wakes.Add(1) }
 
 type avatarHarness struct {
 	t        *testing.T
@@ -164,19 +162,67 @@ func TestAvatarStepsAsideForTheBackfill(t *testing.T) {
 	}
 }
 
-// Node: "holds while a backfill step is in flight, even with nothing due"
-func TestAvatarHoldsWhileBackfillSteps(t *testing.T) {
+// Photos and the backfill take turns while the backfill has chats due: once
+// the backfill has had a slot, the next one goes to photos.
+func TestAvatarTakesTurnsWithTheBackfill(t *testing.T) {
+	h := newAvatarHarness(t, nil, true)
+	h.many(3, "62812")
+	if r, _ := h.step(); r != "backfill" {
+		t.Fatalf("first slot: %q", r)
+	}
+	for turn := range 3 {
+		// The backfill sends on the shared pace.
+		if h.pacer.Take(h.clock) != 0 {
+			t.Fatalf("turn %d: backfill paced", turn)
+		}
+		h.clock += h.pacer.Wait(h.clock)
+		if r, _ := h.step(); r != "stored" || len(h.asked) != turn+1 {
+			t.Fatalf("turn %d: %q, asked %v", turn, r, h.asked)
+		}
+		h.clock += h.pacer.Wait(h.clock)
+		if r, wait := h.step(); r != "backfill" || wait != YieldMs {
+			t.Fatalf("turn %d: after a photo %q %d", turn, r, wait)
+		}
+	}
+}
+
+// A backfill request still waiting for its answer doesn't hold photos back.
+func TestAvatarSendsWhileBackfillAwaitsAnswer(t *testing.T) {
 	h := newAvatarHarness(t, nil, true)
 	h.live(hello())
+	h.pacer.Take(h.clock) // the backfill's request, now out
 	h.finishBackfill()
-	h.backfill.stepping.Store(true)
-	if r, wait := h.step(); r != "backfill" || wait != YieldMs {
-		t.Fatalf("%q %d", r, wait)
-	}
-	h.backfill.stepping.Store(false)
+	h.clock += h.pacer.Wait(h.clock)
 	if r, _ := h.step(); r != "stored" || len(h.asked) != 1 {
 		t.Errorf("%q, asked %v", r, h.asked)
 	}
+}
+
+// Over a day with 300 chats always due for backfill, photos get about half the slots.
+func TestAvatarDayBesideABusyBackfill(t *testing.T) {
+	h := newAvatarHarness(t, nil, true)
+	h.many(300, "62812")
+	var times []int64
+	backfillSent := 0
+	for end := morning + Day; h.clock < end; {
+		if h.pacer.Wait(h.clock) == 0 && h.pacer.Taken() == h.av.lastTurn.Load() && h.pacer.Take(h.clock) == 0 {
+			// A fake backfill that always has a chat due and takes every slot photos give it.
+			times = append(times, h.clock)
+			backfillSent++
+			continue
+		}
+		before := len(h.asked)
+		_, wait := h.step()
+		if len(h.asked) > before {
+			times = append(times, h.clock)
+		}
+		h.clock += max(wait, 1)
+	}
+	photos := len(h.asked)
+	if photos < 100 || backfillSent < 100 || photos-backfillSent > 1 || backfillSent-photos > 1 {
+		t.Errorf("%d photos, %d backfill requests", photos, backfillSent)
+	}
+	checkCaps(t, times)
 }
 
 // Node: "takes the slots the backfill leaves idle while its chats wait out a retry"

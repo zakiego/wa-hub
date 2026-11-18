@@ -34,10 +34,11 @@ import (
 // message, receipt or presence, and nobody is notified. It asks for the
 // preview size, which is what WhatsApp Web loads for the chat list.
 //
-// Paced with the history backfill (one pace for the account). The backfill
-// goes first: while it has a chat due or a request out, photos wait. Most of
-// its pending chats are waiting out a 30 minute retry, so most pace slots go
-// unused, and photos take those. The two never send together, and the
+// Paced with the history backfill (one pace for the account). The two take
+// turns: while the backfill has a chat due, photos skip a slot only when the
+// last slot was theirs, so both fill in side by side instead of photos waiting
+// for the whole backfill. The backfill gets the first slot. Slots the backfill
+// leaves idle (its chats waiting out a 30 minute retry) go to photos. The
 // account's caps (40 an hour, 400 a day) hold for both combined.
 //
 // A hidden photo (401), a refusal (403) or none at all (404, or no URL) is
@@ -52,8 +53,8 @@ const (
 	AvatarRetryMs = 12 * Hour
 	// How often it looks again while offline, behind the backfill, or with nothing due.
 	AvatarIdleMs = 10 * Minute
-	// After stepping aside for a backfill chat that's due, look again this
-	// much later. By then the backfill has sent or found nothing to send.
+	// After giving the backfill its turn, look again this much later. By then
+	// the backfill has sent or found nothing to send.
 	YieldMs int64 = 15_000
 	// After WhatsApp says rate-overlimit (429), no lookups for this long.
 	LimitedMs             = 6 * Hour
@@ -76,9 +77,8 @@ type AvatarStore interface {
 	RetryAvatar(ctx context.Context, chatID int64, nextAt int64) error
 }
 
-// BackfillTurn is what photos need from the backfill to let it go first.
+// BackfillTurn is what photos need from the backfill to hand it a turn.
 type BackfillTurn interface {
-	Stepping() bool
 	Wake()
 }
 
@@ -101,6 +101,10 @@ type AvatarOptions struct {
 type Avatars struct {
 	o           AvatarOptions
 	pausedUntil atomic.Int64
+	// The pacer's Taken count right after this loop's last lookup. While it
+	// still matches, nobody else has had a slot since, so it's the backfill's
+	// turn. Zero matches a fresh pacer, so the backfill goes first.
+	lastTurn atomic.Uint64
 }
 
 func NewAvatars(o AvatarOptions) *Avatars {
@@ -138,10 +142,7 @@ func (a *Avatars) Step(ctx context.Context) (string, int64, error) {
 	if busy := a.o.Pacer.Wait(start); busy > 0 {
 		return "paced", busy, nil
 	}
-	if bf := a.o.Backfill; bf != nil {
-		if bf.Stepping() {
-			return "backfill", YieldMs, nil
-		}
+	if bf := a.o.Backfill; bf != nil && a.o.Pacer.Taken() == a.lastTurn.Load() {
 		due, err := a.o.Store.BackfillDue(ctx, start)
 		if err != nil {
 			return "", 0, err
@@ -165,13 +166,11 @@ func (a *Avatars) Step(ctx context.Context) (string, int64, error) {
 	if request == nil {
 		return "offline", AvatarIdleMs, nil
 	}
-	if a.o.Backfill != nil && a.o.Backfill.Stepping() {
-		return "backfill", YieldMs, nil
-	}
 	// Take checks and claims the slot in one step, so no other loop can take it too.
 	if paced := a.o.Pacer.Take(now); paced > 0 {
 		return "paced", paced, nil
 	}
+	a.lastTurn.Store(a.o.Pacer.Taken())
 
 	result, err := a.lookup(ctx, request, target.ChatID, target.JID, now)
 	if err != nil {

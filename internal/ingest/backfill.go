@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/zakiego/wa-hub/internal/store"
@@ -56,9 +55,8 @@ type BackfillOptions struct {
 }
 
 type Backfill struct {
-	o        BackfillOptions
-	stepping atomic.Bool
-	wake     chan struct{}
+	o    BackfillOptions
+	wake chan struct{}
 
 	mu     sync.Mutex
 	waiter chan bool
@@ -76,9 +74,6 @@ func NewBackfill(o BackfillOptions) *Backfill {
 	}
 	return &Backfill{o: o, wake: make(chan struct{}, 1)}
 }
-
-// Stepping is true while a step runs, so the photo loop yields to it.
-func (b *Backfill) Stepping() bool { return b.stepping.Load() }
 
 // Answered is called by the ingestor once an ON_DEMAND history chunk has been stored.
 func (b *Backfill) Answered() {
@@ -191,9 +186,7 @@ func (b *Backfill) Run(ctx context.Context) {
 			wait = b.paceWait()
 		}
 		if wait == 0 {
-			b.stepping.Store(true)
 			result, err := b.Step(ctx)
-			b.stepping.Store(false)
 			if err != nil {
 				b.logf("[backfill] step failed: %s", err)
 				result = "failed"
