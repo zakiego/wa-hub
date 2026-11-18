@@ -71,7 +71,7 @@ func TestFreshSocketSettings(t *testing.T) {
 	if s.Paired() {
 		t.Error("a fresh device reads as paired")
 	}
-	if s.cli.EnableAutoReconnect || s.cli.AutomaticMessageRerequestFromPhone || s.cli.ManualHistorySyncDownload || !s.cli.EmitAppStateEventsOnFullSync {
+	if s.cli.EnableAutoReconnect || !s.cli.DisableLoginAutoReconnect || s.cli.AutomaticMessageRerequestFromPhone || s.cli.ManualHistorySyncDownload || !s.cli.EmitAppStateEventsOnFullSync {
 		t.Error("client settings")
 	}
 	if s.cli.IsConnected() {
@@ -98,6 +98,7 @@ func TestLifecycleTranslation(t *testing.T) {
 		{&events.ClientOutdated{}, ingest.SocketEvent{Type: ingest.EventClosed, Code: 405}},
 		{&events.Disconnected{}, ingest.SocketEvent{Type: ingest.EventClosed, Code: 0}},
 		{&events.StreamError{Code: "500"}, ingest.SocketEvent{Type: ingest.EventClosed, Code: 0}},
+		{&events.ManualLoginReconnect{}, ingest.SocketEvent{Type: ingest.EventClosed, Code: 515}},
 		{&events.Receipt{}, ingest.SocketEvent{}},
 		{&events.Presence{}, ingest.SocketEvent{}},
 		{&events.CallOffer{}, ingest.SocketEvent{}},

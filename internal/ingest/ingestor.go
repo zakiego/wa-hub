@@ -129,7 +129,9 @@ func (i *Ingestor) emitter(gen uint64) func(SocketEvent) {
 }
 
 // Connect makes a fresh socket and dials it. Without a device and without a
-// pair number it parks at once, without dialing.
+// pair number it parks at once, without dialing. A dial that fails (no
+// network yet after a reboot) is recorded as closed and redialed through the
+// backoff, like any close; the error is returned only for the caller to see.
 func (i *Ingestor) Connect(ctx context.Context) error {
 	i.mu.Lock()
 	if i.state == "parked" || i.state == "stopped" {
@@ -144,6 +146,7 @@ func (i *Ingestor) Connect(ctx context.Context) error {
 
 	sock, err := i.d.NewSocket(i.emitter(gen))
 	if err != nil {
+		i.connectFailed(gen, err)
 		return err
 	}
 	i.mu.Lock()
@@ -159,7 +162,22 @@ func (i *Ingestor) Connect(ctx context.Context) error {
 		return nil
 	}
 	i.mu.Unlock()
-	return sock.Connect(ctx)
+	if err := sock.Connect(ctx); err != nil {
+		i.connectFailed(gen, err)
+		return err
+	}
+	return nil
+}
+
+// connectFailed schedules the redial for a dial of generation gen that
+// failed, unless something newer (a stop, a park, another socket) came first.
+func (i *Ingestor) connectFailed(gen uint64, err error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if gen != i.gen || i.state != "connecting" {
+		return
+	}
+	i.scheduleReconnect(i.ctx, i.d.Backoff.Next(i.d.Now()), fmt.Sprintf("connect failed: %s", err))
 }
 
 // Run hands queued events to the ingestor one at a time until Stop, then
@@ -346,19 +364,12 @@ func (i *Ingestor) scheduleReconnect(ctx context.Context, ms int64, why string) 
 	i.record(i.d.Store.SetSocket(ctx, "closed", &detail, i.d.Now()))
 }
 
+// redial dials again. Connect itself schedules the next try when it fails.
 func (i *Ingestor) redial() {
 	if i.ctx.Err() != nil {
 		return
 	}
-	if err := i.Connect(i.ctx); err != nil {
-		i.logf("[ingest] connect failed: %s", err)
-		i.mu.Lock()
-		defer i.mu.Unlock()
-		if i.state == "parked" || i.state == "stopped" {
-			return
-		}
-		i.scheduleReconnect(i.ctx, i.d.Backoff.Next(i.d.Now()), "connect threw")
-	}
+	_ = i.Connect(i.ctx)
 }
 
 // Park stops talking to WhatsApp until a person acts. The process stays up and idle.

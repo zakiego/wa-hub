@@ -31,6 +31,7 @@ type fakeSocket struct {
 	pictureFn func(jid string) (string, error)
 	download  func(source []byte) ([]byte, error)
 	reupload  func(source []byte) ([]byte, error)
+	dialErr   error
 }
 
 func (s *fakeSocket) Paired() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.paired }
@@ -38,7 +39,7 @@ func (s *fakeSocket) Connect(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.connected++
-	return nil
+	return s.dialErr
 }
 func (s *fakeSocket) Close()               { s.mu.Lock(); defer s.mu.Unlock(); s.closed++ }
 func (s *fakeSocket) Me() (string, string) { return "6280000000001:7@s.whatsapp.net", "190000000000001:7@lid" }
@@ -101,6 +102,8 @@ type harnessOpts struct {
 	unpaired   bool
 	pairNumber *string
 	store      func(IngestStore) IngestStore
+	// dialErr is what the nth socket's Connect returns (n from 0).
+	dialErr func(n int) error
 }
 
 func newHarness(t *testing.T, o harnessOpts) *harness {
@@ -121,6 +124,9 @@ func newHarness(t *testing.T, o harnessOpts) *harness {
 		Backfill: h.backfill,
 		NewSocket: func(emit func(SocketEvent)) (Socket, error) {
 			s := &fakeSocket{emit: emit, paired: !o.unpaired}
+			if o.dialErr != nil {
+				s.dialErr = o.dialErr(len(h.sockets))
+			}
 			h.sockets = append(h.sockets, s)
 			return s, nil
 		},
@@ -436,6 +442,58 @@ func TestIngestorRestartAfterPairing(t *testing.T) {
 	h.close(515)
 	if len(h.timers) != 1 || h.timers[0].ms != 1_000 {
 		t.Fatalf("timers %v", h.timers)
+	}
+}
+
+// New: a first connect that fails (no network yet after a reboot) goes
+// through the backoff like any close, instead of leaving the ingestor in
+// connecting for good.
+func TestIngestorFailedFirstConnectRedials(t *testing.T) {
+	h := newHarness(t, harnessOpts{dialErr: func(n int) error {
+		if n == 0 {
+			return errors.New("dial tcp: lookup web.whatsapp.com: no such host")
+		}
+		return nil
+	}})
+	if err := h.ing.Connect(bg); err == nil {
+		t.Fatal("Connect hid the dial error")
+	}
+	if h.state() != "closed" {
+		t.Fatalf("state %q", h.state())
+	}
+	if len(h.timers) != 1 || h.timers[0].ms != BaseMs {
+		t.Fatalf("timers %v", h.timers)
+	}
+	r := h.health()
+	if db.Str(r, "socket") != "closed" || !strings.Contains(db.Str(r, "detail"), "no such host; reconnecting in 5 s") {
+		t.Errorf("health %v", r)
+	}
+	if h.sockets[0].closed == 0 {
+		t.Error("the failed socket was not closed")
+	}
+	h.timers[0].fn()
+	if len(h.sockets) != 2 || h.sockets[1].connected != 1 || len(h.timers) != 1 {
+		t.Fatalf("sockets %d, timers %v", len(h.sockets), h.timers)
+	}
+}
+
+// New: a redial that fails schedules exactly one more.
+func TestIngestorFailedRedialSchedulesOneMore(t *testing.T) {
+	h := newHarness(t, harnessOpts{dialErr: func(n int) error {
+		if n == 1 {
+			return errors.New("connection refused")
+		}
+		return nil
+	}})
+	h.connect()
+	h.close(428)
+	h.timers[0].fn()
+	if len(h.timers) != 2 {
+		t.Fatalf("timers %v", h.timers)
+	}
+	h.timers[1].fn()
+	if len(h.sockets) != 3 || h.sockets[2].connected != 1 {
+		t.Fatalf("sockets %d", len(h.sockets))
 	}
 }
 

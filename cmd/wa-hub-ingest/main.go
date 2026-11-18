@@ -203,9 +203,8 @@ func run(ctx context.Context, e env) int {
 	queueDone := make(chan struct{})
 	go func() { ing.Run(context.Background()); close(queueDone) }()
 
-	if err := ing.Connect(ctx); err != nil {
-		logf("[ingest] connect failed: %v", err)
-	}
+	// A failed dial is logged and redialed by the ingestor itself.
+	_ = ing.Connect(ctx)
 	// The first beat comes after one interval, never at start: a crash loop
 	// must not look alive, and must not write on every start.
 	beatMs := e.heartbeatMs

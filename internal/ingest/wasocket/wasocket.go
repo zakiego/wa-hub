@@ -91,6 +91,10 @@ type socket struct {
 func newSocket(cli *whatsmeow.Client, emit func(ingest.SocketEvent)) *socket {
 	// The ingestor's backoff decides when to redial, not whatsmeow.
 	cli.EnableAutoReconnect = false
+	// The same for the restart WhatsApp asks for right after a pairing (stream
+	// error 515): it arrives as events.ManualLoginReconnect and goes through
+	// the ingestor's 1 s redial, so a failed reconnect still meets the backoff.
+	cli.DisableLoginAutoReconnect = true
 	// Asking the phone to resend a message we failed to decrypt would be a
 	// request off the shared pace.
 	cli.AutomaticMessageRerequestFromPhone = false

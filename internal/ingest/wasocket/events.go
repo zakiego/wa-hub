@@ -49,6 +49,8 @@ func (s *socket) handle(raw any) {
 		s.closed(0, "disconnected")
 	case *events.StreamError:
 		s.closed(0, "stream error "+evt.Code)
+	case *events.ManualLoginReconnect:
+		s.closed(515, "restart required")
 	case *events.Message:
 		s.message(evt)
 	case *events.HistorySync:
