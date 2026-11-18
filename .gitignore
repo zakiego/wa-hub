@@ -2,3 +2,6 @@
 data/
 .env
 node_modules/
+
+# The dashboard build (pnpm build:web)
+web/dist/
