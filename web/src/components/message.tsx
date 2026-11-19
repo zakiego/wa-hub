@@ -56,7 +56,8 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
   const overImage = mediaOnly && (m.media?.kind === "image" || m.media?.kind === "video");
   const sender = group && !out ? m.senderName : null;
   return (
-    <div id={`m${m.id}`} className={clsx("flex scroll-mt-20 flex-col", out ? "items-end" : "items-start", first ? "mt-3" : "mt-0.5")}>
+    // Bubbles in a run keep a visible gap past their 1px ring; a new run gets 2x that or more.
+    <div id={`m${m.id}`} className={clsx("flex scroll-mt-20 flex-col", out ? "items-end" : "items-start", first ? "mt-4" : "mt-1.5")}>
       <div
         className={clsx(
           "relative flex max-w-[min(85%,34rem)] min-w-0 flex-col gap-1 rounded-[14px] px-3 pt-1.5 pb-1.5 text-sm leading-5 text-text md:max-w-[min(75%,34rem)]",
