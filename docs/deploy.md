@@ -99,8 +99,10 @@ the `CF_AI_*` lines MCP `get_media` returns images only.
 Zero Trust, Access, Applications: a self-hosted app on `wa-hub.zakiego.com`, path `app`
 (so `/app` and everything under it), one Allow policy with Zaki's email. Copy its AUD tag
 into `ACCESS_AUD` (step 2). `/v1`, `/mcp`, `/livez` and `/health` stay outside Access:
-they check wa-hub's bearer token or need none. The app still verifies the Access JWT on
-`/app/api`; the dashboard's HTML and JS are served without it.
+they check wa-hub's bearer token or need none. Keep `/.well-known` and `/oauth` outside
+too: claude.ai calls them from its servers (ADR 0008). The app still verifies the Access JWT
+on `/app/api` and on the OAuth consent page, `/app/oauth/authorize`; the dashboard's HTML
+and JS are served without it.
 
 Check:
 
@@ -108,7 +110,17 @@ Check:
 curl -s https://wa-hub.zakiego.com/livez                     # 200
 curl -sI https://wa-hub.zakiego.com/app/ | head -1           # 302 to Access
 curl -s https://wa-hub.zakiego.com/v1/accounts -H "Authorization: Bearer <token>"
+curl -s https://wa-hub.zakiego.com/.well-known/oauth-protected-resource/mcp   # resource .../mcp
+curl -sI -X POST https://wa-hub.zakiego.com/mcp | grep -i www-auth            # resource_metadata=...
 ```
+
+### Connect Claude
+
+claude.ai, Settings, Connectors, Add custom connector: paste `https://wa-hub.zakiego.com/mcp`,
+leave the client ID and secret empty, Connect. Access asks for the email, then the consent
+page asks which accounts Claude reads. Connected clients show on the Status page under MCP,
+each with Cabut to revoke it. Their state is `oauth.db` in volume `wa-hub_app-data`; losing
+it only means connecting again.
 
 ## 4. First deploy
 

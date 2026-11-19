@@ -19,7 +19,8 @@ Lumbung: database + bucket per account (vorneo keeps vorneo-wa, ADR 0002)
    ▲
 app (one container)
    ├─ /v1/accounts/:account/...   REST, bearer token scoped to accounts
-   ├─ /mcp                        MCP streamable HTTP, same tokens
+   ├─ /mcp                        MCP streamable HTTP, same tokens or OAuth (ADR 0008)
+   ├─ /.well-known, /oauth        OAuth discovery, registration and tokens for MCP clients
    ├─ /app                        dashboard, behind Cloudflare Access
    └─ /livez, /health
    ▲
@@ -40,6 +41,7 @@ internal/store         the archive writer
 internal/replay        rebuild an archive from raw_events
 internal/httpapi       REST and the dashboard files; tokens, access, queries, stats beside it
 internal/mcpserver     MCP tools; internal/reader reads media for them (Workers AI)
+internal/oauth         OAuth 2.1 for /mcp: discovery, registration, consent page, tokens
 internal/ingest        pace, backoff, lifecycle, media, backfill, photos, re-upload
 internal/ingest/wasocket   the only package that imports whatsmeow's client
 internal/guard         tests that keep the code read-only toward WhatsApp
@@ -59,7 +61,7 @@ Every variable is optional except `ACCOUNT_ID` for the ingest.
 | `LUMBUNG_URL` | both | the engine's base URL. Unset: local files under `DATA_DIR/<account>/` (`inbox.db`, `media-store/`) |
 | `LUMBUNG_TOKEN_<ID>` | both | an account's Lumbung token, else the Docker secret `/run/secrets/lumbung-token-<id>` |
 | `LUMBUNG_MAX_RPS` | both | requests a second each process sends Lumbung |
-| `DATA_DIR` | both | default `/data`. The ingest keeps `whatsmeow.db` (the pairing) here either way |
+| `DATA_DIR` | both | default `/data`. The ingest keeps `whatsmeow.db` (the pairing) here, the app `oauth.db` |
 | `WA_PAIR_NUMBER` | ingest | digits, only while pairing. compose fills it from `WA_PAIR_NUMBER_<ID>` in the shell |
 | `WA_BACKFILL`, `WA_AVATARS`, `WA_REUPLOAD` | ingest | `off` stops that background loop (rules 8, 10, 11) |
 | `LOG_LEVEL` | ingest | whatsmeow's log level, default `warn` |
@@ -67,6 +69,8 @@ Every variable is optional except `ACCOUNT_ID` for the ingest.
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ACCESS_EMAILS` | app | Cloudflare Access for `/app/api`. Unset: `/app/api` answers 503 |
 | `WA_HUB_DEV_IDENTITY` | app | dev only: an email `/app/api` trusts when Access is not configured |
 | `CF_AI_ACCOUNT_ID`, `CF_AI_TOKEN` | app | Workers AI, for MCP `get_media` on documents and voice notes |
+| `WA_HUB_PUBLIC_URL` | app | the origin MCP clients reach, for OAuth metadata. Unset: from each request |
+| `WA_HUB_OAUTH` | app | `off` turns OAuth for `/mcp` off. Otherwise it's on whenever Access or the dev identity is, with its state in `DATA_DIR/oauth.db` |
 | `WA_HUB_WEB_DIR` | app | the built dashboard (`web/dist`), served at `/app` when it holds `index.html` |
 | `PORT`, `HOST` | app | default `3000` and `0.0.0.0` |
 
