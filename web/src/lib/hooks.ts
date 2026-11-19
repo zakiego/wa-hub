@@ -1,4 +1,5 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
+import type { ResizableController } from "@ui-sdk/react/resizable";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 /** True while the media query matches; follows resizes. */
 export function useMediaQuery(query: string): boolean {
@@ -12,6 +13,36 @@ export function useMediaQuery(query: string): boolean {
   );
   return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
 }
+
+/**
+ * Keeps the first panel of a resizable group at a fixed width in pixels as the group grows or shrinks (a bigger window, the sidebar
+ * collapsing), the way Linear does. On its own, ui-sdk keeps each panel's share instead. Call the returned function from
+ * `onLayoutCommit`, so a drag sets the new width to keep.
+ */
+export function useFixedWidth(controller: ResizableController, id: string, enabled: boolean) {
+  const px = useRef<number | null>(null);
+  const remember = useCallback(
+    (layout: number[]) => {
+      const width = groupOf(id)?.clientWidth ?? 0;
+      if (width > 0 && !controller.isCollapsed(id)) px.current = (layout[0]! / 100) * width;
+    },
+    [controller, id],
+  );
+  useEffect(() => {
+    const el = groupOf(id);
+    if (!enabled || !el) return;
+    remember(controller.getLayout());
+    const ro = new ResizeObserver(() => {
+      if (px.current == null || controller.isCollapsed(id) || el.hasAttribute("data-dragging") || el.clientWidth === 0) return;
+      controller.resize(id, `${Math.round(px.current)}px`);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [controller, id, enabled, remember]);
+  return useMemo(() => ({ remember, width: () => px.current }), [remember]);
+}
+
+const groupOf = (panelId: string) => document.getElementById(panelId)?.parentElement ?? null;
 
 /** A yes/no preference kept in localStorage, like whether the info panel stays open. */
 export function useStoredFlag(key: string, fallback: boolean): [boolean, (next: boolean) => void] {

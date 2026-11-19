@@ -151,17 +151,27 @@ test("an agent can sort and filter the inbox, then clear a filter", async () => 
   history.replaceState(null, "", "/app/vorneo/?tab=all");
   render(<App />);
   await screen.findByText("Bu Rahmah");
-  const sort = await agent.act({ steps: [{ ref: "Urutkan dan saring", action: "press", args: ["Aktivitas terlama"] }] });
+  const sort = await agent.act({ steps: [{ ref: "Urutkan", action: "press", args: ["Aktivitas terlama"] }] });
   expect(sort.ok, sort.error?.message).toBe(true);
   await waitFor(() => expect(new URLSearchParams(location.search).get("sort")).toBe("oldest"));
   await waitFor(() => expect(calls.some((c) => c.path.includes("tab=all") && c.path.includes("sort=oldest"))).toBe(true));
-  const kind = await agent.act({ steps: [{ ref: "Urutkan dan saring", action: "press", args: ["Grup"] }] });
+  const kind = await agent.act({ steps: [{ ref: "Filter", action: "press", args: ["Grup"] }] });
   expect(kind.ok, kind.error?.message).toBe(true);
   await waitFor(() => expect(new URLSearchParams(location.search).get("kind")).toBe("group"));
   const clear = await agent.act({ steps: [{ ref: "Hapus Grup", action: "press" }] });
   expect(clear.ok, clear.error?.message).toBe(true);
   await waitFor(() => expect(new URLSearchParams(location.search).get("kind")).toBeNull());
   expect(new URLSearchParams(location.search).get("sort")).toBe("oldest");
+});
+
+test("the inbox lists the newest chats first unless another sort is picked", async () => {
+  render(<App />);
+  await screen.findByText("Bu Rahmah");
+  await waitFor(() => expect(calls.some((c) => c.path.includes("tab=unanswered") && c.path.includes("sort=newest"))).toBe(true));
+  expect(new URLSearchParams(location.search).get("sort")).toBeNull();
+  const sort = await agent.act({ steps: [{ ref: "Urutkan", action: "press", args: ["Paling lama menunggu"] }] });
+  expect(sort.ok, sort.error?.message).toBe(true);
+  await waitFor(() => expect(new URLSearchParams(location.search).get("sort")).toBe("oldest"));
 });
 
 test("the command palette opens a page", async () => {

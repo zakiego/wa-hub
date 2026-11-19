@@ -1,14 +1,16 @@
 import { Input as BaseInput, InputClear, InputGroup } from "@ui-sdk/react/input";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
-import { Menu, MenuCheckboxItem, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { Menu, MenuCheckboxItem, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { useShortcut } from "@ui-sdk/react/shortcuts";
+import { createResizableController, Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { BellSlashIcon, ChatsCircleIcon, CheckIcon, ChecksIcon, ClockIcon, MagnifyingGlassIcon, SealCheckIcon, SlidersHorizontalIcon, TrayIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowsDownUpIcon, BellSlashIcon, ChatsCircleIcon, CheckIcon, ChecksIcon, ClockIcon, FunnelSimpleIcon, MagnifyingGlassIcon, SealCheckIcon, TrayIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, load, peek, prefetch, useResource } from "../lib/api.ts";
-import { chatsPath, loadThread, threadPath, warmCode, type ListView } from "../lib/paths.ts";
+import { chatsPath, DEFAULT_SORT, loadThread, threadPath, warmCode, type ListView } from "../lib/paths.ts";
 import { chatName, compact, isSnoozed, LATE_MS, listTime, previewBody, snippetParts, waitingFor } from "../lib/format.ts";
+import { useFixedWidth, useMediaQuery } from "../lib/hooks.ts";
 import { href, navigate } from "../lib/router.ts";
 import type { Account, Chat, ChatPage, SearchResult, Tab } from "../lib/types.ts";
 import { Button, buttonClass } from "../ui/button.tsx";
@@ -40,16 +42,17 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: "snoozed", label: "Ditunda" },
 ];
 
-const SORTS: Partial<Record<Tab, Array<{ id: string; label: string }>>> = {
+// The first sort of each tab is its default (DEFAULT_SORT), so the URL leaves it out. `short` is what the button shows.
+const SORTS: Partial<Record<Tab, Array<{ id: string; label: string; short: string }>>> = {
   unanswered: [
-    { id: "oldest", label: "Paling lama menunggu" },
-    { id: "newest", label: "Paling baru" },
-    { id: "most", label: "Pesan terbanyak" },
+    { id: "newest", label: "Paling baru", short: "Terbaru" },
+    { id: "oldest", label: "Paling lama menunggu", short: "Terlama" },
+    { id: "most", label: "Pesan terbanyak", short: "Terbanyak" },
   ],
   all: [
-    { id: "recent", label: "Aktivitas terbaru" },
-    { id: "oldest", label: "Aktivitas terlama" },
-    { id: "name", label: "Nama A–Z" },
+    { id: "recent", label: "Aktivitas terbaru", short: "Terbaru" },
+    { id: "oldest", label: "Aktivitas terlama", short: "Terlama" },
+    { id: "name", label: "Nama A–Z", short: "Nama" },
   ],
 };
 const KINDS = [
@@ -61,8 +64,8 @@ const KINDS = [
 export function readListView(params: URLSearchParams): ListView {
   const raw = params.get("tab");
   const tab: Tab = raw === "all" || raw === "snoozed" ? raw : "unanswered";
-  const sorts = SORTS[tab] ?? [];
-  const sort = sorts.slice(1).find((x) => x.id === params.get("sort"))?.id ?? null;
+  const sorts = (SORTS[tab] ?? []).filter((x) => x.id !== DEFAULT_SORT[tab]);
+  const sort = sorts.find((x) => x.id === params.get("sort"))?.id ?? null;
   const k = params.get("kind");
   const kind = tab !== "unanswered" && (k === "dm" || k === "group") ? k : null;
   const late = tab === "unanswered" && params.get("late") === "1";
@@ -273,7 +276,7 @@ function ChatList({
     return <RowSkeletons />;
   }
   if (chats.length === 0) {
-    if (view.late || view.kind) return <Empty icon={<SlidersHorizontalIcon />}>Tidak ada chat yang cocok</Empty>;
+    if (view.late || view.kind) return <Empty icon={<FunnelSimpleIcon />}>Tidak ada chat yang cocok</Empty>;
     if (tab === "unanswered") return <Empty icon={<SealCheckIcon />}>Semua chat sudah dibalas</Empty>;
     if (tab === "snoozed") return <Empty icon={<BellSlashIcon />}>Tidak ada chat yang ditunda</Empty>;
     return <Empty icon={<ChatsCircleIcon />}>Belum ada chat</Empty>;
@@ -444,56 +447,79 @@ function SearchBox({ account, q }: { account: string; q: string }) {
 
 const MENU_ROW = "flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] outline-none data-highlighted:bg-tint";
 const MENU_LABEL = "px-2 pt-1.5 pb-1 text-xs font-medium text-subtle";
+// A ghost button that names what it sets: an icon, then the current choice.
+const TOOL = buttonClass("ghost", "md", "gap-1.5 px-2 text-label data-open:bg-tint data-open:text-text [&_svg]:text-subtle");
 
-function DisplayMenu({ account, view }: { account: string; view: ListView }) {
+function Check() {
+  return (
+    <MenuItemIndicator>
+      <CheckIcon className="size-3.5 text-subtle" />
+    </MenuItemIndicator>
+  );
+}
+
+function SortMenu({ view, go }: { view: ListView; go: (next: Partial<ListView>) => void }) {
   const sorts = SORTS[view.tab];
-  const go = (next: Partial<ListView>) => navigate(href(account, "", listQuery({ ...view, ...next })), { replace: true });
-  const changed = view.sort != null || view.kind != null || view.late;
+  if (!sorts) return null;
+  const current = sorts.find((o) => o.id === (view.sort ?? DEFAULT_SORT[view.tab])) ?? sorts[0]!;
   return (
     <Menu>
-      <MenuTrigger aria-label="Urutkan dan saring" className={buttonClass("ghost", "md", "relative w-8 px-0")}>
-        <SlidersHorizontalIcon />
-        {changed && <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-brand" />}
+      <MenuTrigger aria-label={`Urutkan: ${current.short}`} className={TOOL}>
+        <ArrowsDownUpIcon />
+        <span aria-hidden="true">{current.short}</span>
       </MenuTrigger>
       <MenuPopup align="end" className="w-56">
-        {sorts && (
-          <MenuRadioGroup value={view.sort ?? sorts[0]!.id} onValueChange={(v) => go({ sort: v === sorts[0]!.id ? null : (v as string) })}>
-            <MenuGroupLabel className={MENU_LABEL}>Urutkan</MenuGroupLabel>
-            {sorts.map((o) => (
+        <MenuRadioGroup value={current.id} onValueChange={(v) => go({ sort: v === DEFAULT_SORT[view.tab] ? null : (v as string) })}>
+          <MenuGroupLabel className={MENU_LABEL}>Urutkan</MenuGroupLabel>
+          {sorts.map((o) => (
+            <MenuRadioItem key={o.id} value={o.id} closeOnSelect className={MENU_ROW}>
+              <span className="flex-1">{o.label}</span>
+              <Check />
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function FilterMenu({ view, go }: { view: ListView; go: (next: Partial<ListView>) => void }) {
+  const active = (view.kind ? 1 : 0) + (view.late ? 1 : 0);
+  return (
+    <Menu>
+      <MenuTrigger aria-label={active > 0 ? `Filter, ${active} aktif` : "Filter"} className={clsx(TOOL, active > 0 && "text-text")}>
+        <FunnelSimpleIcon className={clsx(active > 0 && "text-brand!")} />
+        <span aria-hidden="true">Filter</span>
+        {active > 0 && (
+          <span aria-hidden="true" className="flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[11px] font-semibold text-white tabular-nums">
+            {active}
+          </span>
+        )}
+      </MenuTrigger>
+      <MenuPopup align="end" className="w-56">
+        {view.tab === "unanswered" ? (
+          <MenuCheckboxItem value="late" checked={view.late} onCheckedChange={(c) => go({ late: c })} closeOnSelect className={MENU_ROW}>
+            <span className="flex-1">Menunggu lebih dari 2 jam</span>
+            <Check />
+          </MenuCheckboxItem>
+        ) : (
+          <MenuRadioGroup value={view.kind ?? "any"} onValueChange={(v) => go({ kind: v === "any" ? null : (v as "dm" | "group") })}>
+            <MenuGroupLabel className={MENU_LABEL}>Jenis</MenuGroupLabel>
+            {KINDS.map((o) => (
               <MenuRadioItem key={o.id} value={o.id} closeOnSelect className={MENU_ROW}>
                 <span className="flex-1">{o.label}</span>
-                <MenuItemIndicator>
-                  <CheckIcon className="size-3.5 text-subtle" />
-                </MenuItemIndicator>
+                <Check />
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>
         )}
-        {view.tab !== "unanswered" && (
-          <>
-            {sorts && <MenuLine />}
-            <MenuRadioGroup value={view.kind ?? "any"} onValueChange={(v) => go({ kind: v === "any" ? null : (v as "dm" | "group") })}>
-              <MenuGroupLabel className={MENU_LABEL}>Jenis</MenuGroupLabel>
-              {KINDS.map((o) => (
-                <MenuRadioItem key={o.id} value={o.id} closeOnSelect className={MENU_ROW}>
-                  <span className="flex-1">{o.label}</span>
-                  <MenuItemIndicator>
-                    <CheckIcon className="size-3.5 text-subtle" />
-                  </MenuItemIndicator>
-                </MenuRadioItem>
-              ))}
-            </MenuRadioGroup>
-          </>
-        )}
-        {view.tab === "unanswered" && (
+        {active > 0 && (
           <>
             <MenuLine />
-            <MenuCheckboxItem value="late" checked={view.late} onCheckedChange={(c) => go({ late: c })} closeOnSelect className={MENU_ROW}>
-              <span className="flex-1">Menunggu lebih dari 2 jam</span>
-              <MenuItemIndicator>
-                <CheckIcon className="size-3.5 text-subtle" />
-              </MenuItemIndicator>
-            </MenuCheckboxItem>
+            <MenuItem onSelect={() => go({ kind: null, late: false })} className={clsx(MENU_ROW, "text-label [&_svg]:size-4 [&_svg]:text-subtle")}>
+              <XIcon />
+              Hapus filter
+            </MenuItem>
           </>
         )}
       </MenuPopup>
@@ -501,23 +527,18 @@ function DisplayMenu({ account, view }: { account: string; view: ListView }) {
   );
 }
 
-function FilterChips({ account, view }: { account: string; view: ListView }) {
+/** The active filters as chips, each with a way out. The sort shows on its own button instead. */
+function FilterChips({ view, go }: { view: ListView; go: (next: Partial<ListView>) => void }) {
   const chips = [
-    view.sort && { id: "sort", label: SORTS[view.tab]?.find((o) => o.id === view.sort)?.label, clear: { sort: null } },
     view.kind && { id: "kind", label: KINDS.find((o) => o.id === view.kind)?.label, clear: { kind: null } },
     view.late && { id: "late", label: "Menunggu > 2 jam", clear: { late: false } },
   ].filter(Boolean) as Array<{ id: string; label: string; clear: Partial<ListView> }>;
   if (chips.length === 0) return null;
   return (
-    <ul aria-label="Saringan aktif" className="flex flex-wrap gap-1.5 px-3 pt-2.5">
+    <ul aria-label="Filter aktif" className="flex flex-wrap gap-1.5 px-3 pt-2.5">
       {chips.map((c) => (
         <li key={c.id}>
-          <Button
-            size="sm"
-            aria-label={`Hapus ${c.label}`}
-            onClick={() => navigate(href(account, "", listQuery({ ...view, ...c.clear })), { replace: true })}
-            className="rounded-full pr-1.5 pl-2.5"
-          >
+          <Button size="sm" aria-label={`Hapus ${c.label}`} onClick={() => go(c.clear)} className="rounded-full pr-1.5 pl-2.5">
             {c.label}
             <XIcon className="size-3! text-subtle" />
           </Button>
@@ -526,6 +547,10 @@ function FilterChips({ account, view }: { account: string; view: ListView }) {
     </ul>
   );
 }
+
+// The line between the list and the thread. Its hit area is wider than the line; it lights up on hover (after a beat, so passing over doesn't flash), drag and focus.
+const SPLIT =
+  "relative z-10 w-px bg-hairline outline-none transition-colors duration-150 data-hovering:bg-brand data-hovering:delay-150 data-dragging:bg-brand data-dragging:delay-0 focus-visible:bg-brand focus-visible:outline-2 focus-visible:outline-brand data-disabled:pointer-events-none motion-reduce:transition-none";
 
 export function InboxView({
   account,
@@ -549,6 +574,10 @@ export function InboxView({
   const around = Number(params.get("around")) || null;
   const counts = account.counts;
   const back = q ? { q } : listQuery(view);
+  const go = (next: Partial<ListView>) => navigate(href(account.id, "", listQuery({ ...view, ...next })), { replace: true });
+  const wide = useMediaQuery("(min-width: 768px)");
+  const [split] = useState(createResizableController);
+  const listWidth = useFixedWidth(split, "inbox-list", wide);
 
   // J and K walk the list, as in Linear; after E or H the next chat opens (see TriageActions).
   const order = useRef<Chat[]>([]);
@@ -583,87 +612,109 @@ export function InboxView({
     for (const c of [list[at + 1], list[at - 1]]) if (c) prefetch(threadPath(account.id, c.id), 30_000);
   }, [chatId, account.id]);
 
-  return (
-    <div className="flex min-h-0 flex-1">
-      <section
-        aria-label="Daftar chat"
-        className={clsx("flex min-h-0 w-full flex-col border-hairline md:w-[22rem] md:shrink-0 md:border-r xl:w-[24rem]", chatId != null && "max-md:hidden")}
-      >
-        <PageHeader title="Inbox" icon={<TrayIcon />}>
-          {!q && <DisplayMenu account={account.id} view={view} />}
-        </PageHeader>
-        <div className="flex shrink-0 flex-col gap-1 px-3 pt-3">
-          <SearchBox account={account.id} q={q} />
-          {!q && (
-            <Tabs value={tab} onValueChange={(v) => v && navigate(href(account.id, "", listQuery({ tab: v as Tab, sort: null, kind: view.kind, late: false })))}>
-              <TabsList aria-label="Saring chat" className="relative -mx-3 mt-1 flex gap-4 border-b border-hairline px-4">
-                {TABS.map((t) => {
-                  const n = t.id === "unanswered" ? counts?.unanswered : t.id === "snoozed" ? counts?.snoozed : undefined;
-                  return (
-                    <TabsTab
-                      key={t.id}
-                      value={t.id}
-                      className="flex h-10 cursor-default items-center gap-1.5 text-[13px] font-[510] whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-selected:text-strong"
-                    >
-                      {t.label}
-                      {n != null && n > 0 && <span className="text-xs text-subtle tabular-nums">{compact(n)}</span>}
-                    </TabsTab>
-                  );
-                })}
-                <TabsIndicator className="absolute bottom-[-1px] left-0 h-0.5 w-(--active-tab-width) translate-x-(--active-tab-left) rounded-full bg-strong transition-[translate,width] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none" />
-              </TabsList>
-              {TABS.map((t) => (
-                <TabsPanel key={t.id} value={t.id} className="hidden" />
-              ))}
-            </Tabs>
-          )}
-        </div>
-        {!q && <FilterChips account={account.id} view={view} />}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {q.length >= 1 ? (
-            <SearchResults account={account.id} tz={tz} q={q} activeId={chatId} />
-          ) : (
-            <ChatList key={chatsPath(account.id, view)} account={account.id} tz={tz} view={view} activeId={chatId} onChats={setOrder} onStep={step} />
-          )}
-        </div>
-      </section>
-      <section aria-label="Chat" className={clsx("min-h-0 min-w-0 flex-1 flex-col", chatId == null ? "hidden md:flex" : "flex")}>
-        {chatId != null ? (
-          <PageBoundary key={chatId}>
-          <Suspense fallback={<ThreadLoading />}>
-          <ThreadView
-            key={`${chatId}:${around ?? ""}`}
-            account={account.id}
-            tz={tz}
-            chatId={chatId}
-            around={around}
-            backHref={href(account.id, "", back)}
-            newestHref={href(account.id, `chat/${chatId}`, back)}
-            onChanged={() => {
-              onChanged();
-              window.dispatchEvent(new Event("wa-hub:changed"));
-            }}
-            onAdvance={q ? undefined : advance}
-          />
-          </Suspense>
-          </PageBoundary>
-        ) : (
-          <div className="flex flex-1 items-center justify-center">
-            <Empty
-              icon={<ChatsCircleIcon />}
-              action={
-                <p className="flex items-center gap-1.5 text-xs text-subtle max-md:hidden">
-                  <Kbd>J</Kbd>
-                  <Kbd>K</Kbd>
-                  pindah chat
-                </p>
-              }
-            >
-              Pilih chat untuk membaca
-            </Empty>
-          </div>
+  const list = (
+    <section aria-label="Daftar chat" className="flex min-h-0 w-full flex-col">
+      <PageHeader title="Inbox" icon={<TrayIcon />}>
+        {!q && (
+          <>
+            <SortMenu view={view} go={go} />
+            <FilterMenu view={view} go={go} />
+          </>
         )}
-      </section>
-    </div>
+      </PageHeader>
+      <div className="flex shrink-0 flex-col gap-1 px-3 pt-3">
+        <SearchBox account={account.id} q={q} />
+        {!q && (
+          <Tabs value={tab} onValueChange={(v) => v && navigate(href(account.id, "", listQuery({ tab: v as Tab, sort: null, kind: view.kind, late: false })))}>
+            <TabsList aria-label="Saring chat" className="relative -mx-3 mt-1 flex gap-4 border-b border-hairline px-4">
+              {TABS.map((t) => {
+                const n = t.id === "unanswered" ? counts?.unanswered : t.id === "snoozed" ? counts?.snoozed : undefined;
+                return (
+                  <TabsTab
+                    key={t.id}
+                    value={t.id}
+                    className="flex h-10 cursor-default items-center gap-1.5 text-[13px] font-[510] whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-selected:text-strong"
+                  >
+                    {t.label}
+                    {n != null && n > 0 && <span className="text-xs text-subtle tabular-nums">{compact(n)}</span>}
+                  </TabsTab>
+                );
+              })}
+              <TabsIndicator className="absolute bottom-[-1px] left-0 h-0.5 w-(--active-tab-width) translate-x-(--active-tab-left) rounded-full bg-strong transition-[translate,width] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none" />
+            </TabsList>
+            {TABS.map((t) => (
+              <TabsPanel key={t.id} value={t.id} className="hidden" />
+            ))}
+          </Tabs>
+        )}
+      </div>
+      {!q && <FilterChips view={view} go={go} />}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {q.length >= 1 ? (
+          <SearchResults account={account.id} tz={tz} q={q} activeId={chatId} />
+        ) : (
+          <ChatList key={chatsPath(account.id, view)} account={account.id} tz={tz} view={view} activeId={chatId} onChats={setOrder} onStep={step} />
+        )}
+      </div>
+    </section>
+  );
+  const thread = (
+    <section aria-label="Chat" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {chatId != null ? (
+        <PageBoundary key={chatId}>
+        <Suspense fallback={<ThreadLoading />}>
+        <ThreadView
+          key={`${chatId}:${around ?? ""}`}
+          account={account.id}
+          tz={tz}
+          chatId={chatId}
+          around={around}
+          backHref={href(account.id, "", back)}
+          newestHref={href(account.id, `chat/${chatId}`, back)}
+          onChanged={() => {
+            onChanged();
+            window.dispatchEvent(new Event("wa-hub:changed"));
+          }}
+          onAdvance={q ? undefined : advance}
+        />
+        </Suspense>
+        </PageBoundary>
+      ) : (
+        <div className="flex flex-1 items-center justify-center">
+          <Empty
+            icon={<ChatsCircleIcon />}
+            action={
+              <p className="flex items-center gap-1.5 text-xs text-subtle max-md:hidden">
+                <Kbd>J</Kbd>
+                <Kbd>K</Kbd>
+                pindah chat
+              </p>
+            }
+          >
+            Pilih chat untuk membaca
+          </Empty>
+        </div>
+      )}
+    </section>
+  );
+
+  // Drag the line between the list and the thread to resize it; the width is kept for the next visit. Below md the same tree
+  // shows one pane at a time (so nothing remounts when the window crosses it), and the line is off.
+  return (
+    <Resizable aria-label="Tata letak inbox" autoSaveId="wa-hub:inbox" controller={split} disabled={!wide} onLayoutCommit={listWidth.remember} className="min-h-0 min-w-0 flex-1">
+      <ResizablePanel
+        id="inbox-list"
+        defaultSize="352px"
+        minSize="280px"
+        maxSize="560px"
+        className={clsx("flex min-h-0 min-w-0 max-md:grow! max-md:basis-full!", chatId != null && "max-md:hidden")}
+      >
+        {list}
+      </ResizablePanel>
+      <ResizableHandle aria-label="Ubah lebar daftar chat" className={clsx(SPLIT, "max-md:hidden")} />
+      <ResizablePanel id="inbox-thread" minSize="360px" className={clsx("flex min-h-0 min-w-0 max-md:grow! max-md:basis-full!", chatId == null && "max-md:hidden")}>
+        {thread}
+      </ResizablePanel>
+    </Resizable>
   );
 }

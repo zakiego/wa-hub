@@ -7,9 +7,13 @@ export type StatRange = (typeof STAT_RANGES)[number];
 
 export type ListView = { tab: Tab; sort: string | null; kind: "dm" | "group" | null; late: boolean };
 
+/** Each tab's order when the URL names none: the newest first. The API's own default for unanswered is the longest wait. */
+export const DEFAULT_SORT: Partial<Record<Tab, string>> = { unanswered: "newest", all: "recent" };
+
 export const chatsPath = (account: string, v: ListView) => {
   const qs = new URLSearchParams({ tab: v.tab, limit: "50" });
-  if (v.sort) qs.set("sort", v.sort);
+  const sort = v.sort ?? DEFAULT_SORT[v.tab];
+  if (sort) qs.set("sort", sort);
   if (v.kind) qs.set("kind", v.kind);
   if (v.late) qs.set("late", "1");
   return `/accounts/${account}/chats?${qs}`;
