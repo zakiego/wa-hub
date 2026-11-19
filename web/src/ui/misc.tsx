@@ -12,10 +12,13 @@ export function ChatAvatar({
   account,
   chat,
   size = 40,
+  className,
 }: {
   account: string;
   chat: Pick<Chat, "kind" | "title" | "savedName" | "profileName" | "waId" | "avatarKey">;
   size?: 28 | 32 | 40 | 64;
+  /** Responsive size classes; they replace `size`. */
+  className?: string;
 }) {
   const name = chatName(chat);
   const named = chat.kind === "dm" && (chat.savedName || chat.profileName);
@@ -23,8 +26,8 @@ export function ChatAvatar({
   return (
     <Avatar
       aria-hidden="true"
-      className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-recessed font-medium text-label select-none"
-      style={{ width: size, height: size, fontSize: size >= 64 ? 20 : size >= 40 ? 14 : 11 }}
+      className={clsx("relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-recessed font-medium text-label select-none", className)}
+      style={className ? undefined : { width: size, height: size, fontSize: size >= 64 ? 20 : size >= 40 ? 14 : 11 }}
     >
       {chat.avatarKey && <AvatarImage src={mediaUrl(account, chat.avatarKey)} alt="" loading="lazy" decoding="async" draggable={false} className="size-full object-cover" />}
       <AvatarFallback className="flex size-full items-center justify-center">
@@ -67,7 +70,7 @@ export function Toasts() {
       side="bottom"
       align="end"
       data-agent-hidden
-      className="fixed right-4 bottom-4 z-[60] h-(--toast-front-height) w-[min(340px,calc(100vw-2rem))] max-sm:right-4 max-sm:left-4 max-sm:w-auto"
+      className="fixed right-4 bottom-4 z-[60] h-(--toast-front-height) w-[min(340px,calc(100vw-2rem))] max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-sm:right-4 max-sm:left-4 max-sm:w-auto"
     >
       {() => (
         <Toast className="absolute inset-x-0 bottom-0 flex h-(--toast-height) translate-y-[calc(var(--toast-index)*-8px+var(--toast-swipe-y,0px))] scale-[calc(1-var(--toast-index)*0.05)] items-center gap-3 overflow-hidden rounded-xl bg-control px-4 py-3 text-sm shadow-[0_0_0_1px_var(--line),var(--shadow-lg)] transition-[translate,scale,opacity,height] duration-500 ease-toast select-none data-ending-style:opacity-0 data-starting-style:translate-y-[calc(100%+1rem)] motion-reduce:transition-opacity [&:not([data-front])]:h-(--toast-front-height)">

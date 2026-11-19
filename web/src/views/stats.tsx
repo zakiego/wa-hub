@@ -7,6 +7,7 @@ import { clsx } from "clsx";
 import { useState, type ReactNode } from "react";
 import { ChartCard, Sparkline, TimeChart, type Series } from "../components/charts.tsx";
 import { useResource } from "../lib/api.ts";
+import { useMediaQuery } from "../lib/hooks.ts";
 import { compact, duration, num, zoneLabel } from "../lib/format.ts";
 import { STAT_RANGES, statsPath, type StatRange } from "../lib/paths.ts";
 import { href, linkClick, navigate } from "../lib/router.ts";
@@ -207,33 +208,40 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
       return next;
     });
 
+  // On a phone the header has room for the title only, so the range gets its own full-width row under it.
+  const wideHeader = useMediaQuery("(min-width: 768px)");
+  const range = (
+    <SegmentedControl
+      aria-label="Rentang"
+      value={String(days)}
+      onValueChange={(v) => v && navigate(href(account.id, "stats", { days: v === "30" ? null : v }), { replace: true })}
+      className="relative isolate flex h-8 rounded-md bg-recessed p-0.5 max-md:h-9 max-md:w-full max-md:rounded-lg"
+    >
+      <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-0 -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) translate-x-(--segmented-control-indicator-left) rounded-[5px] bg-control shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] transition-[translate,width] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none" />
+      {STAT_RANGES.map((d) => (
+        <SegmentedControlItem
+          key={d}
+          value={String(d)}
+          className="h-7 cursor-default rounded-[5px] px-2 text-xs font-[510] whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-checked:text-strong max-md:h-8 max-md:flex-1 max-md:rounded-md max-md:text-[13px] sm:px-2.5"
+        >
+          {rangeLabel(d)}
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
+  );
+
   return (
     <>
       <PageHeader title="Statistik" icon={<ChartLineUpIcon />}>
-        <SegmentedControl
-          aria-label="Rentang"
-          value={String(days)}
-          onValueChange={(v) => v && navigate(href(account.id, "stats", { days: v === "30" ? null : v }), { replace: true })}
-          className="relative isolate flex h-8 rounded-md bg-recessed p-0.5"
-        >
-          <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-0 -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) translate-x-(--segmented-control-indicator-left) rounded-[5px] bg-control shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] transition-[translate,width] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none" />
-          {STAT_RANGES.map((d) => (
-            <SegmentedControlItem
-              key={d}
-              value={String(d)}
-              className="h-7 cursor-default rounded-[5px] px-2 text-xs font-[510] whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-checked:text-strong sm:px-2.5"
-            >
-              {rangeLabel(d)}
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
+        {wideHeader && range}
         <IconButton aria-label="Unduh CSV" disabled={!stats} onClick={() => stats && downloadCsv(account.id, stats)}>
           <DownloadSimpleIcon />
         </IconButton>
       </PageHeader>
 
+      {!wideHeader && <div className="shrink-0 border-b border-hairline px-4 py-2.5">{range}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-8">
+        <div className="mx-auto flex max-w-[1100px] flex-col gap-4 px-4 pt-4 pb-8 md:px-8 md:py-6">
           {res.error && !stats && (
             <Empty icon={<WarningCircleIcon />} action={<Button onClick={() => res.reload()}>Coba lagi</Button>}>
               {res.error.message}

@@ -1,5 +1,6 @@
 import { Button as BaseButton } from "@ui-sdk/react/button";
 import { Menu, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { createResizableController, Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { CaretUpDownIcon, ChartLineUpIcon, CheckIcon, DesktopIcon, MagnifyingGlassIcon, MoonIcon, PulseIcon, SidebarSimpleIcon, SunIcon, TrayIcon } from "@phosphor-icons/react";
@@ -13,26 +14,18 @@ import { setTheme, THEMES, useTheme, type Theme } from "./lib/theme.ts";
 import type { Account } from "./lib/types.ts";
 import { buttonClass, IconButton } from "./ui/button.tsx";
 import { Dot, Toasts } from "./ui/misc.tsx";
-import { Kbd, ShellContext } from "./ui/page.tsx";
-import { MenuPopup, Panel, Tip } from "./ui/popups.tsx";
+import { Kbd, Monogram, ShellContext } from "./ui/page.tsx";
+import { MenuPopup, Sheet, Tip } from "./ui/popups.tsx";
 
 const Palette = lazy(() => import("./components/palette.tsx").then((m) => ({ default: m.Palette })));
 
 export const healthTone = (a: Account) => (a.health.ok ? "ok" : a.health.socket === "parked" || a.health.error ? "bad" : "warn");
 
 export const PAGES = [
-  { view: "inbox", path: "", label: "Inbox", key: "i", icon: <TrayIcon /> },
-  { view: "stats", path: "stats", label: "Statistik", key: "s", icon: <ChartLineUpIcon /> },
-  { view: "status", path: "status", label: "Status", key: "t", icon: <PulseIcon /> },
+  { view: "inbox", path: "", label: "Inbox", key: "i", icon: <TrayIcon />, Icon: TrayIcon },
+  { view: "stats", path: "stats", label: "Statistik", key: "s", icon: <ChartLineUpIcon />, Icon: ChartLineUpIcon },
+  { view: "status", path: "status", label: "Status", key: "t", icon: <PulseIcon />, Icon: PulseIcon },
 ] as const;
-
-function Monogram({ label }: { label: string }) {
-  return (
-    <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-strong text-[11px] font-semibold text-canvas">
-      {label.slice(0, 1).toUpperCase()}
-    </span>
-  );
-}
 
 function AccountSwitcher({ accounts, current, route, collapsed }: { accounts: Account[]; current: Account; route: Route; collapsed?: boolean }) {
   const go = (id: string | null) => {
@@ -258,6 +251,119 @@ function Sidebar({
   );
 }
 
+/** The pages on a phone or tablet: one tap away at the bottom, where a thumb rests. Hidden while a chat fills a phone screen. */
+function BottomNav({ current, route, hidden }: { current: Account; route: Route; hidden: boolean }) {
+  const tone = healthTone(current);
+  const unanswered = current.counts?.unanswered ?? 0;
+  return (
+    <nav
+      aria-label="Halaman"
+      // Only one set of page links is on screen at a time, so agents see one "Status", not two.
+      data-agent-hidden={hidden || undefined}
+      className={clsx(
+        "grid shrink-0 grid-cols-3 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden",
+        route.view === "inbox" && route.chatId != null && "max-md:hidden",
+      )}
+    >
+      {PAGES.map((p) => {
+        const active = route.view === p.view;
+        // The badge and dot are read as a description, so the link's name stays the page's name.
+        const note = p.view === "inbox" && unanswered > 0 ? `${compact(unanswered)} belum dibalas` : p.view === "status" && tone !== "ok" ? HEALTH[tone] : undefined;
+        return (
+          <BaseButton
+            key={p.view}
+            render={<a href={href(current.id, p.path)} aria-current={active ? "page" : undefined} aria-description={note} />}
+            onPointerDown={() => warm(current.id, p.view)}
+            onClick={linkClick}
+            className={clsx(
+              "flex h-[54px] cursor-default flex-col items-center justify-center gap-1 text-[11px] leading-none font-[510] outline-none focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
+              active ? "text-strong" : "text-subtle",
+            )}
+          >
+            <span className="relative">
+              <p.Icon aria-hidden="true" weight={active ? "fill" : "regular"} className="size-6" />
+              {p.view === "inbox" && unanswered > 0 && (
+                <>
+                  {/* A dot, not a number: the inbox opens on Semua, and the count lives on the Belum dibalas tab. */}
+                  <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-brand ring-2 ring-surface" />
+                </>
+              )}
+              {p.view === "status" && tone !== "ok" && (
+                <>
+                  <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 flex rounded-full ring-2 ring-surface">
+                    <Dot tone={tone} />
+                  </span>
+                </>
+              )}
+            </span>
+            {p.label}
+          </BaseButton>
+        );
+      })}
+    </nav>
+  );
+}
+
+const THEME_SHORT: Record<Theme, string> = { system: "Sistem", light: "Terang", dark: "Gelap" };
+
+/** Accounts and theme on a phone or tablet, where the sidebar that holds them is gone. */
+function AccountSheet({ open, onOpenChange, accounts, current, route }: { open: boolean; onOpenChange: (o: boolean) => void; accounts: Account[]; current: Account; route: Route }) {
+  const theme = useTheme();
+  const view = route.view === "stats" ? "stats" : route.view === "status" ? "status" : "";
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title="Akun">
+      <ul className="flex flex-col gap-1 px-2">
+        {accounts.map((a) => {
+          const active = a.id === current.id;
+          return (
+            <li key={a.id}>
+              <BaseButton
+                render={<a href={href(a.id, view)} aria-current={active ? "page" : undefined} />}
+                onClick={(e) => {
+                  linkClick(e);
+                  onOpenChange(false);
+                }}
+                className={clsx(
+                  "flex min-h-13 cursor-default items-center gap-3 rounded-xl px-3 outline-none active:bg-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand",
+                  active && "bg-tint",
+                )}
+              >
+                <Monogram label={a.label} size={28} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="line-clamp-2 text-[15px] leading-5 font-[510] break-words text-strong">{a.label}</span>
+                  <span className="flex items-center gap-1.5 text-[13px] leading-[18px] text-subtle">
+                    <Dot tone={healthTone(a)} />
+                    {HEALTH[healthTone(a)]}
+                    {a.counts && a.counts.unanswered > 0 && <span className="tabular-nums"> · {compact(a.counts.unanswered)} belum dibalas</span>}
+                  </span>
+                </span>
+                <CheckIcon aria-hidden="true" weight="bold" className={clsx("size-4 shrink-0 text-strong", !active && "invisible")} />
+              </BaseButton>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mx-5 my-3 h-px bg-hairline" />
+      <div className="flex items-center justify-between gap-4 px-5 pb-2">
+        <span className="text-[15px] font-[510] text-text">Tema</span>
+        <SegmentedControl aria-label="Tema" value={theme} onValueChange={(v) => v && setTheme(v as Theme)} className="relative isolate flex h-9 rounded-lg bg-recessed p-0.5">
+          <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-0 -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) translate-x-(--segmented-control-indicator-left) rounded-md bg-control shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] transition-[translate,width] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none" />
+          {THEMES.map((t) => (
+            <SegmentedControlItem
+              key={t.id}
+              value={t.id}
+              className="flex h-8 cursor-default items-center gap-1.5 rounded-md px-2.5 text-[13px] font-[510] text-subtle outline-none focus-visible:outline-2 focus-visible:outline-brand data-checked:text-strong [&_svg]:size-4"
+            >
+              {THEME_ICON[t.id]}
+              {THEME_SHORT[t.id]}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      </div>
+    </Sheet>
+  );
+}
+
 // The sidebar's edge: invisible until hovered (after a beat), dragged or focused. Double-click or Enter collapses it.
 const EDGE =
   "relative z-10 w-px bg-transparent outline-none transition-colors duration-150 data-hovering:bg-brand data-hovering:delay-150 data-dragging:bg-brand data-dragging:delay-0 focus-visible:bg-brand focus-visible:outline-2 focus-visible:outline-brand motion-reduce:transition-none";
@@ -270,7 +376,7 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closes
 export function Shell({ accounts, current, route, children }: { accounts: Account[]; current: Account; route: Route; children: ReactNode }) {
   const [menu, setMenu] = useState(false);
   const [palette, setPalette] = useState(false);
-  const shell = useMemo(() => ({ openMenu: () => setMenu(true), openPalette: () => setPalette(true) }), []);
+  const shell = useMemo(() => ({ openMenu: () => setMenu(true), openPalette: () => setPalette(true), account: current.label }), [current.label]);
   const wide = useMediaQuery("(min-width: 1024px)");
   const [frame] = useState(createResizableController);
   const sidebarWidth = useFixedWidth(frame, "shell-sidebar", wide);
@@ -330,19 +436,19 @@ export function Shell({ accounts, current, route, children }: { accounts: Accoun
 
   return (
     <ShellContext.Provider value={shell}>
-      <div className="flex h-dvh overflow-hidden bg-canvas">
-        {/* One tree at every width, so the page never remounts at the breakpoint. Below lg the sidebar hides (the drawer takes over) and the edge is off. */}
+      <div className="flex h-dvh flex-col overflow-hidden bg-canvas lg:flex-row">
+        {/* One tree at every width, so the page never remounts at the breakpoint. Below lg the sidebar hides (the bottom bar takes over) and the edge is off. */}
         <Resizable
           aria-label="Tata letak"
           autoSaveId="wa-hub:shell"
           controller={frame}
           disabled={!wide}
           onLayoutCommit={sidebarWidth.remember}
-          className={clsx("min-w-0 flex-1", easing && "frame-easing")}
+          className={clsx("min-h-0 min-w-0 flex-1", easing && "frame-easing")}
         >
           <ResizablePanel id="shell-sidebar" defaultSize="232px" minSize="200px" maxSize="320px" collapsible collapsedSize="48px" className="min-w-0 overflow-hidden max-lg:hidden">
             {(s) => (
-              <aside aria-label="Sidebar" className="h-full">
+              <aside aria-label="Sidebar" data-agent-hidden={!wide || undefined} className="h-full">
                 <Sidebar accounts={accounts} current={current} route={route} collapsed={wide && s.collapsed} onToggle={toggleSidebar} onSearch={() => setPalette(true)} />
               </aside>
             )}
@@ -352,18 +458,8 @@ export function Shell({ accounts, current, route, children }: { accounts: Accoun
             {main}
           </ResizablePanel>
         </Resizable>
-        <Panel open={menu} onOpenChange={setMenu} side="left" title="Menu" className="bg-canvas!">
-          <Sidebar
-            accounts={accounts}
-            current={current}
-            route={route}
-            onNavigate={() => setMenu(false)}
-            onSearch={() => {
-              setMenu(false);
-              setPalette(true);
-            }}
-          />
-        </Panel>
+        <BottomNav current={current} route={route} hidden={wide} />
+        <AccountSheet open={menu} onOpenChange={setMenu} accounts={accounts} current={current} route={route} />
         <Toasts />
         {palette && (
           <Suspense>

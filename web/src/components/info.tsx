@@ -1,7 +1,7 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Timeline, TimelineDescription, TimelineItem, TimelineMarker, TimelineTime, TimelineTitle } from "@ui-sdk/react/timeline";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowSquareOutIcon, BellSlashIcon, CheckCircleIcon, CircleDashedIcon, CircleIcon, PlusIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, ArrowSquareOutIcon, BellSlashIcon, CheckCircleIcon, CircleDashedIcon, CircleIcon, PlusIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
 import { useState, type ReactNode } from "react";
 import { api, post } from "../lib/api.ts";
@@ -310,10 +310,12 @@ export function InfoBody({ account, chat, events, refs, tz, now, onEvents, onRef
 
 export function InfoHeader({ chat, onClose }: { chat: Chat; onClose: () => void }) {
   return (
-    <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline pr-2 pl-4 pt-[env(safe-area-inset-top)]">
-      <h2 className="flex-1 text-[13px] font-[590] text-strong">{infoTitle(chat)}</h2>
-      <IconButton aria-label="Tutup info" onClick={onClose}>
-        <XIcon />
+    <header className="box-content flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline pt-[env(safe-area-inset-top)] pr-2 pl-4 max-sm:gap-1 max-sm:pl-1.5">
+      <h2 className="flex-1 text-[13px] font-[590] text-strong max-sm:text-[17px]">{infoTitle(chat)}</h2>
+      {/* On a phone the panel is a whole page, so it closes with a back arrow on the left. */}
+      <IconButton aria-label="Tutup info" onClick={onClose} className="max-sm:order-first max-sm:size-10 max-sm:[&_svg]:size-5">
+        <ArrowLeftIcon className="sm:hidden" />
+        <XIcon className="max-sm:hidden" />
       </IconButton>
     </header>
   );
@@ -321,7 +323,7 @@ export function InfoHeader({ chat, onClose }: { chat: Chat; onClose: () => void 
 
 export function ChatInfo({ open, onOpenChange, ...props }: InfoProps & { open: boolean; onOpenChange: (o: boolean) => void }) {
   return (
-    <Panel open={open} onOpenChange={onOpenChange} title={infoTitle(props.chat)} className="w-[min(22rem,100vw)]!">
+    <Panel open={open} onOpenChange={onOpenChange} title={infoTitle(props.chat)} className="sm:w-[min(22rem,100vw)]!">
       <InfoHeader chat={props.chat} onClose={() => onOpenChange(false)} />
       <InfoBody {...props} />
     </Panel>

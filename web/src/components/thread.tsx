@@ -222,19 +222,19 @@ export function ThreadView({
   return (
     <div className="flex min-h-0 flex-1 bg-surface">
       <div className="relative flex min-w-0 flex-1 flex-col">
-        <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline px-2 pt-[env(safe-area-inset-top)] md:pr-3 md:pl-4">
-          <IconButton aria-label="Kembali ke daftar chat" className="md:hidden" render={<a href={backHref} />} onClick={linkClick}>
+        <header className="@container/head box-content flex h-[52px] shrink-0 items-center gap-1 border-b border-hairline pt-[env(safe-area-inset-top)] pr-3 pl-1.5 md:gap-2 md:pl-4">
+          <IconButton aria-label="Kembali ke daftar chat" className="size-10 md:hidden [&_svg]:size-5" render={<a href={backHref} />} onClick={linkClick}>
             <ArrowLeftIcon />
           </IconButton>
           {chat ? (
             <BaseButton
               onClick={toggleInfo}
               aria-label={`Info ${name}`}
-              className="-ml-1 flex min-w-0 flex-1 cursor-default items-center gap-2.5 rounded-md py-1 pr-2 pl-1 text-left outline-none focus-visible:outline-2 focus-visible:outline-brand md:flex-initial"
+              className="flex min-w-0 flex-1 cursor-default items-center gap-2.5 rounded-lg py-1 pr-2 pl-1 text-left outline-none active:bg-tint focus-visible:outline-2 focus-visible:outline-brand md:-ml-1 md:flex-initial md:active:bg-transparent"
             >
-              <ChatAvatar account={account} chat={chat} size={28} />
+              <ChatAvatar account={account} chat={chat} className="size-9 text-[13px] md:size-7 md:text-[11px]" />
               <span className="flex min-w-0 flex-col">
-                <span className="truncate text-[13px] leading-[18px] font-[590] text-strong">{name}</span>
+                <span className="truncate text-[15px] leading-5 font-[590] text-strong md:text-[13px] md:leading-[18px]">{name}</span>
                 {(sub || refs.length > 0) && (
                   <span className="truncate text-xs leading-4 text-subtle tabular-nums">
                     {[sub, ...refs.map((r) => `${r.system} ${r.ref}`)].filter(Boolean).join(" · ")}
@@ -249,7 +249,7 @@ export function ThreadView({
             </span>
           )}
           {chat && (
-            <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <div className="ml-auto flex shrink-0 items-center gap-2 md:gap-1.5">
               <TriageActions account={account} chat={chat} tz={tz} onChat={onChat} onAdvance={onAdvance} />
               <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line max-sm:hidden" />
               <IconButton aria-label="Info chat" aria-expanded={infoOpen} onClick={toggleInfo} className="max-sm:hidden aria-expanded:bg-tint aria-expanded:text-text">
@@ -266,7 +266,7 @@ export function ThreadView({
             setAtBottom(b.scrollHeight - b.scrollTop - b.clientHeight < 120);
           }}
           tabIndex={-1}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5 outline-none md:px-6"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 outline-none md:px-6 md:pb-5"
         >
           {!chat ? (
             <ThreadSkeleton />
@@ -320,7 +320,7 @@ export function ThreadView({
           <IconButton
             variant="secondary"
             aria-label="Ke pesan terbaru"
-            className="fade-in absolute right-4 bottom-14 z-20 rounded-full shadow-lg"
+            className="fade-in absolute right-4 bottom-14 z-20 rounded-full shadow-lg max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-md:size-10"
             onClick={() => {
               if (hasNewer) navigate(newestHref, { replace: true });
               else scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
@@ -330,14 +330,14 @@ export function ThreadView({
           </IconButton>
         )}
 
-        <footer className="flex min-h-11 shrink-0 items-center gap-2 border-t border-hairline px-4 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+        {/* Read only: replying happens in WhatsApp, so the footer says so and hands over in one tap. */}
+        <footer className="flex min-h-11 shrink-0 items-center gap-2 border-t border-hairline px-4 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] max-md:min-h-14 max-md:pt-2 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <LockSimpleIcon aria-hidden="true" className="size-3.5 shrink-0 text-placeholder" />
           <p className="min-w-0 flex-1 text-xs text-subtle">Hanya baca</p>
           {link && (
-            <Button size="sm" variant="ghost" render={<a href={link} target="_blank" rel="noreferrer noopener" />} className="text-label">
+            <Button size="md" render={<a href={link} target="_blank" rel="noreferrer noopener" />}>
               <WhatsappLogoIcon aria-hidden="true" />
-              <span className="max-sm:hidden">Buka di WhatsApp</span>
-              <span className="sm:hidden">Balas</span>
+              Balas di WhatsApp
             </Button>
           )}
         </footer>

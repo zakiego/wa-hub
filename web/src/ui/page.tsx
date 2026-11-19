@@ -1,23 +1,46 @@
-import { ListIcon } from "@phosphor-icons/react";
+import { Button as BaseButton } from "@ui-sdk/react/button";
 import { clsx } from "clsx";
 import { createContext, useContext, type ReactNode } from "react";
-import { IconButton } from "./button.tsx";
 
-export const ShellContext = createContext<{ openMenu: () => void; openPalette: () => void }>({
+export const ShellContext = createContext<{ openMenu: () => void; openPalette: () => void; account: string }>({
   openMenu: () => {},
   openPalette: () => {},
+  account: "",
 });
 
-export function PageHeader({ title, icon, children, className }: { title: ReactNode; icon?: ReactNode; children?: ReactNode; className?: string }) {
-  const { openMenu } = useContext(ShellContext);
+/** The account's first letter on a dark square: the account's mark in the sidebar, the switcher and the sheet. */
+export function Monogram({ label, size = 20 }: { label: string; size?: 20 | 24 | 28 }) {
   return (
-    <header className={clsx("flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline px-2 pt-[env(safe-area-inset-top)] md:px-4", className)}>
-      <IconButton aria-label="Buka menu" className="lg:hidden" onClick={openMenu}>
-        <ListIcon />
-      </IconButton>
+    <span
+      aria-hidden="true"
+      className="flex shrink-0 items-center justify-center bg-strong font-semibold text-canvas"
+      style={{ width: size, height: size, borderRadius: size >= 24 ? 7 : 5, fontSize: size >= 24 ? 12 : 11 }}
+    >
+      {label.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+/**
+ * The bar on top of a page. Below lg the sidebar is gone, so the account's mark sits on the left and opens the account sheet;
+ * the pages themselves live in the bottom bar.
+ */
+export function PageHeader({ title, icon, children, className }: { title: ReactNode; icon?: ReactNode; children?: ReactNode; className?: string }) {
+  const { openMenu, account } = useContext(ShellContext);
+  return (
+    <header className={clsx("box-content flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline pt-[env(safe-area-inset-top)] pr-2 pl-3 md:pr-3 md:pl-4", className)}>
+      {account && (
+        <BaseButton
+          aria-label="Akun"
+          onClick={openMenu}
+          className="-ml-1 flex size-9 shrink-0 cursor-default items-center justify-center rounded-lg outline-none active:bg-tint focus-visible:outline-2 focus-visible:outline-brand lg:hidden"
+        >
+          <Monogram label={account} size={24} />
+        </BaseButton>
+      )}
       {icon && <span className="text-subtle max-lg:hidden [&_svg]:size-4">{icon}</span>}
-      <h1 className="min-w-0 truncate text-[13px] font-[590] text-strong">{title}</h1>
-      {children && <div className="ml-auto flex min-w-0 items-center gap-1.5">{children}</div>}
+      <h1 className="min-w-0 truncate text-[17px] leading-6 font-[590] text-strong md:text-[13px] md:leading-5">{title}</h1>
+      {children && <div className="ml-auto flex min-w-0 items-center gap-1">{children}</div>}
     </header>
   );
 }

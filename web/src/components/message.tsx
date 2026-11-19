@@ -55,6 +55,26 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
   const mediaOnly = !!m.media && stored && !m.body && m.type !== "location";
   const overImage = mediaOnly && (m.media?.kind === "image" || m.media?.kind === "video");
   const sender = group && !out ? m.senderName : null;
+  // An edit with its first version keeps the time on the "Versi awal" row, so the body needs no room saved for it.
+  const history = !!m.editedAt && m.originalBody != null;
+  const meta = (
+    <span
+      className={clsx(
+        "flex items-center gap-1 text-[11px] leading-none whitespace-nowrap tabular-nums",
+        history ? "text-subtle" : "absolute right-2.5",
+        !history && (overImage ? "right-2! bottom-2 rounded-full bg-black/50 px-1.5 py-1 text-white" : "bottom-2 text-subtle"),
+      )}
+    >
+      {m.revokedAt && (
+        <span className="flex items-center gap-0.5 font-medium text-bad-text">
+          <ArrowUUpLeftIcon aria-hidden="true" className="size-3" />
+          Ditarik
+        </span>
+      )}
+      {m.editedAt && <span>Diedit</span>}
+      <time dateTime={new Date(m.sentAt).toISOString()}>{time(m.sentAt, tz)}</time>
+    </span>
+  );
   return (
     // Bubbles in a run keep a visible gap past their 1px ring; a new run gets 2x that or more.
     <div id={`m${m.id}`} className={clsx("flex scroll-mt-20 flex-col", out ? "items-end" : "items-start", first ? "mt-4" : "mt-1.5")}>
@@ -85,32 +105,21 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
           (m.body || !m.media) && (
             <p className="px-0.5 break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
               {m.body ? <Linkified text={m.body} /> : <span className="text-[13px] text-subtle italic">{m.revokedAt ? "Isi pesan tidak terekam" : typeLabel(m.type)}</span>}
-              <span aria-hidden="true" className={clsx("inline-block", m.revokedAt ? "w-28" : m.editedAt ? "w-20" : "w-10")} />
+              {!history && <span aria-hidden="true" className={clsx("inline-block", m.revokedAt ? "w-28" : m.editedAt ? "w-20" : "w-10")} />}
             </p>
           )
         )}
-        <span
-          className={clsx(
-            "absolute right-2.5 flex items-center gap-1 text-[11px] leading-none whitespace-nowrap tabular-nums",
-            overImage ? "right-2! bottom-2 rounded-full bg-black/50 px-1.5 py-1 text-white" : "bottom-2 text-subtle",
-          )}
-        >
-          {m.revokedAt && (
-            <span className="flex items-center gap-0.5 font-medium text-bad-text">
-              <ArrowUUpLeftIcon aria-hidden="true" className="size-3" />
-              Ditarik
-            </span>
-          )}
-          {m.editedAt && <span>Diedit</span>}
-          <time dateTime={new Date(m.sentAt).toISOString()}>{time(m.sentAt, tz)}</time>
-        </span>
+        {!history && meta}
         {!!m.media && !m.body && m.type !== "location" && !overImage && <span aria-hidden="true" className="h-3" />}
-        {m.editedAt && m.originalBody != null && (
-          <Collapsible className="flex flex-col items-start gap-1 px-0.5 pb-4">
-            <CollapsibleTrigger className="group flex min-h-6 cursor-default items-center gap-1 rounded text-xs text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand">
-              Versi awal
-              <CaretDownIcon aria-hidden="true" className="size-3 transition-transform duration-200 ease-out group-data-open:rotate-180 motion-reduce:transition-none" />
-            </CollapsibleTrigger>
+        {history && (
+          <Collapsible className="flex flex-col gap-1 px-0.5">
+            <span className="flex items-center justify-between gap-4">
+              <CollapsibleTrigger className="group flex min-h-6 cursor-default items-center gap-1 rounded text-xs text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand">
+                Versi awal
+                <CaretDownIcon aria-hidden="true" className="size-3 transition-transform duration-200 ease-out group-data-open:rotate-180 motion-reduce:transition-none" />
+              </CollapsibleTrigger>
+              {meta}
+            </span>
             <CollapsiblePanel className="disclose w-full">
               <p className="rounded-md bg-recessed px-2 py-1 text-[13px] break-words whitespace-pre-wrap text-label [overflow-wrap:anywhere]">
                 {m.originalBody || "(kosong)"}

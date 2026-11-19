@@ -43,7 +43,7 @@ export function Palette({ open, onOpenChange, accounts, current }: { open: boole
             <CommandInput
               aria-label="Cari halaman, chat atau perintah"
               placeholder="Cari halaman, chat atau perintah…"
-              className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-strong max-md:text-base outline-none placeholder:text-placeholder"
+              className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-strong max-md:text-[16px] outline-none placeholder:text-placeholder"
             />
             <Kbd>Esc</Kbd>
           </div>

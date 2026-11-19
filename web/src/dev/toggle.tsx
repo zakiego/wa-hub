@@ -13,7 +13,7 @@ export function DevDataToggle() {
   return (
     <div
       data-agent-hidden
-      style={{ position: "fixed", bottom: 12, left: "50%", transform: "translateX(-50%)", zIndex: 100, display: "flex", gap: 2, padding: 2, borderRadius: 8, background: "#e5e5e5", font: "12px system-ui", boxShadow: "0 1px 3px #0003" }}
+      style={{ position: "fixed", bottom: "calc(84px + env(safe-area-inset-bottom))", opacity: 0.85, left: "50%", transform: "translateX(-50%)", zIndex: 100, display: "flex", gap: 2, padding: 2, borderRadius: 8, background: "#e5e5e5", font: "12px system-ui", boxShadow: "0 1px 3px #0003" }}
     >
       {STATES.map((s) => (
         <button

@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import type { ComponentProps, ReactNode } from "react";
 
 const CONTROL =
-  "w-full rounded-lg bg-control px-3 text-sm text-text placeholder:text-placeholder ring-edge outline-none focus-visible:outline-2 focus-visible:outline-brand data-invalid:shadow-[0_0_0_1.5px_var(--bad)] max-md:text-base";
+  "w-full rounded-lg bg-control px-3 text-sm text-text placeholder:text-placeholder ring-edge outline-none focus-visible:outline-2 focus-visible:outline-brand data-invalid:shadow-[0_0_0_1.5px_var(--bad)] max-md:text-[16px]";
 
 export function Field({
   label,

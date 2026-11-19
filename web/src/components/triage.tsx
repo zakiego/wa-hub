@@ -16,7 +16,7 @@ type Change = { state: ChatState; until?: number };
 
 // The key shows inside the button, not in a tooltip: a tooltip on the same button would give agents two "Selesai".
 const KeyHint = ({ k }: { k: string }) => (
-  <span aria-hidden="true" className="-mr-1 ml-0.5 max-lg:hidden">
+  <span aria-hidden="true" className="-mr-1 ml-0.5 max-lg:hidden @max-[560px]/head:hidden">
     <Kbd>{k}</Kbd>
   </span>
 );
@@ -82,9 +82,9 @@ export function TriageActions({
 
   if (closed) {
     return (
-      <Button onClick={() => apply({ state: "open" })} aria-label="Buka lagi" aria-keyshortcuts="E" className="max-sm:w-8 max-sm:px-0">
+      <Button onClick={() => apply({ state: "open" })} aria-label="Buka lagi" aria-keyshortcuts="E" className="@max-[440px]/head:w-8 @max-[440px]/head:px-0 max-sm:size-9 max-sm:rounded-[10px] max-sm:[&_svg]:size-[18px]">
         <ArrowCounterClockwiseIcon aria-hidden="true" />
-        <span className="max-sm:sr-only">Buka lagi</span>
+        <span className="@max-[440px]/head:sr-only">Buka lagi</span>
         <KeyHint k="E" />
       </Button>
     );
@@ -111,9 +111,9 @@ export function TriageActions({
           if (p) return apply({ state: "snoozed", until: p.until }, true, byKey.current);
         }}
       >
-        <MenuTrigger shortcut="h" aria-label="Tunda" className={buttonClass("secondary", "md", "max-sm:w-8 max-sm:px-0")}>
+        <MenuTrigger shortcut="h" aria-label="Tunda" className={buttonClass("secondary", "md", "@max-[440px]/head:w-8 @max-[440px]/head:px-0 max-sm:size-9 max-sm:rounded-[10px] max-sm:[&_svg]:size-[18px]")}>
           <BellSlashIcon aria-hidden="true" />
-          <span className="max-sm:sr-only">Tunda</span>
+          <span className="@max-[440px]/head:sr-only">Tunda</span>
           <KeyHint k="H" />
         </MenuTrigger>
         <MenuPopup align="end" className={clsx(instant && "transition-none")}>
@@ -128,9 +128,9 @@ export function TriageActions({
           <MenuRow value="custom">Pilih waktu…</MenuRow>
         </MenuPopup>
       </Menu>
-      <Button onClick={() => apply({ state: "done" })} aria-label="Selesai" aria-keyshortcuts="E" className="max-sm:w-8 max-sm:px-0">
+      <Button onClick={() => apply({ state: "done" })} aria-label="Selesai" aria-keyshortcuts="E" className="@max-[440px]/head:w-8 @max-[440px]/head:px-0 max-sm:size-9 max-sm:rounded-[10px] max-sm:[&_svg]:size-[18px]">
         <CheckCircleIcon aria-hidden="true" className="text-ok" />
-        <span className="max-sm:sr-only">Selesai</span>
+        <span className="@max-[440px]/head:sr-only">Selesai</span>
         <KeyHint k="E" />
       </Button>
       <Modal open={custom} onOpenChange={setCustom} title="Tunda sampai">
