@@ -19,6 +19,7 @@ import (
 	"github.com/zakiego/wa-hub/internal/accounts"
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/httpapi"
+	"github.com/zakiego/wa-hub/internal/oauth"
 	"github.com/zakiego/wa-hub/internal/objects"
 	"github.com/zakiego/wa-hub/internal/queries"
 	"github.com/zakiego/wa-hub/internal/reader"
@@ -80,7 +81,11 @@ func servePort(getenv func(string) string) int {
 //	HOST                default 0.0.0.0
 //	LUMBUNG_URL         the engine's base URL. Unset: local files under DATA_DIR/<account>/.
 //	LUMBUNG_TOKEN_<ID>  per account, else the Docker secret /run/secrets/lumbung-token-<id>
-//	DATA_DIR            default /data, only used without LUMBUNG_URL
+//	DATA_DIR            default /data. Holds oauth.db, and the archives without LUMBUNG_URL
+//	WA_HUB_PUBLIC_URL   the origin MCP clients reach, like https://wa-hub.zakiego.com,
+//	                    for OAuth's metadata. Unset: taken from each request
+//	WA_HUB_OAUTH        off turns OAuth for /mcp off. It is on whenever Access
+//	                    (or the dev identity) is, since the consent page needs it
 func runServe(ctx context.Context, env serveEnv) int {
 	getenv := env.getenv
 	logger := log.New(env.out, "", 0)
@@ -116,6 +121,19 @@ func runServe(ctx context.Context, env serveEnv) int {
 	if acc == nil {
 		dev = getenv("WA_HUB_DEV_IDENTITY")
 	}
+	var store *oauth.Store
+	if (acc != nil || dev != "") && getenv("WA_HUB_OAUTH") != "off" {
+		dir := getenv("DATA_DIR")
+		if dir == "" {
+			dir = "/data"
+		}
+		store, err = oauth.Open(ctx, filepath.Join(dir, "oauth.db"))
+		if err != nil {
+			logger.Printf("[app] %v", err)
+			return 1
+		}
+		defer store.Close()
+	}
 	var web fs.FS
 	if dir := getenv("WA_HUB_WEB_DIR"); dir != "" {
 		if st, err := os.Stat(filepath.Join(dir, "index.html")); err == nil && !st.IsDir() {
@@ -129,6 +147,8 @@ func runServe(ctx context.Context, env serveEnv) int {
 		DevIdentity: dev,
 		Reader:      reader.FromEnv(getenv, nil),
 		Web:         web,
+		OAuth:       store,
+		PublicURL:   getenv("WA_HUB_PUBLIC_URL"),
 		Now:         nowMs,
 		Log:         func(l string) { logger.Println(l) },
 	})
@@ -168,6 +188,15 @@ func runServe(ctx context.Context, env serveEnv) int {
 	}
 	logger.Printf("[app] tokens: %s; access: %s", tokensSeen, accessState)
 	logger.Printf("[app] dashboard: %s", dashboard)
+	if store != nil {
+		pub := getenv("WA_HUB_PUBLIC_URL")
+		if pub == "" {
+			pub = "from each request"
+		}
+		logger.Printf("[app] oauth: on, public url %s", pub)
+	} else {
+		logger.Printf("[app] oauth: off")
+	}
 
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
