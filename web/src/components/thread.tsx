@@ -232,9 +232,9 @@ export function ThreadView({
               aria-label={`Info ${name}`}
               className="flex min-w-0 flex-1 cursor-default items-center gap-2.5 rounded-lg py-1 pr-2 pl-1 text-left outline-none active:bg-tint focus-visible:outline-2 focus-visible:outline-brand md:-ml-1 md:flex-initial md:active:bg-transparent"
             >
-              <ChatAvatar account={account} chat={chat} className="size-9 text-[13px] md:size-7 md:text-[11px]" />
+              <ChatAvatar account={account} chat={chat} className="size-9 text-sm md:size-7 md:text-2xs" />
               <span className="flex min-w-0 flex-col">
-                <span className="truncate text-[15px] leading-5 font-[590] text-strong md:text-[13px] md:leading-[18px]">{name}</span>
+                <span className="truncate text-lg leading-5 font-[590] text-strong md:text-sm md:leading-[18px]">{name}</span>
                 {(sub || refs.length > 0) && (
                   <span className="truncate text-xs leading-4 text-subtle tabular-nums">
                     {[sub, ...refs.map((r) => `${r.system} ${r.ref}`)].filter(Boolean).join(" · ")}
@@ -281,7 +281,7 @@ export function ThreadView({
                 )}
                 {!hasOlder && messages.length > 0 && <p className="text-xs text-subtle">Awal percakapan yang tersimpan</p>}
               </div>
-              {messages.length === 0 && <p className="py-10 text-center text-[13px] text-subtle">Belum ada pesan</p>}
+              {messages.length === 0 && <p className="py-10 text-center text-sm text-subtle">Belum ada pesan</p>}
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
                 const next = messages[i + 1];

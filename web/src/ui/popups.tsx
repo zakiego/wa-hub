@@ -50,7 +50,7 @@ export function Tip({
       <TooltipContent
         side={side}
         sideOffset={8}
-        className={clsx("popup z-50 max-w-72 rounded-md px-2.5 py-1.5 text-[13px]", SURFACE)}
+        className={clsx("popup z-50 max-w-72 rounded-md px-2.5 py-1.5 text-sm", SURFACE)}
       >
         {label}
       </TooltipContent>
@@ -132,7 +132,7 @@ export function Sheet({
       <DrawerBackdrop className="fixed inset-0 size-full bg-(--sheet-scrim)" />
       <DrawerContent className="flex max-h-[85dvh] w-screen flex-col overflow-hidden rounded-t-2xl bg-surface pb-[max(0.75rem,env(safe-area-inset-bottom))] outline-none shadow-[0_0_0_1px_var(--line),var(--shadow-lg)] md:mx-auto md:max-w-md">
         <span aria-hidden="true" className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-fill" />
-        <DrawerTitle className="px-5 pt-3 pb-2 text-[15px] font-[590] text-strong">{title}</DrawerTitle>
+        <DrawerTitle className="px-5 pt-3 pb-2 text-lg font-[590] text-strong">{title}</DrawerTitle>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
       </DrawerContent>
     </Drawer>

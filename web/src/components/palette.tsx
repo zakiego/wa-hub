@@ -15,7 +15,7 @@ const THEME_ICON: Record<Theme, ReactNode> = { system: <DesktopIcon />, light: <
 
 const GROUP_LABEL = "px-2 pt-2 pb-1 text-xs font-medium text-subtle";
 const ITEM =
-  "flex h-9 cursor-default items-center gap-2.5 rounded-md px-2 text-[13px] text-text outline-none data-highlighted:bg-tint data-disabled:opacity-50 [&_[data-slot=command-item-icon]]:text-subtle [&_svg]:size-4";
+  "flex h-9 cursor-default items-center gap-2.5 rounded-md px-2 text-sm text-text outline-none data-highlighted:bg-tint data-disabled:opacity-50 [&_[data-slot=command-item-icon]]:text-subtle [&_svg]:size-4";
 
 /** ⌘K: jump to a page, a chat, an account or a theme. */
 export function Palette({ open, onOpenChange, accounts, current }: { open: boolean; onOpenChange: (open: boolean) => void; accounts: Account[]; current: Account }) {
@@ -43,11 +43,11 @@ export function Palette({ open, onOpenChange, accounts, current }: { open: boole
             <CommandInput
               aria-label="Cari halaman, chat atau perintah"
               placeholder="Cari halaman, chat atau perintah…"
-              className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-strong max-md:text-[16px] outline-none placeholder:text-placeholder"
+              className="h-full min-w-0 flex-1 bg-transparent text-lg text-strong max-md:text-base outline-none placeholder:text-placeholder"
             />
             <Kbd>Esc</Kbd>
           </div>
-          <CommandEmpty className="hidden px-4 py-10 text-center text-[13px] text-subtle data-empty:block">Tidak ada yang cocok</CommandEmpty>
+          <CommandEmpty className="hidden px-4 py-10 text-center text-sm text-subtle data-empty:block">Tidak ada yang cocok</CommandEmpty>
           <CommandList className="min-h-0 overflow-y-auto overscroll-contain p-1.5">
             <CommandGroup>
               <CommandGroupLabel className={GROUP_LABEL}>Buka</CommandGroupLabel>
@@ -88,7 +88,7 @@ export function Palette({ open, onOpenChange, accounts, current }: { open: boole
                   <CommandGroupLabel className={GROUP_LABEL}>Ganti akun</CommandGroupLabel>
                   {accounts.map((a) => (
                     <CommandItem key={a.id} value={`account:${a.id}`} disabled={a.id === current.id} className={ITEM}>
-                      <span aria-hidden="true" className="flex size-4 items-center justify-center rounded-[4px] bg-strong text-[10px] font-semibold text-canvas">
+                      <span aria-hidden="true" className="flex size-4 items-center justify-center rounded-[4px] bg-strong text-2xs font-semibold text-canvas">
                         {a.label.slice(0, 1).toUpperCase()}
                       </span>
                       <span className="flex-1">{a.label}</span>

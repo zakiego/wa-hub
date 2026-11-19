@@ -42,7 +42,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 /** One property, label left and value right, as in Linear's issue sidebar. */
 function Prop({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-[13px]">
+    <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-sm">
       <dt className="text-subtle">{label}</dt>
       <dd className="flex min-w-0 items-center gap-1.5 text-text [&_svg]:size-3.5 [&_svg]:shrink-0">{children}</dd>
     </div>
@@ -120,7 +120,7 @@ function Refs({ account, chat, refs, onRefs }: { account: string; chat: Chat; re
       {refs.length > 0 && (
         <ul className="-mx-1.5 flex flex-col">
           {refs.map((r) => (
-            <li key={r.id} className="group flex min-h-8 items-center gap-2 rounded-md px-1.5 text-[13px] hover:bg-tint">
+            <li key={r.id} className="group flex min-h-8 items-center gap-2 rounded-md px-1.5 text-sm hover:bg-tint">
               <span className="max-w-[45%] shrink-0 truncate font-mono text-xs text-subtle">{r.system}</span>
               {r.url ? (
                 <a href={r.url} target="_blank" rel="noreferrer noopener" className="flex min-w-0 items-center gap-1 text-text outline-none hover:text-strong focus-visible:outline-2 focus-visible:outline-brand">
@@ -151,7 +151,7 @@ function Refs({ account, chat, refs, onRefs }: { account: string; chat: Chat; re
           ))}
         </ul>
       )}
-      {refs.length === 0 && !open && <p className="text-[13px] text-subtle">Belum ada</p>}
+      {refs.length === 0 && !open && <p className="text-sm text-subtle">Belum ada</p>}
       <CollapsiblePanel className="disclose">
         <form
           className="flex flex-col gap-3 pt-1"
@@ -162,14 +162,14 @@ function Refs({ account, chat, refs, onRefs }: { account: string; chat: Chat; re
         >
           <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2">
             <Field label="Sistem">
-              <Input required value={system} onValueChange={setSystem} placeholder="vorneo" pattern="[a-z0-9][a-z0-9_\-]{0,39}" autoCapitalize="off" className="h-8 text-[13px]" />
+              <Input required value={system} onValueChange={setSystem} placeholder="vorneo" pattern="[a-z0-9][a-z0-9_\-]{0,39}" autoCapitalize="off" className="h-8 text-sm" />
             </Field>
             <Field label="Ref">
-              <Input required value={ref} onValueChange={setRef} placeholder="D-1024" maxLength={200} className="h-8 text-[13px]" />
+              <Input required value={ref} onValueChange={setRef} placeholder="D-1024" maxLength={200} className="h-8 text-sm" />
             </Field>
           </div>
           <Field label="Tautan (opsional)" error={error}>
-            <Input type="url" value={url} onValueChange={setUrl} placeholder="https://…" className="h-8 text-[13px]" />
+            <Input type="url" value={url} onValueChange={setUrl} placeholder="https://…" className="h-8 text-sm" />
           </Field>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
@@ -212,7 +212,7 @@ function Notes({ account, chat, events, tz, onEvents }: { account: string; chat:
                     {stamp(e.createdAt, now, tz)}
                   </TimelineTime>
                 </TimelineDescription>
-                <TimelineTitle className="text-[13px] leading-5 break-words whitespace-pre-wrap text-text [overflow-wrap:anywhere]">{eventTitle(e, now, tz)}</TimelineTitle>
+                <TimelineTitle className="text-sm leading-5 break-words whitespace-pre-wrap text-text [overflow-wrap:anywhere]">{eventTitle(e, now, tz)}</TimelineTitle>
               </TimelineItem>
             ) : (
               <TimelineItem key={e.id} className="flex min-w-0 items-baseline gap-2 px-1 text-xs text-subtle">
@@ -247,7 +247,7 @@ function Notes({ account, chat, events, tz, onEvents }: { account: string; chat:
             submitShortcut="mod+enter"
             onSubmit={() => void save()}
             placeholder="Tulis catatan…"
-            className="min-h-16 text-[13px]"
+            className="min-h-16 text-sm"
           />
         </Field>
         <Button type="submit" size="sm" className="self-end" disabled={!text.trim()}>
@@ -311,7 +311,7 @@ export function InfoBody({ account, chat, events, refs, tz, now, onEvents, onRef
 export function InfoHeader({ chat, onClose }: { chat: Chat; onClose: () => void }) {
   return (
     <header className="box-content flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline pt-[env(safe-area-inset-top)] pr-2 pl-4 max-sm:gap-1 max-sm:pl-1.5">
-      <h2 className="flex-1 text-[13px] font-[590] text-strong max-sm:text-[17px]">{infoTitle(chat)}</h2>
+      <h2 className="flex-1 text-sm font-[590] text-strong max-sm:text-xl">{infoTitle(chat)}</h2>
       {/* On a phone the panel is a whole page, so it closes with a back arrow on the left. */}
       <IconButton aria-label="Tutup info" onClick={onClose} className="max-sm:order-first max-sm:size-10 max-sm:[&_svg]:size-5">
         <ArrowLeftIcon className="sm:hidden" />

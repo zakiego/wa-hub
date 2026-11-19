@@ -119,11 +119,11 @@ function DayTable({ series }: { series: DaySeries[] }) {
   });
   return (
     <section aria-labelledby="per-hari" className="overflow-hidden rounded-lg bg-surface ring-edge">
-      <h2 id="per-hari" className="border-b border-hairline px-4 py-3 text-[13px] font-[590] text-strong md:px-5">
+      <h2 id="per-hari" className="border-b border-hairline px-4 py-3 text-sm font-[590] text-strong md:px-5">
         Per hari
       </h2>
       <div className="overflow-x-auto md:max-h-[26rem] md:overflow-y-auto">
-        <table className="w-full text-[13px] tabular-nums">
+        <table className="w-full text-sm tabular-nums">
           <thead className="z-[1] md:sticky md:top-0 bg-elevated text-left text-xs text-subtle shadow-[0_1px_0_var(--hairline)]">
             <tr>
               {COLUMNS.map((c, i) => {
@@ -222,7 +222,7 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
         <SegmentedControlItem
           key={d}
           value={String(d)}
-          className="h-7 cursor-default rounded-[5px] px-2 text-xs font-[510] whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-checked:text-strong max-md:h-8 max-md:flex-1 max-md:rounded-md max-md:text-[13px] sm:px-2.5"
+          className="h-7 cursor-default rounded-[5px] px-2 text-xs font-[510] whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-checked:text-strong max-md:h-8 max-md:flex-1 max-md:rounded-md max-md:text-sm sm:px-2.5"
         >
           {rangeLabel(d)}
         </SegmentedControlItem>
@@ -293,7 +293,7 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
                 <BaseButton
                   render={<a href={href(account.id, "", { tab: "unanswered", late: 1 })} />}
                   onClick={linkClick}
-                  className="flex w-fit cursor-default items-center gap-2 rounded-md px-1 text-[13px] text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
+                  className="flex w-fit cursor-default items-center gap-2 rounded-md px-1 text-sm text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
                 >
                   <HourglassMediumIcon aria-hidden="true" weight="fill" className="size-4 text-warn" />
                   <span>

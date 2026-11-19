@@ -49,6 +49,25 @@
   color-scheme: dark;
 }
 
+/* One type scale in rem, read off a 14px root on wider screens: 11, 12, 13, 14, 15, 17 and 24px. Phones get a 16px root
+   (below), so every size and the rem spacing step up together instead of staying desk-sized in the hand. */
+@theme {
+  --text-2xs: 0.7857rem;
+  --text-2xs--line-height: calc(15 / 11);
+  --text-xs: 0.8571rem;
+  --text-xs--line-height: calc(16 / 12);
+  --text-sm: 0.9286rem;
+  --text-sm--line-height: calc(20 / 13);
+  --text-base: 1rem;
+  --text-base--line-height: calc(21 / 14);
+  --text-lg: 1.0714rem;
+  --text-lg--line-height: calc(22 / 15);
+  --text-xl: 1.2143rem;
+  --text-xl--line-height: calc(24 / 17);
+  --text-2xl: 1.7143rem;
+  --text-2xl--line-height: calc(30 / 24);
+}
+
 @theme inline {
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -99,6 +118,11 @@
     letter-spacing: -0.01em;
     font-size: 14px;
     line-height: 1.5;
+  }
+  @media (max-width: 767px) {
+    html {
+      font-size: 16px;
+    }
   }
   body {
     background: var(--canvas);

@@ -43,7 +43,7 @@ function AccountSwitcher({ accounts, current, route, collapsed }: { accounts: Ac
         )}
       >
         <Monogram label={current.label} />
-        <span className={clsx("min-w-0 truncate text-[13px] font-[590] text-strong", collapsed && "sr-only")}>
+        <span className={clsx("min-w-0 truncate text-sm font-[590] text-strong", collapsed && "sr-only")}>
           <SelectValue />
         </span>
         {!collapsed && <CaretUpDownIcon aria-hidden="true" className="size-3 shrink-0 text-subtle" />}
@@ -57,7 +57,7 @@ function AccountSwitcher({ accounts, current, route, collapsed }: { accounts: Ac
             key={a.id}
             value={a.id}
             label={a.label}
-            className="flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] outline-none data-highlighted:bg-tint"
+            className="flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-sm outline-none data-highlighted:bg-tint"
           >
             <Monogram label={a.label} />
             <span className="min-w-0 flex-1 truncate">{a.label}</span>
@@ -96,7 +96,7 @@ function NavLink({
         onNavigate?.();
       }}
       className={clsx(
-        "group relative flex h-[30px] cursor-default items-center gap-2 rounded-md px-2 text-[13px] font-[510] outline-none focus-visible:outline-2 focus-visible:outline-brand",
+        "group relative flex h-[30px] cursor-default items-center gap-2 rounded-md px-2 text-sm font-[510] outline-none focus-visible:outline-2 focus-visible:outline-brand",
         active ? "bg-recessed text-strong" : "text-label hover:bg-tint hover:text-text",
         collapsed && "w-8 justify-center px-0",
         "[&_svg]:size-4 [&_svg]:shrink-0",
@@ -152,7 +152,7 @@ function ThemeMenu() {
               key={t.id}
               value={t.id}
               closeOnSelect
-              className="flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] outline-none data-highlighted:bg-tint [&_svg]:size-4"
+              className="flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-sm outline-none data-highlighted:bg-tint [&_svg]:size-4"
             >
               <span className="text-subtle">{THEME_ICON[t.id]}</span>
               <span className="flex-1">{t.label}</span>
@@ -276,7 +276,7 @@ function BottomNav({ current, route, hidden }: { current: Account; route: Route;
             onPointerDown={() => warm(current.id, p.view)}
             onClick={linkClick}
             className={clsx(
-              "flex h-[54px] cursor-default flex-col items-center justify-center gap-1 text-[11px] leading-none font-[510] outline-none focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
+              "flex h-[54px] cursor-default flex-col items-center justify-center gap-1 text-2xs leading-none font-[510] outline-none focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
               active ? "text-strong" : "text-subtle",
             )}
           >
@@ -330,8 +330,8 @@ function AccountSheet({ open, onOpenChange, accounts, current, route }: { open: 
               >
                 <Monogram label={a.label} size={28} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="line-clamp-2 text-[15px] leading-5 font-[510] break-words text-strong">{a.label}</span>
-                  <span className="flex items-center gap-1.5 text-[13px] leading-[18px] text-subtle">
+                  <span className="line-clamp-2 text-lg leading-5 font-[510] break-words text-strong">{a.label}</span>
+                  <span className="flex items-center gap-1.5 text-sm leading-[18px] text-subtle">
                     <Dot tone={healthTone(a)} />
                     {HEALTH[healthTone(a)]}
                     {a.counts && a.counts.unanswered > 0 && <span className="tabular-nums"> · {compact(a.counts.unanswered)} belum dibalas</span>}
@@ -345,14 +345,14 @@ function AccountSheet({ open, onOpenChange, accounts, current, route }: { open: 
       </ul>
       <div className="mx-5 my-3 h-px bg-hairline" />
       <div className="flex items-center justify-between gap-4 px-5 pb-2">
-        <span className="text-[15px] font-[510] text-text">Tema</span>
+        <span className="text-lg font-[510] text-text">Tema</span>
         <SegmentedControl aria-label="Tema" value={theme} onValueChange={(v) => v && setTheme(v as Theme)} className="relative isolate flex h-9 rounded-lg bg-recessed p-0.5">
           <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-0 -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) translate-x-(--segmented-control-indicator-left) rounded-md bg-control shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] transition-[translate,width] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none" />
           {THEMES.map((t) => (
             <SegmentedControlItem
               key={t.id}
               value={t.id}
-              className="flex h-8 cursor-default items-center gap-1.5 rounded-md px-2.5 text-[13px] font-[510] text-subtle outline-none focus-visible:outline-2 focus-visible:outline-brand data-checked:text-strong [&_svg]:size-4"
+              className="flex h-8 cursor-default items-center gap-1.5 rounded-md px-2.5 text-sm font-[510] text-subtle outline-none focus-visible:outline-2 focus-visible:outline-brand data-checked:text-strong [&_svg]:size-4"
             >
               {THEME_ICON[t.id]}
               {THEME_SHORT[t.id]}

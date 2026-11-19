@@ -39,7 +39,7 @@ export function PageHeader({ title, icon, children, className }: { title: ReactN
         </BaseButton>
       )}
       {icon && <span className="text-subtle max-lg:hidden [&_svg]:size-4">{icon}</span>}
-      <h1 className="min-w-0 truncate text-[17px] leading-6 font-[590] text-strong md:text-[13px] md:leading-5">{title}</h1>
+      <h1 className="min-w-0 truncate text-xl leading-6 font-[590] text-strong md:text-sm md:leading-5">{title}</h1>
       {children && <div className="ml-auto flex min-w-0 items-center gap-1">{children}</div>}
     </header>
   );
@@ -47,7 +47,7 @@ export function PageHeader({ title, icon, children, className }: { title: ReactN
 
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] px-1 font-sans text-[11px] font-medium text-subtle shadow-[0_0_0_1px_var(--line)]">
+    <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] px-1 font-sans text-2xs font-medium text-subtle shadow-[0_0_0_1px_var(--line)]">
       {children}
     </kbd>
   );

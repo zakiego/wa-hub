@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import type { ComponentProps, ReactNode } from "react";
 
 const CONTROL =
-  "w-full rounded-lg bg-control px-3 text-sm text-text placeholder:text-placeholder ring-edge outline-none focus-visible:outline-2 focus-visible:outline-brand data-invalid:shadow-[0_0_0_1.5px_var(--bad)] max-md:text-[16px]";
+  "w-full rounded-lg bg-control px-3 text-sm text-text placeholder:text-placeholder ring-edge outline-none focus-visible:outline-2 focus-visible:outline-brand data-invalid:shadow-[0_0_0_1.5px_var(--bad)] max-md:text-base";
 
 export function Field({
   label,
@@ -17,9 +17,9 @@ export function Field({
 }: Omit<ComponentProps<typeof BaseField>, "children"> & { label: string; hideLabel?: boolean; error?: string | null; children: ReactNode }) {
   return (
     <BaseField {...rest} invalid={error ? true : undefined} className={clsx("flex flex-col gap-2", className as string)}>
-      <FieldLabel className={hideLabel ? "sr-only" : "text-[13px] font-medium text-text"}>{label}</FieldLabel>
+      <FieldLabel className={hideLabel ? "sr-only" : "text-sm font-medium text-text"}>{label}</FieldLabel>
       {children}
-      {error && <FieldError match className="text-[13px] text-bad-text">{error}</FieldError>}
+      {error && <FieldError match className="text-sm text-bad-text">{error}</FieldError>}
     </BaseField>
   );
 }

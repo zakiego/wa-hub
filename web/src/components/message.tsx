@@ -60,7 +60,7 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
   const meta = (
     <span
       className={clsx(
-        "flex items-center gap-1 text-[11px] leading-none whitespace-nowrap tabular-nums",
+        "flex items-center gap-1 text-2xs leading-none whitespace-nowrap tabular-nums",
         history ? "text-subtle" : "absolute right-2.5",
         !history && (overImage ? "right-2! bottom-2 rounded-full bg-black/50 px-1.5 py-1 text-white" : "bottom-2 text-subtle"),
       )}
@@ -80,7 +80,7 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
     <div id={`m${m.id}`} className={clsx("flex scroll-mt-20 flex-col", out ? "items-end" : "items-start", first ? "mt-4" : "mt-1.5")}>
       <div
         className={clsx(
-          "relative flex max-w-[min(85%,34rem)] min-w-0 flex-col gap-1 rounded-[14px] px-3 pt-1.5 pb-1.5 text-sm leading-5 text-text md:max-w-[min(75%,34rem)]",
+          "relative flex max-w-[min(85%,34rem)] min-w-0 flex-col gap-1 rounded-[14px] px-3 pt-1.5 pb-1.5 text-base leading-[1.45] text-text md:max-w-[min(75%,34rem)]",
           out ? "bg-bubble-out" : "bg-elevated shadow-[0_0_0_1px_var(--line)]",
           // Joined edges of a run go square-ish, so a run reads as one block.
           out ? [!first && "rounded-tr-[5px]", !last && "rounded-br-[5px]"] : [!first && "rounded-tl-[5px]", !last && "rounded-bl-[5px]"],
@@ -90,7 +90,7 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
       >
         {sender && first && <span className={clsx("truncate text-xs font-medium text-label", mediaOnly ? "px-2 pt-0.5" : "px-0.5")}>{sender}</span>}
         {m.quoted && (
-          <span className="flex flex-col gap-0.5 rounded-md border-l-2 border-inactive bg-tint px-2 py-1 text-[13px] text-label">
+          <span className="flex flex-col gap-0.5 rounded-md border-l-2 border-inactive bg-tint px-2 py-1 text-sm text-label">
             <span className="text-xs font-medium text-text">{m.quoted.direction === "out" ? "Kamu" : group ? "Anggota" : theirName}</span>
             <span className="line-clamp-3 break-words [overflow-wrap:anywhere]">{m.quoted.body ?? (m.quoted.type ? typeLabel(m.quoted.type) : "Pesan sebelumnya")}</span>
           </span>
@@ -104,7 +104,7 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
         ) : (
           (m.body || !m.media) && (
             <p className="px-0.5 break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {m.body ? <Linkified text={m.body} /> : <span className="text-[13px] text-subtle italic">{m.revokedAt ? "Isi pesan tidak terekam" : typeLabel(m.type)}</span>}
+              {m.body ? <Linkified text={m.body} /> : <span className="text-sm text-subtle italic">{m.revokedAt ? "Isi pesan tidak terekam" : typeLabel(m.type)}</span>}
               {!history && <span aria-hidden="true" className={clsx("inline-block", m.revokedAt ? "w-28" : m.editedAt ? "w-20" : "w-10")} />}
             </p>
           )
@@ -121,7 +121,7 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
               {meta}
             </span>
             <CollapsiblePanel className="disclose w-full">
-              <p className="rounded-md bg-recessed px-2 py-1 text-[13px] break-words whitespace-pre-wrap text-label [overflow-wrap:anywhere]">
+              <p className="rounded-md bg-recessed px-2 py-1 text-sm break-words whitespace-pre-wrap text-label [overflow-wrap:anywhere]">
                 {m.originalBody || "(kosong)"}
               </p>
             </CollapsiblePanel>
@@ -136,7 +136,7 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
                 role="img"
                 aria-label={r.emoji}
                 tabIndex={0}
-                className="rounded-full bg-control px-1.5 text-[13px] leading-[22px] shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] outline-none focus-visible:outline-2 focus-visible:outline-brand"
+                className="rounded-full bg-control px-1.5 text-sm leading-[22px] shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] outline-none focus-visible:outline-2 focus-visible:outline-brand"
               >
                 {r.emoji}
               </span>

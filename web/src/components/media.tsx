@@ -24,7 +24,7 @@ export const Spinner = ({ label }: { label?: string }) => (
 
 function Notice({ icon, children, action }: { icon: ReactNode; children: ReactNode; action?: ReactNode }) {
   return (
-    <span className="flex min-h-8 w-[min(16rem,62vw)] max-w-full items-center gap-2 px-0.5 text-[13px] text-label [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-subtle">
+    <span className="flex min-h-8 w-[min(16rem,62vw)] max-w-full items-center gap-2 px-0.5 text-sm text-label [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-subtle">
       {icon}
       <span className="min-w-0 flex-1">{children}</span>
       {action}
@@ -142,7 +142,7 @@ function AudioPlayer({ src, seconds, voiceNote }: { src: string; seconds: number
             </SliderTrack>
           </SliderControl>
         </Slider>
-        <span className="text-[11px] leading-none text-subtle tabular-nums">
+        <span className="text-2xs leading-none text-subtle tabular-nums">
           {playing || at > 0 ? clock(at) : clock(total)}
         </span>
       </span>
@@ -209,7 +209,7 @@ export function MediaBlock({
     >
       <FileIcon aria-hidden="true" className="size-5 shrink-0 text-subtle" />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[13px] font-medium text-text">{media.filename ?? "Dokumen"}</span>
+        <span className="truncate text-sm font-medium text-text">{media.filename ?? "Dokumen"}</span>
         <span className="truncate text-xs text-subtle">{[ext, bytes(media.bytes)].filter(Boolean).join(" · ")}</span>
       </span>
       <DownloadSimpleIcon aria-hidden="true" className="size-4 shrink-0 text-subtle" />
