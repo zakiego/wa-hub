@@ -33,9 +33,19 @@ export function MenuRow({ className, ...rest }: ComponentProps<typeof MenuItem>)
 export const MenuLine = () => <MenuSeparator className="-mx-1.5 my-1 h-px bg-hairline" />;
 
 /** A short hint on hover or focus. 600 ms in, nothing on the way out (TASTE.md). */
-export function Tip({ label, children, side = "top" }: { label: ReactNode; children: ReactElement<Record<string, unknown>>; side?: "top" | "bottom" | "left" | "right" }) {
+export function Tip({
+  label,
+  children,
+  side = "top",
+  disabled,
+}: {
+  label: ReactNode;
+  children: ReactElement<Record<string, unknown>>;
+  side?: "top" | "bottom" | "left" | "right";
+  disabled?: boolean;
+}) {
   return (
-    <Tooltip delay={600} closeDelay={0}>
+    <Tooltip delay={600} closeDelay={0} disabled={disabled}>
       <TooltipTrigger render={children} />
       <TooltipContent
         side={side}
