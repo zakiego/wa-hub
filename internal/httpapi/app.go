@@ -7,6 +7,11 @@
 //	/v1/...       a wa-hub bearer token (internal/tokens), scoped to accounts
 //	/mcp          MCP over streamable HTTP, the same tokens (internal/mcpserver)
 //	/app/api/...  the same routes for the dashboard, behind Cloudflare Access
+//	/.well-known/oauth-*, /oauth/*, /app/oauth/authorize
+//	              OAuth for /mcp when Options.OAuth is set (internal/oauth)
+//
+//	GET    /app/api/connections                   the OAuth grants in force, dashboard only
+//	DELETE /app/api/connections/{id}              revoke one
 //
 //	GET    /accounts                              the accounts the caller may read
 //	GET    /accounts/{account}/chats?tab=&cursor=&limit=&sort=&kind=dm|group&late=1
@@ -50,6 +55,7 @@ import (
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/jsstr"
 	"github.com/zakiego/wa-hub/internal/mcpserver"
+	"github.com/zakiego/wa-hub/internal/oauth"
 	"github.com/zakiego/wa-hub/internal/objects"
 	"github.com/zakiego/wa-hub/internal/queries"
 	"github.com/zakiego/wa-hub/internal/reader"
@@ -81,8 +87,14 @@ type Options struct {
 	// Web is the built dashboard (web/dist), served at /app; nil answers
 	// 404 there.
 	Web fs.FS
-	Now func() int64
-	Log func(string)
+	// OAuth, when set, lets MCP clients sign in through the consent page
+	// (internal/oauth); its tokens work on /mcp only. Nil keeps /mcp to
+	// wa-hub tokens.
+	OAuth *oauth.Store
+	// PublicURL is the origin OAuth clients reach. Empty: from the request.
+	PublicURL string
+	Now       func() int64
+	Log       func(string)
 }
 
 // What a media answer passes on; nothing else goes back.
@@ -97,6 +109,10 @@ type app struct {
 	o    Options
 	byID map[string]*AccountCtx
 	mcp  http.Handler
+	// oauth is nil unless Options.OAuth is set.
+	oauth *oauth.Server
+	// mcpTokens is wa-hub tokens plus OAuth's, for /mcp.
+	mcpTokens tokens.Source
 }
 
 // New builds the handler. It fails when Access and DevIdentity are both set.
@@ -118,6 +134,15 @@ func New(o Options) (http.Handler, error) {
 		mo.Accounts = append(mo.Accounts, mcpserver.Account{Account: c.Account, DB: c.DB, Objects: c.Objects})
 	}
 	a.mcp = mcpserver.Handler(mo)
+	a.mcpTokens = o.Tokens
+	if o.OAuth != nil {
+		oo := oauth.Options{Store: o.OAuth, PublicURL: o.PublicURL, Identity: a.identity, Now: o.Now, Log: o.Log}
+		for _, c := range o.Accounts {
+			oo.Accounts = append(oo.Accounts, oauth.Account{ID: c.Account.ID, Label: c.Account.Label})
+		}
+		a.oauth = oauth.New(oo)
+		a.mcpTokens = tokens.Multi(o.Tokens, a.oauth)
+	}
 	return a, nil
 }
 
@@ -251,10 +276,11 @@ func (a *app) logLine(r *http.Request, status int, st *state) {
 	a.o.Log(fmt.Sprintf("[api] %s %s %d %s%s", r.Method, r.URL.Path, status, who, actor))
 }
 
-// bearer checks a wa-hub token.
-func (a *app) bearer(next handler) handler {
+// bearer checks a wa-hub token from src. For /mcp, src also takes OAuth
+// tokens, and a 401 points the client at the OAuth metadata.
+func (a *app) bearer(src tokens.Source, oauthChallenge bool, next handler) handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		if a.o.Tokens == nil || a.o.Tokens.Count() == 0 {
+		if src == nil || src.Count() == 0 {
 			return fail(w, http.StatusServiceUnavailable, "no wa-hub tokens are configured")
 		}
 		got := r.Header.Get("authorization")
@@ -267,10 +293,18 @@ func (a *app) bearer(next handler) handler {
 		got = queries.TrimJS(got)
 		var p *tokens.Principal
 		if got != "" {
-			p = a.o.Tokens.Verify(got)
+			p = src.Verify(got)
 		}
 		if p == nil {
-			w.Header().Set("www-authenticate", `Bearer realm="wa-hub"`)
+			challenge := `Bearer realm="wa-hub"`
+			if oauthChallenge && a.oauth != nil {
+				challenge = a.oauth.Challenge(r)
+				if got != "" {
+					challenge += `, error="invalid_token"`
+				}
+				w.Header().Set("access-control-expose-headers", "WWW-Authenticate")
+			}
+			w.Header().Set("www-authenticate", challenge)
 			return fail(w, http.StatusUnauthorized, "unauthorized")
 		}
 		stateOf(r).principal = p
@@ -278,22 +312,32 @@ func (a *app) bearer(next handler) handler {
 	}
 }
 
+// identity is the Cloudflare Access email on r, or "" with the status and
+// message to answer.
+func (a *app) identity(r *http.Request) (string, int, string) {
+	var email string
+	switch {
+	case a.o.Access != nil:
+		if jwt := r.Header.Get("cf-access-jwt-assertion"); jwt != "" {
+			email, _ = a.o.Access.Verify(r.Context(), jwt)
+		}
+	case a.o.DevIdentity != "":
+		email = a.o.DevIdentity
+	default:
+		return "", http.StatusServiceUnavailable, "Cloudflare Access is not configured"
+	}
+	if email == "" {
+		return "", http.StatusUnauthorized, "unauthorized"
+	}
+	return email, 0, ""
+}
+
 // accessAuth checks the Cloudflare Access identity for /app/api.
 func (a *app) accessAuth(next handler) handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		var email string
-		switch {
-		case a.o.Access != nil:
-			if jwt := r.Header.Get("cf-access-jwt-assertion"); jwt != "" {
-				email, _ = a.o.Access.Verify(r.Context(), jwt)
-			}
-		case a.o.DevIdentity != "":
-			email = a.o.DevIdentity
-		default:
-			return fail(w, http.StatusServiceUnavailable, "Cloudflare Access is not configured")
-		}
+		email, status, msg := a.identity(r)
 		if email == "" {
-			return fail(w, http.StatusUnauthorized, "unauthorized")
+			return fail(w, status, msg)
 		}
 		p := &tokens.Principal{Kind: "access", Name: email, All: true, Scopes: []string{tokens.ScopeRead, tokens.ScopeTriage}}
 		stateOf(r).principal = p
@@ -326,6 +370,18 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) route(w http.ResponseWriter, r *http.Request) error {
 	path := r.URL.EscapedPath()
+	if a.oauth != nil && (strings.HasPrefix(path, "/.well-known/") || strings.HasPrefix(path, "/oauth/") || path == oauth.AuthorizePath) {
+		var handled bool
+		err := a.logged(func(w http.ResponseWriter, r *http.Request) error {
+			var err error
+			handled, err = a.oauth.Route(w, r, path)
+			if !handled {
+				return notFound(w)
+			}
+			return err
+		})(w, r)
+		return err
+	}
 	switch {
 	case path == "/livez" && r.Method == http.MethodGet:
 		w.Header().Set("content-type", "text/plain;charset=UTF-8")
@@ -340,13 +396,15 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) error {
 		}
 		return a.healthOne(w, r, segs[1])
 	case path == "/mcp":
-		return a.logged(a.bearer(func(w http.ResponseWriter, r *http.Request) error {
+		return a.logged(a.bearer(a.mcpTokens, true, func(w http.ResponseWriter, r *http.Request) error {
 			a.mcp.ServeHTTP(w, r)
 			return nil
 		}))(w, r)
 	case strings.HasPrefix(path, "/v1/"):
 		rest := strings.TrimPrefix(path, "/v1")
-		return a.logged(a.bearer(func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)
+		return a.logged(a.bearer(a.o.Tokens, false, func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)
+	case path == "/app/api/connections" || strings.HasPrefix(path, "/app/api/connections/"):
+		return a.logged(a.accessAuth(func(w http.ResponseWriter, r *http.Request) error { return a.connections(w, r, path) }))(w, r)
 	case strings.HasPrefix(path, "/app/api/") || path == "/app/api":
 		rest := strings.TrimPrefix(path, "/app/api")
 		return a.logged(a.accessAuth(func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)

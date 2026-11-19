@@ -78,7 +78,7 @@ export function Modal({
           SURFACE,
         )}
       >
-        <DialogTitle className="text-base font-semibold text-strong">{title}</DialogTitle>
+        <DialogTitle className="text-base font-semibold text-strong [overflow-wrap:anywhere]">{title}</DialogTitle>
         {children}
       </DialogContent>
     </Dialog>

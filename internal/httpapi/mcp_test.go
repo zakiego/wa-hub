@@ -44,7 +44,7 @@ type mcpHub struct {
 	vorneoOnly, all string
 }
 
-func newMCPHub(t *testing.T, rd reader.Reader) *mcpHub {
+func newMCPHub(t *testing.T, rd reader.Reader, mods ...func(*Options)) *mcpHub {
 	t.Helper()
 	h := &mcpHub{t: t}
 	h.v = AccountCtx{Account: accounts.Of("vorneo", func(a *accounts.Account) {
@@ -77,7 +77,11 @@ func newMCPHub(t *testing.T, rd reader.Reader) *mcpHub {
 	h.vorneoOnly, recs = tok, append(recs, rec)
 	tok, rec = tokens.Mint("zaki", []string{"*"}, []string{"read", "triage"}, NOW)
 	h.all, recs = tok, append(recs, rec)
-	app, err := New(Options{Accounts: []AccountCtx{h.v, h.p}, Tokens: tokens.Memory(recs), Reader: rd, Now: func() int64 { return NOW }, Log: func(string) {}})
+	o := Options{Accounts: []AccountCtx{h.v, h.p}, Tokens: tokens.Memory(recs), Reader: rd, Now: func() int64 { return NOW }, Log: func(string) {}}
+	for _, m := range mods {
+		m(&o)
+	}
+	app, err := New(o)
 	if err != nil {
 		t.Fatal(err)
 	}
