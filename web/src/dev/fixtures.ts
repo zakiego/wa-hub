@@ -196,7 +196,7 @@ export function answer(mode: DevData, path: string, init?: RequestInit): unknown
   const empty = mode === "empty";
   if (p === "/accounts") return accounts(mode);
   if (/\/chats$/.test(p)) {
-    const tab = url.searchParams.get("tab") ?? "unanswered";
+    const tab = url.searchParams.get("tab") ?? "all";
     const chats = empty ? [] : tab === "snoozed" ? WORST_CHATS.filter((c) => c.state === "snoozed") : tab === "unanswered" ? WORST_CHATS.filter((c) => c.needsReply && c.state === "open") : WORST_CHATS;
     return { chats, nextCursor: null, counts: accounts(mode).accounts[0]!.counts, now: NOW };
   }

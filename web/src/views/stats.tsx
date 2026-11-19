@@ -291,7 +291,7 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
 
               {t.waitingOver2h > 0 && (
                 <BaseButton
-                  render={<a href={href(account.id, "", { late: 1 })} />}
+                  render={<a href={href(account.id, "", { tab: "unanswered", late: 1 })} />}
                   onClick={linkClick}
                   className="flex w-fit cursor-default items-center gap-2 rounded-md px-1 text-[13px] text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
                 >

@@ -42,5 +42,5 @@ export function warm(account: string, view: "inbox" | "stats" | "status") {
     prefetch(statsPath(account, 30));
     prefetch(statsPath(account, 60));
   } else if (view === "status") prefetch(statusPath(account));
-  else prefetch(chatsPath(account, { tab: "unanswered", sort: null, kind: null, late: false }));
+  else prefetch(chatsPath(account, { tab: "all", sort: null, kind: null, late: false }));
 }

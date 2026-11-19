@@ -26,7 +26,7 @@ export function Palette({ open, onOpenChange, accounts, current }: { open: boole
   const run = (value: string) => {
     const [kind, arg = ""] = value.split(":");
     if (kind === "page") navigate(href(current.id, arg));
-    else if (kind === "chat") navigate(href(current.id, `chat/${arg}`, { tab: "all" }));
+    else if (kind === "chat") navigate(href(current.id, `chat/${arg}`));
     else if (kind === "account") navigate(href(arg));
     else if (kind === "theme") setTheme(arg as Theme);
     onOpenChange(false);

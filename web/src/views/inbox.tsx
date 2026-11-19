@@ -36,9 +36,10 @@ function ThreadLoading() {
   );
 }
 
+// Semua comes first and opens by default; the URL leaves it out.
 const TABS: Array<{ id: Tab; label: string }> = [
-  { id: "unanswered", label: "Belum dibalas" },
   { id: "all", label: "Semua" },
+  { id: "unanswered", label: "Belum dibalas" },
   { id: "snoozed", label: "Ditunda" },
 ];
 
@@ -63,7 +64,7 @@ const KINDS = [
 
 export function readListView(params: URLSearchParams): ListView {
   const raw = params.get("tab");
-  const tab: Tab = raw === "all" || raw === "snoozed" ? raw : "unanswered";
+  const tab: Tab = raw === "unanswered" || raw === "snoozed" ? raw : "all";
   const sorts = (SORTS[tab] ?? []).filter((x) => x.id !== DEFAULT_SORT[tab]);
   const sort = sorts.find((x) => x.id === params.get("sort"))?.id ?? null;
   const k = params.get("kind");
@@ -73,7 +74,7 @@ export function readListView(params: URLSearchParams): ListView {
 }
 
 const listQuery = (v: ListView, q?: string) => ({
-  tab: v.tab === "unanswered" ? null : v.tab,
+  tab: v.tab === "all" ? null : v.tab,
   sort: v.sort,
   kind: v.kind,
   late: v.late ? 1 : null,
