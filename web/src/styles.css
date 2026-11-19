@@ -187,6 +187,10 @@
       background-position: -100% 0;
     }
   }
+  /* The sidebar's width eases when a button or key toggles it, never while dragged. */
+  .frame-easing > [data-slot="resizable-panel"] {
+    transition: flex-basis 220ms var(--ease-structure);
+  }
   /* One entrance per list: the first rows cascade, the rest land with the sixth. */
   .list-enter {
     animation: list-enter 200ms var(--ease-out) both;
@@ -203,6 +207,7 @@
     .disclose,
     .fade-in,
     .list-enter,
+    .frame-easing > [data-slot="resizable-panel"],
     .skeleton {
       transition: none;
       animation: none;

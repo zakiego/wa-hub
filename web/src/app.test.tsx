@@ -174,6 +174,22 @@ test("the inbox lists the newest chats first unless another sort is picked", asy
   await waitFor(() => expect(new URLSearchParams(location.search).get("sort")).toBe("oldest"));
 });
 
+// jsdom has no layout, so collapsing itself is checked in a browser; this covers the controls being there and named.
+test("on a wide screen the sidebar can collapse and the inbox split can resize", async () => {
+  const before = window.matchMedia;
+  window.matchMedia = ((query: string) => ({ ...before(query), matches: query.includes("1024px") || query.includes("768px") })) as typeof window.matchMedia;
+  try {
+    render(<App />);
+    await screen.findByText("Bu Rahmah");
+    expect(await screen.findByRole("button", { name: "Ciutkan sidebar" })).toBeTruthy();
+    expect(screen.getByRole("separator", { name: "Ubah lebar daftar chat" })).toBeTruthy();
+    expect(screen.getByRole("separator", { name: "Ubah lebar sidebar" })).toBeTruthy();
+  } finally {
+    window.matchMedia = before;
+    localStorage.clear();
+  }
+});
+
 test("the command palette opens a page", async () => {
   const user = userEvent.setup();
   render(<App />);
