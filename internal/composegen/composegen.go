@@ -51,6 +51,8 @@ services:
       - "127.0.0.1:{{.Port}}:3000"
     environment:
       LUMBUNG_URL: http://host.docker.internal:4805
+      # OAuth for /mcp (ADR 0008): the origin claude.ai reaches.
+      WA_HUB_PUBLIC_URL: ${WA_HUB_PUBLIC_URL:-https://wa-hub.zakiego.com}
       ACCESS_TEAM_DOMAIN: ${ACCESS_TEAM_DOMAIN:-}
       ACCESS_AUD: ${ACCESS_AUD:-}
       ACCESS_EMAILS: ${ACCESS_EMAILS:-}
@@ -63,6 +65,9 @@ services:
       - lumbung-token-{{.ID}}
 {{- end}}
       - wa-hub-tokens
+    # oauth.db: MCP clients signed in through the consent page, and their tokens.
+    volumes:
+      - app-data:/data
     healthcheck:
       test: ["CMD", "/wa-hub", "healthcheck"]
       interval: 30s
@@ -111,8 +116,9 @@ secrets:
   wa-hub-tokens:
     file: ${HOME}/.secrets/wa-hub/tokens.json
 
-# Docker names these wa-hub_<account>.
+# Docker names these wa-hub_<account>, and the app's wa-hub_app-data.
 volumes:
+  app-data:
 {{- range .Ingests}}
   {{.ID}}:
 {{- end}}
