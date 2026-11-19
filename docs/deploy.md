@@ -225,18 +225,39 @@ it back, in a commit to `main` that deploys:
 ```
 
 Then `go run ./cmd/wa-hub compose`, and in `internal/accounts/accounts_test.go` turn
-`TestShippedAccountsJSONParses` back to expecting vorneo. In this order:
+`TestShippedAccountsJSONParses` back to expecting vorneo.
 
-1. Stop the old ingest: `cd ~/selfhost/vorneo-wa/apps/vorneo/wa-inbox && docker compose stop ingest`.
-2. On the Vorneo phone, Linked devices: unlink the old "Chrome (Mac OS)" device. Only now
+The Vorneo site reads the inbox from the old app (`vorneo-wa-api.zakiego.com`), and that
+app stops working once the migration runs. So the site's switch to wa-hub (plan phase 9,
+a PR in kalimantan-sites-group) is ready before the window and merges inside it.
+
+Before the window:
+
+- Mint the site's token: `wa-hub token mint --name vorneo-site --accounts vorneo` (add
+  `--triage` if the site writes triage state or notes). Its secret goes in a file under
+  `~/.secrets/wa-hub/`, never in the transcript.
+- The kalimantan-sites-group PR is open and green, not merged.
+- The step 0 commit is on a branch, not merged.
+
+In the window, in this order:
+
+1. `lumbung --url http://127.0.0.1:4805 snapshot create --db vorneo-wa --label before-cutover`.
+2. Stop the old ingest: `cd ~/selfhost/vorneo-wa/apps/vorneo/wa-inbox && docker compose stop ingest`.
+3. On the Vorneo phone, Linked devices: unlink the old "Chrome (Mac OS)" device. Only now
    is the number free of our devices.
-3. Pair `ingest-vorneo` (step 5, with `WA_PAIR_NUMBER_VORNEO`). It writes into the same
+4. Merge step 0 and deploy (`deploy.sh wa-hub`). The pre-deploy snapshot runs, the app
+   migrates `vorneo-wa` to the current schema, and `ingest-vorneo` parks as not paired.
+5. Pair `ingest-vorneo` (step 5, with `WA_PAIR_NUMBER_VORNEO`). It writes into the same
    `vorneo-wa` database, so the archive carries on. Messages dedupe on
    `(account_id, wa_message_id)`.
-4. Check a new message lands and the backfill starts (status page).
-5. Keep the `vorneo-wa` containers stopped, not removed, for 7 days as the rollback. Don't
-   start its ingest again while `ingest-vorneo` is linked.
-6. After 7 days: remove `zakiego/kalimantan-sites-group` from `webhook/apps.json` and the
+6. Merge and deploy the kalimantan-sites-group PR, then stop the old app:
+   `docker compose stop app` in the old checkout.
+7. Check a new message lands, the backfill starts (status page), and the Vorneo admin's
+   inbox link and MCP tools answer.
+8. Keep the `vorneo-wa` containers stopped, not removed, for 7 days as the rollback. Don't
+   start its ingest again while `ingest-vorneo` is linked. A rollback after step 4 means
+   restoring the `before-cutover` snapshot, since the old code refuses the new schema.
+9. After 7 days: remove `zakiego/kalimantan-sites-group` from `webhook/apps.json` and the
    vorneo-wa row from the Apps table, then remove vorneo-wa (zaki-selfhost, "Removing an
    app").
 
