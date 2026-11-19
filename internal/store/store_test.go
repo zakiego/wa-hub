@@ -248,7 +248,9 @@ func TestSearchFollowsEdits(t *testing.T) {
 	ts := w.At("2026-11-13T01:00:00Z")
 	m := w.Text(w.DMPN(false), "Rumah dijual di Landasan Ulin", ts)
 	f.live(m, w.Edit(w.DMPN(false), m.Info.ID, "Ruko disewakan di Landasan Ulin", ts+5))
-	hits := func(q string) int64 { return f.n("SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH ?", q) }
+	hits := func(q string) int64 {
+		return f.n("SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH ?", q)
+	}
 	eq(t, "ruko", hits("ruko"), 1)
 	eq(t, "rumah", hits("rumah"), 0)
 }
@@ -485,3 +487,21 @@ func TestKnownMessageRevokedInHistoryIsMarked(t *testing.T) {
 	}
 }
 
+// The heartbeat doesn't wait for the store's turn: a history chunk can hold it
+// for an hour, and the health route would call the ingest stale.
+func TestHeartbeatDoesNotWaitForTheStore(t *testing.T) {
+	f := fresh(t)
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	done := make(chan error, 1)
+	go func() { done <- f.store.Heartbeat(bg, NOW) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the heartbeat waited for the store's turn")
+	}
+	eq(t, "heartbeat_at", db.Int(f.get("SELECT heartbeat_at FROM health"), "heartbeat_at"), NOW)
+}
