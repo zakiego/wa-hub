@@ -246,3 +246,34 @@ func Write(path string, records []Record) error {
 	}
 	return os.WriteFile(path, buf.Bytes(), 0o600)
 }
+
+type multi []Source
+
+// Multi tries each source in turn. Count is their sum, so a nil or empty
+// source doesn't turn the others off.
+func Multi(sources ...Source) Source {
+	var m multi
+	for _, s := range sources {
+		if s != nil {
+			m = append(m, s)
+		}
+	}
+	return m
+}
+
+func (m multi) Verify(t string) *Principal {
+	for _, s := range m {
+		if p := s.Verify(t); p != nil {
+			return p
+		}
+	}
+	return nil
+}
+
+func (m multi) Count() int {
+	n := 0
+	for _, s := range m {
+		n += s.Count()
+	}
+	return n
+}
