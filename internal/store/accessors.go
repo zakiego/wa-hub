@@ -201,10 +201,10 @@ func (s *Store) SetSocket(ctx context.Context, socket string, detail *string, no
 	return err
 }
 
-// Heartbeat records that the ingest process is alive.
+// Heartbeat records that the ingest process is alive. It doesn't wait for the
+// store's turn, only for the database's: a history chunk holds the turn for as
+// long as all its transactions take, and the process is alive meanwhile.
 func (s *Store) Heartbeat(ctx context.Context, now int64) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	_, err := s.db.Run(ctx,
 		`INSERT INTO health (account_id, socket, socket_at, heartbeat_at) VALUES (?, 'unknown', ?, ?)
          ON CONFLICT (account_id) DO UPDATE SET heartbeat_at = excluded.heartbeat_at`,

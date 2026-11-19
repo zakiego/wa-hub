@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -301,6 +302,12 @@ type hooks struct {
 // but inserting oldest first keeps pending patches and quotes in order.
 func (s *Store) applyMessages(ctx context.Context, outs []normalize.Out, mode string, now int64, rawID *int64, res *Result, h hooks) error {
 	sort.SliceStable(outs, func(i, j int) bool { return outs[i].SentAt() < outs[j].SentAt() })
+	if mode == "history" {
+		var err error
+		if outs, err = s.dropKnown(ctx, outs, res); err != nil {
+			return err
+		}
+	}
 	var chunks [][]normalize.Out
 	for i := 0; i < len(outs); i += TxMessages {
 		chunks = append(chunks, outs[i:min(i+TxMessages, len(outs))])
@@ -344,6 +351,55 @@ func (s *Store) applyMessages(ctx context.Context, outs []normalize.Out, mode st
 		res.add(out)
 	}
 	return nil
+}
+
+// KnownBatch is how many message ids one lookup asks about.
+const KnownBatch = 200
+
+// dropKnown takes out the history messages already stored, counted as
+// skipped, so a chunk that comes again (a re-pair resends the whole history,
+// and a restart applies the current chunk from its start) costs one lookup
+// per KnownBatch messages instead of a transaction's worth of statements per
+// message. A known message that is revoked stays, to mark it. Inserting it
+// would have done nothing else: the insert is ON CONFLICT DO NOTHING, and
+// the chat, sender and LID pair it names were taken in when it first landed.
+// Only the store writes messages, and it holds its turn, so nothing lands
+// between the lookup and the transactions.
+func (s *Store) dropKnown(ctx context.Context, outs []normalize.Out, res *Result) ([]normalize.Out, error) {
+	var ids []string
+	for _, o := range outs {
+		if o.Kind == normalize.KindMessage && !o.Message.Revoked {
+			ids = append(ids, o.Message.WaMessageID)
+		}
+	}
+	known := map[string]bool{}
+	for i := 0; i < len(ids); i += KnownBatch {
+		batch := ids[i:min(i+KnownBatch, len(ids))]
+		args := make([]any, 0, len(batch)+1)
+		args = append(args, s.account)
+		for _, id := range batch {
+			args = append(args, id)
+		}
+		rows, err := s.db.All(ctx, "SELECT wa_message_id FROM messages WHERE account_id = ? AND wa_message_id IN (?"+strings.Repeat(", ?", len(batch)-1)+")", args...)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			known[db.Str(r, "wa_message_id")] = true
+		}
+	}
+	if len(known) == 0 {
+		return outs, nil
+	}
+	kept := outs[:0:0]
+	for _, o := range outs {
+		if o.Kind == normalize.KindMessage && !o.Message.Revoked && known[o.Message.WaMessageID] {
+			res.Skipped++
+			continue
+		}
+		kept = append(kept, o)
+	}
+	return kept, nil
 }
 
 /* ------------------------------------------------------------------ messages */

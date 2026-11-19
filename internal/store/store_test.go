@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
+	"go.mau.fi/whatsmeow/proto/waWeb"
 
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/event"
@@ -247,7 +248,9 @@ func TestSearchFollowsEdits(t *testing.T) {
 	ts := w.At("2026-11-13T01:00:00Z")
 	m := w.Text(w.DMPN(false), "Rumah dijual di Landasan Ulin", ts)
 	f.live(m, w.Edit(w.DMPN(false), m.Info.ID, "Ruko disewakan di Landasan Ulin", ts+5))
-	hits := func(q string) int64 { return f.n("SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH ?", q) }
+	hits := func(q string) int64 {
+		return f.n("SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH ?", q)
+	}
 	eq(t, "ruko", hits("ruko"), 1)
 	eq(t, "rumah", hits("rumah"), 0)
 }
@@ -440,4 +443,65 @@ func TestHistoryPairsAndNamesLandInTransactionsOfTen(t *testing.T) {
 	eq(t, "transactions", f.db.txs.Load()-before, int64(50/TxMessages+1))
 	eq(t, "lid_map", f.n("SELECT count(*) AS n FROM lid_map"), 25)
 	eq(t, "push names", f.n("SELECT count(*) AS n FROM contacts WHERE profile_name LIKE 'Push %'"), 25)
+}
+
+// A re-pair resends the whole history, and a restart applies the current chunk
+// from its start. Messages already stored are skipped by one lookup, so the
+// chunk costs one transaction (its progress) instead of one per ten messages.
+func TestKnownHistoryMessagesCostNoTransactions(t *testing.T) {
+	f := fresh(t)
+	ts := w.At("2026-10-01T02:00:00Z")
+	var msgs []w.Msg
+	for i := 0; i < 450; i++ {
+		msgs = append(msgs, w.Text(w.DMPN(false), fmt.Sprintf("#%d", i), ts+int64(i)))
+	}
+	f.history(w.History(msgs[:400], w.HistoryOpts{}))
+
+	h := w.History(msgs, w.HistoryOpts{Progress: progress(100)})
+	h.Conversations[0].Name = nil
+	before := f.db.txs.Load()
+	r := f.history(h)
+	eq(t, "inserted", r.Inserted, 50)
+	eq(t, "skipped", r.Skipped, 400)
+	eq(t, "transactions", f.db.txs.Load()-before, int64(50/TxMessages))
+	eq(t, "messages", f.n("SELECT count(*) AS n FROM messages"), 450)
+
+	before = f.db.txs.Load()
+	r = f.history(h)
+	eq(t, "skipped again", r.Skipped, 450)
+	eq(t, "only the progress transaction", f.db.txs.Load()-before, int64(1))
+}
+
+// A known message the resend says was revoked still gets marked.
+func TestKnownMessageRevokedInHistoryIsMarked(t *testing.T) {
+	f := fresh(t)
+	msg := w.Text(w.DMPN(false), "Halo", w.At("2026-11-13T01:00:00Z"))
+	f.live(msg)
+	h := w.History([]w.Msg{msg}, w.HistoryOpts{})
+	stub := h.Conversations[0].Messages[0].Message
+	stub.Message = nil
+	stub.MessageStubType = waWeb.WebMessageInfo_REVOKE.Enum()
+	f.history(h)
+	if f.get("SELECT revoked_at FROM messages")["revoked_at"] == nil {
+		t.Error("the known message wasn't marked revoked")
+	}
+}
+
+// The heartbeat doesn't wait for the store's turn: a history chunk can hold it
+// for an hour, and the health route would call the ingest stale.
+func TestHeartbeatDoesNotWaitForTheStore(t *testing.T) {
+	f := fresh(t)
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	done := make(chan error, 1)
+	go func() { done <- f.store.Heartbeat(bg, NOW) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the heartbeat waited for the store's turn")
+	}
+	eq(t, "heartbeat_at", db.Int(f.get("SELECT heartbeat_at FROM health"), "heartbeat_at"), NOW)
 }
