@@ -160,3 +160,16 @@ export type Status = {
     transcription: string | null;
   };
 };
+
+export type Connection = {
+  id: string;
+  client: string;
+  email: string;
+  host: string;
+  accounts: string[];
+  scopes: string[];
+  createdAt: number;
+  lastUsedAt: number | null;
+};
+
+export type Connections = { connections: Connection[]; mcpUrl: string };

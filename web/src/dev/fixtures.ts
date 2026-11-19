@@ -1,6 +1,6 @@
 // Dev only (break-ui): answers /app/api JSON from worst-case or empty data instead of
 // the server. Media URLs still hit the dev API, which has the seeded keys.
-import type { Account, Chat, ChatEvent, ExternalRef, Media, Message, Stats, Status, Thread } from "../lib/types.ts";
+import type { Account, Chat, Connections, ChatEvent, ExternalRef, Media, Message, Stats, Status, Thread } from "../lib/types.ts";
 
 export type DevData = "demo" | "worst" | "empty";
 
@@ -189,12 +189,27 @@ function status(mode: DevData): Status {
   };
 }
 
+function connections(mode: DevData): Connections {
+  const mcpUrl = "https://wa-hub.zakiego.com/mcp";
+  if (mode === "empty") return { connections: [], mcpUrl };
+  return {
+    mcpUrl,
+    connections: [
+      { id: "g1", client: "Claude", email: "zaki@example.com", host: "claude.ai", accounts: ["vorneo", "personal"], scopes: ["read"], createdAt: NOW - DAY, lastUsedAt: NOW - 3 * MIN },
+      { id: "g2", client: "Visual Studio Code Insiders MCP Client for a Very Long Workspace Name", email: "someone.with.a.really.long.address@subdomain.example.com", host: "vscode.dev", accounts: ["vorneo", "personal", "toko-bangunan-sumber-rejeki-banjarbaru", "akun-keempat-dengan-nama-panjang"], scopes: ["read"], createdAt: NOW - 40 * DAY, lastUsedAt: null },
+      { id: "g3", client: "C", email: "a@b.co", host: "127.0.0.1:33418", accounts: ["vorneo"], scopes: ["read"], createdAt: NOW - 400 * DAY, lastUsedAt: NOW - 380 * DAY },
+    ],
+  };
+}
+
 export function answer(mode: DevData, path: string, init?: RequestInit): unknown {
   const url = new URL(path, "http://x");
   const p = url.pathname;
   const method = init?.method ?? "GET";
   const empty = mode === "empty";
   if (p === "/accounts") return accounts(mode);
+  if (p === "/connections") return connections(mode);
+  if (p.startsWith("/connections/") && method === "DELETE") return { ok: true };
   if (/\/chats$/.test(p)) {
     const tab = url.searchParams.get("tab") ?? "unanswered";
     const chats = empty ? [] : tab === "snoozed" ? WORST_CHATS.filter((c) => c.state === "snoozed") : tab === "unanswered" ? WORST_CHATS.filter((c) => c.needsReply && c.state === "open") : WORST_CHATS;
