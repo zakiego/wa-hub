@@ -1,40 +1,20 @@
 import { Button as BaseButton } from "@ui-sdk/react/button";
-import { ArrowDownIcon, ArrowLeftIcon, InfoIcon, LockSimpleIcon, WarningCircleIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
-import { clsx } from "clsx";
+import { ArrowDownIcon, ArrowLeftIcon, LockSimpleIcon, SidebarSimpleIcon, WarningCircleIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, useResource } from "../lib/api.ts";
 import { THREAD_PAGE, threadPath } from "../lib/paths.ts";
 import { chatName, dayLabel, dayOf, waMe, waNumber } from "../lib/format.ts";
+import { useMediaQuery, useStoredFlag } from "../lib/hooks.ts";
 import { linkClick, navigate } from "../lib/router.ts";
 import type { Chat, ChatEvent, ExternalRef, Media, Message, Thread as ThreadData } from "../lib/types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
-import { ChatAvatar, Empty, Skeleton } from "../ui/misc.tsx";
-import { ChatInfo } from "./info.tsx";
+import { ChatAvatar, Empty, Skeleton, ThreadSkeleton } from "../ui/misc.tsx";
+import { ChatInfo, InfoBody, InfoHeader, infoTitle } from "./info.tsx";
 import { Spinner } from "./media.tsx";
 import { Bubble, SystemLine } from "./message.tsx";
 import { TriageActions } from "./triage.tsx";
 
 const PAGE = THREAD_PAGE;
-
-const SKELETON = [
-  { w: "56%", out: false },
-  { w: "40%", out: false },
-  { w: "48%", out: true },
-  { w: "64%", out: false },
-  { w: "32%", out: true },
-];
-
-function ThreadSkeleton() {
-  return (
-    <div aria-busy="true" aria-label="Memuat pesan" className="mx-auto flex max-w-3xl flex-col justify-end gap-3 pt-10">
-      {SKELETON.map((b) => (
-        <span key={b.w} className={clsx("flex", b.out ? "justify-end" : "justify-start")}>
-          <span className="skeleton block h-9 rounded-2xl" style={{ width: b.w }} />
-        </span>
-      ))}
-    </div>
-  );
-}
 
 export function ThreadView({
   account,
@@ -44,6 +24,7 @@ export function ThreadView({
   backHref,
   newestHref,
   onChanged,
+  onAdvance,
 }: {
   account: string;
   tz: string;
@@ -52,18 +33,29 @@ export function ThreadView({
   backHref: string;
   newestHref: string;
   onChanged: () => void;
+  /** Called after a keyboard triage takes the chat out of the list, to open the next one. */
+  onAdvance?: (from: number) => void;
 }) {
   const first = useResource<ThreadData>(threadPath(account, chatId, around));
-  const [chat, setChat] = useState<Chat | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [events, setEvents] = useState<ChatEvent[]>([]);
-  const [refs, setRefs] = useState<ExternalRef[]>([]);
-  const [hasOlder, setHasOlder] = useState(false);
-  const [hasNewer, setHasNewer] = useState(false);
+  // A cached thread (warmed on hover or by J/K) paints on the first frame, without a skeleton in between.
+  const [chat, setChat] = useState<Chat | null>(() => first.data?.chat ?? null);
+  const [messages, setMessages] = useState<Message[]>(() => first.data?.messages ?? []);
+  const [events, setEvents] = useState<ChatEvent[]>(() => first.data?.events ?? []);
+  const [refs, setRefs] = useState<ExternalRef[]>(() => first.data?.refs ?? []);
+  const [hasOlder, setHasOlder] = useState(() => first.data?.hasOlder ?? false);
+  const [hasNewer, setHasNewer] = useState(() => first.data?.hasNewer ?? false);
   const [older, setOlder] = useState<"idle" | "loading" | "error">("idle");
   const [atBottom, setAtBottom] = useState(true);
-  const [info, setInfo] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  const [drawer, setDrawer] = useState(false);
+  const wide = useMediaQuery("(min-width: 1440px)");
+  // Crossing the breakpoint hands over from the drawer to the docked panel; don't leave a modal open behind it.
+  useEffect(() => {
+    if (wide) setDrawer(false);
+  }, [wide]);
+  const [docked, setDocked] = useStoredFlag("wa-hub:info", true);
+  const infoOpen = wide ? docked : drawer;
+  const toggleInfo = () => (wide ? setDocked(!docked) : setDrawer(!drawer));
+  const [now, setNow] = useState(() => first.data?.now ?? Date.now());
   const scroller = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const keep = useRef<number | null>(null);
@@ -95,8 +87,21 @@ export function ThreadView({
     setMessages(d.messages);
     setHasOlder(d.hasOlder);
     setHasNewer(d.hasNewer);
-    landed.current = false;
+    // The same page the state started from is already on screen and scrolled into place.
+    if (d.messages !== shown.current) landed.current = false;
   }, [first.data]);
+
+  // Opening a chat from the list moves focus into the thread, as in Linear. Left in the list, its
+  // typeahead would take J, K, E and H whenever a chat name starts with one.
+  const hasChat = chat != null;
+  useEffect(() => {
+    if (!hasChat) return;
+    // After the frame, since the list puts focus back on the chosen row once it handles the press.
+    const f = requestAnimationFrame(() => {
+      if (document.activeElement?.closest('[role="listbox"]')) scroller.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(f);
+  }, [hasChat]);
 
   // Open at the newest message, or centred on a search hit.
   useLayoutEffect(() => {
@@ -197,143 +202,163 @@ export function ThreadView({
   const sub = chat?.kind === "group" ? "Grup" : name === number ? (chat?.profileName ?? "") : (number ?? "");
   const link = chat?.kind === "dm" ? waMe(chat.waId) : null;
 
-  let lastDay = -1;
-  let prev: Message | null = null;
-  return (
-    <div className="relative flex min-h-0 flex-1 flex-col bg-canvas">
-      <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline bg-surface px-2 pt-[env(safe-area-inset-top)] md:px-4">
-        <IconButton aria-label="Kembali ke daftar chat" className="md:hidden" render={<a href={backHref} />} onClick={linkClick}>
-          <ArrowLeftIcon />
-        </IconButton>
-        {chat ? (
-          <BaseButton
-            onClick={() => setInfo(true)}
-            aria-label={`Info ${name}`}
-            className="flex min-w-0 flex-1 cursor-default items-center gap-3 rounded-lg py-1 pr-2 text-left outline-none focus-visible:outline-2 focus-visible:outline-brand"
-          >
-            <ChatAvatar account={account} chat={chat} size={32} />
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate text-sm font-semibold text-strong">{name}</span>
-              {(sub || refs.length > 0) && (
-                <span className="truncate text-xs text-subtle tabular-nums">
-                  {[sub, ...refs.map((r) => `${r.system} ${r.ref}`)].filter(Boolean).join(" · ")}
-                </span>
-              )}
-            </span>
-          </BaseButton>
-        ) : (
-          <span className="flex flex-1 items-center gap-3">
-            <span className="skeleton block size-8 rounded-full" />
-            <Skeleton className="w-32" />
-          </span>
-        )}
-        {chat && (
-          <div className="flex shrink-0 items-center gap-2">
-            <TriageActions
-              account={account}
-              chat={chat}
-              tz={tz}
-              onChat={(c) => {
-                setChat(c);
-                onChanged();
-                void api<ThreadData>(`/accounts/${account}/chats/${chatId}?limit=1`).then((d) => setEvents(d.events), () => {});
-              }}
-            />
-            <IconButton aria-label="Info chat" className="max-sm:hidden" onClick={() => setInfo(true)}>
-              <InfoIcon />
-            </IconButton>
-          </div>
-        )}
-      </header>
+  const isGroup = chat?.kind === "group";
+  const runs = (a: Message | undefined, b: Message | undefined) =>
+    !!a &&
+    !!b &&
+    a.type !== "system" &&
+    b.type !== "system" &&
+    a.direction === b.direction &&
+    dayOf(a.sentAt, tz) === dayOf(b.sentAt, tz) &&
+    (!isGroup || a.senderJid === b.senderJid) &&
+    b.sentAt - a.sentAt <= 10 * 60_000;
+  const onChat = (c: Chat) => {
+    setChat(c);
+    onChanged();
+    void api<ThreadData>(`/accounts/${account}/chats/${chatId}?limit=1`).then((d) => setEvents(d.events), () => {});
+  };
+  const infoProps = chat ? { account, chat, events, refs, tz, now, onEvents: setEvents, onRefs: setRefs } : null;
 
-      <div
-        ref={scroller}
-        onScroll={(e) => {
-          const b = e.currentTarget;
-          setAtBottom(b.scrollHeight - b.scrollTop - b.clientHeight < 120);
-        }}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6 md:px-8"
-      >
-        {!chat ? (
-          <ThreadSkeleton />
-        ) : (
-          <div role="log" aria-label={`Pesan dengan ${name}`} className="mx-auto flex min-h-full max-w-3xl flex-col justify-end">
-            <div ref={top} className="mb-auto flex min-h-12 items-center justify-center pt-3">
-              {older === "loading" && <Spinner label="Memuat pesan lama" />}
-              {older === "error" && (
-                <Button size="sm" onClick={() => setOlder("idle")}>
-                  Gagal memuat. Coba lagi
-                </Button>
-              )}
-              {!hasOlder && messages.length > 0 && <p className="text-xs text-subtle">Awal percakapan yang tersimpan</p>}
+  return (
+    <div className="flex min-h-0 flex-1 bg-surface">
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline px-2 pt-[env(safe-area-inset-top)] md:pr-3 md:pl-4">
+          <IconButton aria-label="Kembali ke daftar chat" className="md:hidden" render={<a href={backHref} />} onClick={linkClick}>
+            <ArrowLeftIcon />
+          </IconButton>
+          {chat ? (
+            <BaseButton
+              onClick={toggleInfo}
+              aria-label={`Info ${name}`}
+              className="-ml-1 flex min-w-0 flex-1 cursor-default items-center gap-2.5 rounded-md py-1 pr-2 pl-1 text-left outline-none focus-visible:outline-2 focus-visible:outline-brand md:flex-initial"
+            >
+              <ChatAvatar account={account} chat={chat} size={28} />
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-[13px] leading-[18px] font-[590] text-strong">{name}</span>
+                {(sub || refs.length > 0) && (
+                  <span className="truncate text-xs leading-4 text-subtle tabular-nums">
+                    {[sub, ...refs.map((r) => `${r.system} ${r.ref}`)].filter(Boolean).join(" · ")}
+                  </span>
+                )}
+              </span>
+            </BaseButton>
+          ) : (
+            <span className="flex flex-1 items-center gap-2.5">
+              <span className="skeleton block size-7 rounded-full" />
+              <Skeleton className="w-32" />
+            </span>
+          )}
+          {chat && (
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
+              <TriageActions account={account} chat={chat} tz={tz} onChat={onChat} onAdvance={onAdvance} />
+              <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line max-sm:hidden" />
+              <IconButton aria-label="Info chat" aria-expanded={infoOpen} onClick={toggleInfo} className="max-sm:hidden aria-expanded:bg-tint aria-expanded:text-text">
+                <SidebarSimpleIcon className="-scale-x-100" />
+              </IconButton>
             </div>
-            {messages.length === 0 && <p className="py-10 text-center text-sm text-label">Belum ada pesan</p>}
-            {messages.map((m) => {
-              const day = dayOf(m.sentAt, tz);
-              const header = day !== lastDay;
-              lastDay = day;
-              const firstInRun =
-                header || !prev || prev.direction !== m.direction || prev.type === "system" || (chat.kind === "group" && prev.senderJid !== m.senderJid) || m.sentAt - prev.sentAt > 10 * 60_000;
-              prev = m;
-              return (
-                <Fragment key={m.id}>
-                  {header && (
-                    <p className="sticky top-2 z-10 mx-auto my-3 w-fit rounded-full bg-surface px-3 py-1 text-xs font-medium text-label shadow-[0_0_0_1px_var(--line),var(--shadow-xs)]">
-                      {dayLabel(m.sentAt, now, tz)}
-                    </p>
-                  )}
-                  {m.type === "system" ? (
-                    <SystemLine m={m} />
-                  ) : (
-                    <Bubble m={m} account={account} chatId={chatId} tz={tz} group={chat.kind === "group"} first={firstInRun} theirName={name} target={m.id === around} onMedia={onMedia} />
-                  )}
-                </Fragment>
-              );
-            })}
-          </div>
+          )}
+        </header>
+
+        <div
+          ref={scroller}
+          onScroll={(e) => {
+            const b = e.currentTarget;
+            setAtBottom(b.scrollHeight - b.scrollTop - b.clientHeight < 120);
+          }}
+          tabIndex={-1}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5 outline-none md:px-6"
+        >
+          {!chat ? (
+            <ThreadSkeleton />
+          ) : (
+            <div role="log" aria-label={`Pesan dengan ${name}`} className="mx-auto flex min-h-full max-w-[44rem] flex-col justify-end">
+              <div ref={top} className="mb-auto flex min-h-12 items-center justify-center pt-3">
+                {older === "loading" && <Spinner label="Memuat pesan lama" />}
+                {older === "error" && (
+                  <Button size="sm" onClick={() => setOlder("idle")}>
+                    Gagal memuat. Coba lagi
+                  </Button>
+                )}
+                {!hasOlder && messages.length > 0 && <p className="text-xs text-subtle">Awal percakapan yang tersimpan</p>}
+              </div>
+              {messages.length === 0 && <p className="py-10 text-center text-[13px] text-subtle">Belum ada pesan</p>}
+              {messages.map((m, i) => {
+                const prev = messages[i - 1];
+                const next = messages[i + 1];
+                const header = !prev || dayOf(prev.sentAt, tz) !== dayOf(m.sentAt, tz);
+                return (
+                  <Fragment key={m.id}>
+                    {header && (
+                      <p className="sticky top-2 z-10 mx-auto my-4 flex h-6 w-fit items-center rounded-full bg-surface/85 px-2.5 text-xs font-medium text-subtle shadow-[0_0_0_1px_var(--line)] backdrop-blur-sm">
+                        {dayLabel(m.sentAt, now, tz)}
+                      </p>
+                    )}
+                    {m.type === "system" ? (
+                      <SystemLine m={m} />
+                    ) : (
+                      <Bubble
+                        m={m}
+                        account={account}
+                        chatId={chatId}
+                        tz={tz}
+                        group={isGroup}
+                        first={header || !runs(prev, m)}
+                        last={!runs(m, next)}
+                        theirName={name}
+                        target={m.id === around}
+                        onMedia={onMedia}
+                      />
+                    )}
+                  </Fragment>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {chat && (!atBottom || hasNewer) && (
+          <IconButton
+            variant="secondary"
+            aria-label="Ke pesan terbaru"
+            className="fade-in absolute right-4 bottom-14 z-20 rounded-full shadow-lg"
+            onClick={() => {
+              if (hasNewer) navigate(newestHref, { replace: true });
+              else scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+            }}
+          >
+            <ArrowDownIcon />
+          </IconButton>
         )}
+
+        <footer className="flex min-h-11 shrink-0 items-center gap-2 border-t border-hairline px-4 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+          <LockSimpleIcon aria-hidden="true" className="size-3.5 shrink-0 text-placeholder" />
+          <p className="min-w-0 flex-1 text-xs text-subtle">Hanya baca</p>
+          {link && (
+            <Button size="sm" variant="ghost" render={<a href={link} target="_blank" rel="noreferrer noopener" />} className="text-label">
+              <WhatsappLogoIcon aria-hidden="true" />
+              <span className="max-sm:hidden">Buka di WhatsApp</span>
+              <span className="sm:hidden">Balas</span>
+            </Button>
+          )}
+        </footer>
       </div>
 
-      {chat && (!atBottom || hasNewer) && (
-        <IconButton
-          variant="secondary"
-          aria-label="Ke pesan terbaru"
-          className="fade-in absolute right-4 bottom-[4.5rem] z-20 size-9 rounded-full shadow-lg"
-          onClick={() => {
-            if (hasNewer) navigate(newestHref, { replace: true });
-            else scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
-          }}
-        >
-          <ArrowDownIcon />
-        </IconButton>
+      {wide && docked && (
+        <aside aria-label={infoProps ? infoTitle(infoProps.chat) : "Info chat"} className="flex w-[300px] shrink-0 flex-col border-l border-hairline">
+          {infoProps ? (
+            <>
+              <InfoHeader chat={infoProps.chat} onClose={() => setDocked(false)} />
+              <InfoBody {...infoProps} />
+            </>
+          ) : (
+            <div aria-hidden="true" className="flex flex-col gap-3 px-4 pt-[70px]">
+              <Skeleton className="w-40" />
+              <Skeleton className="w-28" />
+            </div>
+          )}
+        </aside>
       )}
-
-      <footer className="flex min-h-[52px] shrink-0 items-center gap-3 border-t border-hairline bg-surface px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <LockSimpleIcon aria-hidden="true" className="size-4 shrink-0 text-subtle" />
-        <p className="min-w-0 flex-1 text-[13px] text-label">Hanya baca</p>
-        {link && (
-          <Button render={<a href={link} target="_blank" rel="noreferrer noopener" />}>
-            <WhatsappLogoIcon aria-hidden="true" />
-            <span className="max-sm:hidden">Buka di WhatsApp</span>
-            <span className="sm:hidden">Balas</span>
-          </Button>
-        )}
-      </footer>
-
-      {chat && (
-        <ChatInfo
-          open={info}
-          onOpenChange={setInfo}
-          account={account}
-          chat={chat}
-          events={events}
-          refs={refs}
-          tz={tz}
-          now={now}
-          onEvents={setEvents}
-          onRefs={setRefs}
-        />
-      )}
+      {infoProps && !wide && <ChatInfo open={drawer} onOpenChange={setDrawer} {...infoProps} />}
     </div>
   );
 }

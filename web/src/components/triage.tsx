@@ -1,42 +1,65 @@
 import { Menu, MenuTrigger } from "@ui-sdk/react/menu";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowCounterClockwiseIcon, BellSlashIcon, CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { ArrowCounterClockwiseIcon, BellSlashIcon, CheckCircleIcon } from "@phosphor-icons/react";
+import { useShortcut } from "@ui-sdk/react/shortcuts";
+import { clsx } from "clsx";
+import { useRef, useState } from "react";
 import { post } from "../lib/api.ts";
-import { fromLocalInput, snoozePresets, stamp, toLocalInput, zoneLabel } from "../lib/format.ts";
+import { fromLocalInput, isSnoozed, snoozePresets, stamp, toLocalInput, zoneLabel } from "../lib/format.ts";
 import type { Chat, ChatState } from "../lib/types.ts";
 import { Button, buttonClass } from "../ui/button.tsx";
 import { Field, Input } from "../ui/form.tsx";
+import { Kbd } from "../ui/page.tsx";
 import { MenuLine, MenuPopup, MenuRow, Modal } from "../ui/popups.tsx";
 
 type Change = { state: ChatState; until?: number };
 
-export function isSnoozed(chat: Chat, now: number) {
-  return chat.state === "snoozed" && chat.snoozedUntil != null && chat.snoozedUntil > now;
-}
+// The key shows inside the button, not in a tooltip: a tooltip on the same button would give agents two "Selesai".
+const KeyHint = ({ k }: { k: string }) => (
+  <span aria-hidden="true" className="-mr-1 ml-0.5 max-lg:hidden">
+    <Kbd>{k}</Kbd>
+  </span>
+);
 
-/** Selesai, Tunda and Buka lagi on one chat. Each shows a toast that can undo it. */
+/**
+ * Selesai, Tunda and Buka lagi on one chat. Each shows a toast that can undo it.
+ * E marks done (or reopens), H opens Tunda; done or snoozed from the keyboard moves on to the next chat.
+ */
 export function TriageActions({
   account,
   chat,
   tz,
   onChat,
+  onAdvance,
 }: {
   account: string;
   chat: Chat;
   tz: string;
   onChat: (chat: Chat) => void;
+  onAdvance?: (from: number) => void;
 }) {
   const [custom, setCustom] = useState(false);
   const [until, setUntil] = useState("");
+  const byKey = useRef(false);
+  const [instant, setInstant] = useState(false);
+  const pending = useRef(false);
   const now = Date.now();
   const path = `/accounts/${account}/chats/${chat.id}/state`;
+  const closed = chat.state === "done" || isSnoozed(chat, now);
 
-  async function apply(next: Change, undoable = true) {
+  useShortcut("e", () => void apply(closed ? { state: "open" } : { state: "done" }, true, !closed), {
+    description: closed ? "Buka lagi" : "Tandai selesai",
+    when: () => !pending.current && !document.activeElement?.closest('[role="menu"]'),
+  });
+
+  async function apply(next: Change, undoable = true, advance = false) {
     const before: Change = isSnoozed(chat, Date.now()) ? { state: "snoozed", until: chat.snoozedUntil! } : { state: chat.state === "snoozed" ? "open" : chat.state };
+    if (pending.current) return;
+    pending.current = true;
     try {
       const res = await post<{ chat: Chat }>(path, next);
       onChat(res.chat);
+      if (advance) onAdvance?.(chat.id);
       if (!undoable) return;
       const title =
         next.state === "done" ? "Ditandai selesai" : next.state === "snoozed" ? `Ditunda sampai ${stamp(next.until!, Date.now(), tz)}` : "Dibuka lagi";
@@ -52,14 +75,17 @@ export function TriageActions({
       });
     } catch (e) {
       toast.error((e as Error).message);
+    } finally {
+      pending.current = false;
     }
   }
 
-  if (chat.state === "done" || isSnoozed(chat, now)) {
+  if (closed) {
     return (
-      <Button onClick={() => apply({ state: "open" })} aria-label="Buka lagi" className="max-sm:w-8 max-sm:px-0">
+      <Button onClick={() => apply({ state: "open" })} aria-label="Buka lagi" aria-keyshortcuts="E" className="max-sm:w-8 max-sm:px-0">
         <ArrowCounterClockwiseIcon aria-hidden="true" />
         <span className="max-sm:sr-only">Buka lagi</span>
+        <KeyHint k="E" />
       </Button>
     );
   }
@@ -69,6 +95,12 @@ export function TriageActions({
   return (
     <>
       <Menu
+        onOpenChange={(open, details) => {
+          if (!open) return;
+          byKey.current = details.reason === "shortcut";
+          // Opened from the keyboard, the menu shows at once: an action done many times a day doesn't animate.
+          setInstant(byKey.current);
+        }}
         onAction={(v) => {
           if (v === "custom") {
             setUntil(toLocalInput(Date.now() + 3 * 3_600_000, tz));
@@ -76,15 +108,15 @@ export function TriageActions({
             return;
           }
           const p = presets.find((x) => x.id === v);
-          if (p) return apply({ state: "snoozed", until: p.until });
+          if (p) return apply({ state: "snoozed", until: p.until }, true, byKey.current);
         }}
       >
-        <MenuTrigger aria-label="Tunda" className={buttonClass("secondary", "md", "max-sm:w-8 max-sm:px-0")}>
+        <MenuTrigger shortcut="h" aria-label="Tunda" className={buttonClass("secondary", "md", "max-sm:w-8 max-sm:px-0")}>
           <BellSlashIcon aria-hidden="true" />
           <span className="max-sm:sr-only">Tunda</span>
-          <CaretDownIcon aria-hidden="true" className="max-sm:hidden" />
+          <KeyHint k="H" />
         </MenuTrigger>
-        <MenuPopup align="end">
+        <MenuPopup align="end" className={clsx(instant && "transition-none")}>
           {presets.map((p) => (
             <MenuRow key={p.id} value={p.id} label={p.label} className="justify-between gap-6">
               {p.label}
@@ -96,9 +128,10 @@ export function TriageActions({
           <MenuRow value="custom">Pilih waktu…</MenuRow>
         </MenuPopup>
       </Menu>
-      <Button variant="primary" onClick={() => apply({ state: "done" })} aria-label="Selesai" className="max-sm:w-8 max-sm:px-0">
-        <CheckIcon aria-hidden="true" weight="bold" />
+      <Button onClick={() => apply({ state: "done" })} aria-label="Selesai" aria-keyshortcuts="E" className="max-sm:w-8 max-sm:px-0">
+        <CheckCircleIcon aria-hidden="true" className="text-ok" />
         <span className="max-sm:sr-only">Selesai</span>
+        <KeyHint k="E" />
       </Button>
       <Modal open={custom} onOpenChange={setCustom} title="Tunda sampai">
         <form

@@ -28,8 +28,8 @@ function Linkified({ text }: { text: string }) {
 
 export function SystemLine({ m }: { m: Message }) {
   return (
-    <p id={`m${m.id}`} className="mx-auto my-2 flex w-fit max-w-[85%] scroll-mt-20 items-start gap-1.5 rounded-lg bg-recessed px-2.5 py-1 text-xs leading-5 text-label">
-      <InfoIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+    <p id={`m${m.id}`} className="mx-auto my-3 flex w-fit max-w-[85%] scroll-mt-20 items-start gap-1.5 text-xs leading-5 text-subtle">
+      <InfoIcon aria-hidden="true" className="mt-[3px] size-3.5 shrink-0" />
       <span className="text-pretty">{m.body?.trim() || "Info"}</span>
     </p>
   );
@@ -42,30 +42,34 @@ type BubbleProps = {
   tz: string;
   group: boolean;
   first: boolean;
+  last: boolean;
   theirName: string;
   target: boolean;
   onMedia: (messageId: number, media: Media) => void;
 };
 
-export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, first, theirName, target, onMedia }: BubbleProps) {
+export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, first, last, theirName, target, onMedia }: BubbleProps) {
   const out = m.direction === "out";
-  const mediaOnly = !!m.media && !m.body && m.type !== "location";
-  const overImage = mediaOnly && m.media?.status === "stored" && (m.media.kind === "image" || m.media.kind === "video");
+  const stored = m.media?.status === "stored" && !!m.media.objectKey;
+  // A photo, video, sticker or file fills the bubble; a notice ("queued", "expired") reads as text.
+  const mediaOnly = !!m.media && stored && !m.body && m.type !== "location";
+  const overImage = mediaOnly && (m.media?.kind === "image" || m.media?.kind === "video");
   const sender = group && !out ? m.senderName : null;
   return (
-    <div id={`m${m.id}`} className={clsx("flex scroll-mt-20 flex-col", out ? "items-end" : "items-start", first ? "mt-3" : "mt-1")}>
+    <div id={`m${m.id}`} className={clsx("flex scroll-mt-20 flex-col", out ? "items-end" : "items-start", first ? "mt-3" : "mt-0.5")}>
       <div
         className={clsx(
-          "relative flex max-w-[min(85%,34rem)] min-w-0 flex-col gap-1 rounded-2xl px-2.5 pt-1.5 pb-1 text-[14.5px] leading-snug text-text md:max-w-[min(72%,34rem)]",
-          out ? "bg-bubble-out" : "bg-surface shadow-[0_0_0_1px_var(--line)]",
-          first && (out ? "rounded-tr-md" : "rounded-tl-md"),
+          "relative flex max-w-[min(85%,34rem)] min-w-0 flex-col gap-1 rounded-[14px] px-3 pt-1.5 pb-1.5 text-sm leading-5 text-text md:max-w-[min(75%,34rem)]",
+          out ? "bg-bubble-out" : "bg-elevated shadow-[0_0_0_1px_var(--line)]",
+          // Joined edges of a run go square-ish, so a run reads as one block.
+          out ? [!first && "rounded-tr-[5px]", !last && "rounded-br-[5px]"] : [!first && "rounded-tl-[5px]", !last && "rounded-bl-[5px]"],
           mediaOnly && "p-1",
           target && "outline-2 outline-offset-2 outline-brand",
         )}
       >
-        {sender && first && <span className="truncate px-0.5 text-xs font-medium text-label">{sender}</span>}
+        {sender && first && <span className={clsx("truncate text-xs font-medium text-label", mediaOnly ? "px-2 pt-0.5" : "px-0.5")}>{sender}</span>}
         {m.quoted && (
-          <span className="flex flex-col gap-0.5 rounded-md border-l-2 border-inactive bg-recessed px-2 py-1 text-[13px] text-label">
+          <span className="flex flex-col gap-0.5 rounded-md border-l-2 border-inactive bg-tint px-2 py-1 text-[13px] text-label">
             <span className="text-xs font-medium text-text">{m.quoted.direction === "out" ? "Kamu" : group ? "Anggota" : theirName}</span>
             <span className="line-clamp-3 break-words [overflow-wrap:anywhere]">{m.quoted.body ?? (m.quoted.type ? typeLabel(m.quoted.type) : "Pesan sebelumnya")}</span>
           </span>
@@ -86,8 +90,8 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
         )}
         <span
           className={clsx(
-            "absolute right-2 flex items-center gap-1 text-[11px] leading-none whitespace-nowrap tabular-nums",
-            overImage ? "bottom-2 rounded-full bg-black/45 px-1.5 py-1 text-white" : "bottom-1.5 text-subtle",
+            "absolute right-2.5 flex items-center gap-1 text-[11px] leading-none whitespace-nowrap tabular-nums",
+            overImage ? "right-2! bottom-2 rounded-full bg-black/50 px-1.5 py-1 text-white" : "bottom-2 text-subtle",
           )}
         >
           {m.revokedAt && (
@@ -99,7 +103,7 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
           {m.editedAt && <span>Diedit</span>}
           <time dateTime={new Date(m.sentAt).toISOString()}>{time(m.sentAt, tz)}</time>
         </span>
-        {mediaOnly && !overImage && <span aria-hidden="true" className="h-3" />}
+        {!!m.media && !m.body && m.type !== "location" && !overImage && <span aria-hidden="true" className="h-3" />}
         {m.editedAt && m.originalBody != null && (
           <Collapsible className="flex flex-col items-start gap-1 px-0.5 pb-4">
             <CollapsibleTrigger className="group flex min-h-6 cursor-default items-center gap-1 rounded text-xs text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand">
@@ -122,7 +126,7 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
                 role="img"
                 aria-label={r.emoji}
                 tabIndex={0}
-                className="rounded-full bg-surface px-1.5 text-sm leading-6 shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] outline-none focus-visible:outline-2 focus-visible:outline-brand"
+                className="rounded-full bg-control px-1.5 text-[13px] leading-[22px] shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] outline-none focus-visible:outline-2 focus-visible:outline-brand"
               >
                 {r.emoji}
               </span>

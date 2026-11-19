@@ -200,3 +200,7 @@ export function fromLocalInput(v: string, tz: string): number | null {
 export function waMe(waId: string | null): string | null {
   return waId && /^\d{8,15}$/.test(waId) ? `https://wa.me/${waId}` : null;
 }
+
+export function isSnoozed(chat: Pick<Chat, "state" | "snoozedUntil">, now: number) {
+  return chat.state === "snoozed" && chat.snoozedUntil != null && chat.snoozedUntil > now;
+}
