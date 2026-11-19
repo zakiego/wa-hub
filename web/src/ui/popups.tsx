@@ -50,7 +50,7 @@ export function Tip({
       <TooltipContent
         side={side}
         sideOffset={8}
-        className={clsx("popup z-50 max-w-72 rounded-md px-2.5 py-1.5 text-[13px]", SURFACE)}
+        className={clsx("popup z-50 max-w-72 rounded-md px-2.5 py-1.5 text-sm", SURFACE)}
       >
         {label}
       </TooltipContent>
@@ -85,34 +85,55 @@ export function Modal({
   );
 }
 
-/** A panel from the side: the chat's info on desktop, the nav on a phone. */
+/** A panel from the right: the chat's info below 1440px. On a phone it takes the whole screen, like a pushed page. */
 export function Panel({
   open,
   onOpenChange,
-  side = "right",
   title,
   className,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  side?: "left" | "right";
   title: string;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <Drawer open={open} onOpenChange={(o) => onOpenChange(o)} side={side}>
-      <DrawerBackdrop className="bg-(--scrim)" />
+    <Drawer open={open} onOpenChange={(o) => onOpenChange(o)} side="right" preventEdgeSwipe>
+      <DrawerBackdrop className="fixed inset-0 size-full bg-(--sheet-scrim)" />
       <DrawerContent
         className={clsx(
-          "flex h-dvh flex-col overflow-hidden bg-surface outline-none shadow-[0_0_0_1px_var(--line)]",
-          side === "right" ? "w-[min(24rem,100vw)]" : "w-[min(17rem,85vw)]",
+          "flex h-dvh w-screen flex-col overflow-hidden bg-surface outline-none sm:w-[min(24rem,100vw)] sm:shadow-[0_0_0_1px_var(--line),var(--shadow-lg)]",
           className,
         )}
       >
         <DrawerTitle className="sr-only">{title}</DrawerTitle>
         {children}
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+/** A sheet from the bottom edge, sized to its content and swiped down to close. */
+export function Sheet({
+  open,
+  onOpenChange,
+  title,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <Drawer open={open} onOpenChange={(o) => onOpenChange(o)} side="bottom">
+      <DrawerBackdrop className="fixed inset-0 size-full bg-(--sheet-scrim)" />
+      <DrawerContent className="flex max-h-[85dvh] w-screen flex-col overflow-hidden rounded-t-2xl bg-surface pb-[max(0.75rem,env(safe-area-inset-bottom))] outline-none shadow-[0_0_0_1px_var(--line),var(--shadow-lg)] md:mx-auto md:max-w-md">
+        <span aria-hidden="true" className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-fill" />
+        <DrawerTitle className="px-5 pt-3 pb-2 text-lg font-[590] text-strong">{title}</DrawerTitle>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
       </DrawerContent>
     </Drawer>
   );

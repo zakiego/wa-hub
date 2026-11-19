@@ -25,7 +25,7 @@ const MEDIA_POLICY: Record<string, string> = { all: "Unduh semua", "on-demand": 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="grid gap-x-10 gap-y-2 border-t border-hairline pt-5 lg:grid-cols-[11rem_minmax(0,1fr)]">
-      <h2 className="text-[13px] leading-8 font-[590] text-strong">{title}</h2>
+      <h2 className="text-sm leading-8 font-[590] text-strong">{title}</h2>
       <div className="min-w-0">{children}</div>
     </section>
   );
@@ -33,7 +33,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function Row({ label, children, tone }: { label: ReactNode; children: ReactNode; tone?: "bad" }) {
   return (
-    <div className="flex min-h-10 items-center justify-between gap-4 border-t border-hairline py-2 text-[13px] first:border-t-0">
+    <div className="flex min-h-10 items-center justify-between gap-4 border-t border-hairline py-2 text-sm first:border-t-0">
       <dt className="flex min-w-0 items-center gap-2 text-label">{label}</dt>
       <dd className={clsx("min-w-0 text-right tabular-nums", tone === "bad" ? "font-medium text-bad-text" : "text-text")}>{children}</dd>
     </div>
@@ -43,7 +43,7 @@ function Row({ label, children, tone }: { label: ReactNode; children: ReactNode;
 function SyncRow({ label, done, total, doneText }: { label: string; done: number; total: number; doneText: string }) {
   if (total === 0 || done >= total) return <Row label={label}>{doneText}</Row>;
   return (
-    <div className="border-t border-hairline py-2.5 text-[13px] first:border-t-0">
+    <div className="border-t border-hairline py-2.5 text-sm first:border-t-0">
       <Progress value={Math.max(0, done)} max={total} format={(v: number) => `${num(v)} dari ${num(total)}`} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2">
         <ProgressLabel className="text-label">{label}</ProgressLabel>
         <ProgressValue className="text-text tabular-nums" />
@@ -137,8 +137,8 @@ export function StatusView({ account }: { account: Account }) {
               <Icon aria-hidden="true" weight="fill" className={clsx("size-5 shrink-0", tone === "ok" ? "text-ok" : tone === "bad" ? "text-bad" : "text-warn")} />
               {stale && s.health.socket === "open" ? "Tidak ada kabar" : (SOCKET[s.health.socket] ?? s.health.socket)}
             </p>
-            {s.health.socketAt && !stale && <p className="text-[13px] text-subtle tabular-nums">sejak {at(s.health.socketAt)}</p>}
-            {reason && <p className={clsx("text-[13px] break-words", tone === "bad" ? "text-bad-text" : "text-label")}>{reason}</p>}
+            {s.health.socketAt && !stale && <p className="text-sm text-subtle tabular-nums">sejak {at(s.health.socketAt)}</p>}
+            {reason && <p className={clsx("text-sm break-words", tone === "bad" ? "text-bad-text" : "text-label")}>{reason}</p>}
           </div>
 
           <dl className="grid grid-cols-2 gap-y-4 border-t border-hairline pt-5 sm:grid-cols-4 sm:divide-x sm:divide-hairline">

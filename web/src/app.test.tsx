@@ -57,15 +57,15 @@ test("an agent can switch tabs, open a chat and triage it", async () => {
   await screen.findByText("Bu Rahmah");
 
   const labels = snapshotLabels();
-  for (const label of ["Akun", "Cari chat atau pesan", "Saring chat", "Chat belum dibalas", "Inbox", "Statistik", "Status"]) {
+  for (const label of ["Akun", "Cari chat atau pesan", "Saring chat", "Chat semua", "Inbox", "Statistik", "Status"]) {
     expect(labels, `${label} is missing from the snapshot`).toContain(label);
   }
 
-  const found = await agent.query({ within: "Chat belum dibalas", text: "Rahmah" });
+  const found = await agent.query({ within: "Chat semua", text: "Rahmah" });
   if ("error" in found) throw new Error(found.error);
   const item = found[0]?.items?.[0];
   expect(item?.label).toMatch(/^Bu Rahmah, /);
-  const open = await agent.act({ steps: [{ ref: "Chat belum dibalas", action: "setValue", args: [item!.value] }] });
+  const open = await agent.act({ steps: [{ ref: "Chat semua", action: "setValue", args: [item!.value] }] });
   expect(open.ok, open.error?.message).toBe(true);
   await waitFor(() => expect(location.pathname).toBe("/app/vorneo/chat/1"));
   await screen.findByText("Masih, Bu");
@@ -148,7 +148,7 @@ test("status shows the socket, the park reason and sync progress", async () => {
   expect(screen.getByText("24 dari 28")).toBeTruthy();
 });
 test("an agent can sort and filter the inbox, then clear a filter", async () => {
-  history.replaceState(null, "", "/app/vorneo/?tab=all");
+  history.replaceState(null, "", "/app/vorneo/");
   render(<App />);
   await screen.findByText("Bu Rahmah");
   const sort = await agent.act({ steps: [{ ref: "Urutkan", action: "press", args: ["Aktivitas terlama"] }] });
@@ -164,12 +164,12 @@ test("an agent can sort and filter the inbox, then clear a filter", async () => 
   expect(new URLSearchParams(location.search).get("sort")).toBe("oldest");
 });
 
-test("the inbox lists the newest chats first unless another sort is picked", async () => {
+test("the inbox opens on Semua, newest first, unless another sort is picked", async () => {
   render(<App />);
   await screen.findByText("Bu Rahmah");
-  await waitFor(() => expect(calls.some((c) => c.path.includes("tab=unanswered") && c.path.includes("sort=newest"))).toBe(true));
+  await waitFor(() => expect(calls.some((c) => c.path.includes("tab=all") && c.path.includes("sort=recent"))).toBe(true));
   expect(new URLSearchParams(location.search).get("sort")).toBeNull();
-  const sort = await agent.act({ steps: [{ ref: "Urutkan", action: "press", args: ["Paling lama menunggu"] }] });
+  const sort = await agent.act({ steps: [{ ref: "Urutkan", action: "press", args: ["Aktivitas terlama"] }] });
   expect(sort.ok, sort.error?.message).toBe(true);
   await waitFor(() => expect(new URLSearchParams(location.search).get("sort")).toBe("oldest"));
 });

@@ -24,21 +24,22 @@ const ThreadView = lazy(() => loadThread().then((m) => ({ default: m.ThreadView 
 function ThreadLoading() {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
-      <div className="flex h-[52px] shrink-0 items-center gap-2.5 border-b border-hairline px-2 md:pr-3 md:pl-4">
-        <span className="skeleton block size-7 rounded-full" />
+      <div className="box-content flex h-[52px] shrink-0 items-center gap-2.5 border-b border-hairline pt-[env(safe-area-inset-top)] pr-3 pl-12 md:pl-4">
+        <span className="skeleton block size-9 rounded-full md:size-7" />
         <Skeleton className="w-32" />
       </div>
       <div className="min-h-0 flex-1 px-3 md:px-6">
         <ThreadSkeleton />
       </div>
-      <div className="min-h-11 shrink-0 border-t border-hairline" />
+      <div className="min-h-11 shrink-0 border-t border-hairline pb-[env(safe-area-inset-bottom)] max-md:min-h-14" />
     </div>
   );
 }
 
+// Semua comes first and opens by default; the URL leaves it out.
 const TABS: Array<{ id: Tab; label: string }> = [
-  { id: "unanswered", label: "Belum dibalas" },
   { id: "all", label: "Semua" },
+  { id: "unanswered", label: "Belum dibalas" },
   { id: "snoozed", label: "Ditunda" },
 ];
 
@@ -63,7 +64,7 @@ const KINDS = [
 
 export function readListView(params: URLSearchParams): ListView {
   const raw = params.get("tab");
-  const tab: Tab = raw === "all" || raw === "snoozed" ? raw : "unanswered";
+  const tab: Tab = raw === "unanswered" || raw === "snoozed" ? raw : "all";
   const sorts = (SORTS[tab] ?? []).filter((x) => x.id !== DEFAULT_SORT[tab]);
   const sort = sorts.find((x) => x.id === params.get("sort"))?.id ?? null;
   const k = params.get("kind");
@@ -73,7 +74,7 @@ export function readListView(params: URLSearchParams): ListView {
 }
 
 const listQuery = (v: ListView, q?: string) => ({
-  tab: v.tab === "unanswered" ? null : v.tab,
+  tab: v.tab === "all" ? null : v.tab,
   sort: v.sort,
   kind: v.kind,
   late: v.late ? 1 : null,
@@ -83,6 +84,8 @@ const listQuery = (v: ListView, q?: string) => ({
 const STAGGER = [0, 30, 55, 75, 90, 100];
 
 // Rows sit inset with a rounded highlight, as in Linear's inbox. Hover and keyboard focus share one tint; the open chat gets a stronger one.
+// On a phone the rows go full width and taller, sized for a thumb and read at arm's length.
+const PHONE_ROW = "max-md:mx-0 max-md:min-h-[72px] max-md:gap-3.5 max-md:rounded-none max-md:px-4";
 const ROW =
   "mx-1.5 flex min-h-14 cursor-default items-center gap-3 rounded-lg px-2.5 outline-none hover:bg-tint data-highlighted:bg-tint data-selected:bg-recessed data-highlighted:data-selected:bg-recessed focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-brand group-focus-visible/list:data-highlighted:outline-1 group-focus-visible/list:data-highlighted:-outline-offset-1 group-focus-visible/list:data-highlighted:outline-brand";
 
@@ -113,11 +116,11 @@ function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Ch
         e.currentTarget.addEventListener("pointerleave", () => window.clearTimeout(t), { once: true });
       }}
       data-chat={chat.id}
-      className={clsx(ROW, i != null && "list-enter")} style={i != null ? ({ "--delay": `${STAGGER[Math.min(i, STAGGER.length - 1)]}ms` } as CSSProperties) : undefined}>
-      <ChatAvatar account={account} chat={chat} size={32} />
-      <span className="flex min-w-0 flex-1 flex-col gap-px py-2">
+      className={clsx(ROW, PHONE_ROW, i != null && "list-enter")} style={i != null ? ({ "--delay": `${STAGGER[Math.min(i, STAGGER.length - 1)]}ms` } as CSSProperties) : undefined}>
+      <ChatAvatar account={account} chat={chat} className="size-11 text-lg md:size-8 md:text-2xs" />
+      <span className="flex min-w-0 flex-1 flex-col gap-px py-2 max-md:gap-0.5">
         <span className="flex items-baseline gap-2">
-          <span className={clsx("min-w-0 flex-1 truncate text-[13px] leading-5", waiting ? "font-[590] text-strong" : "font-[510] text-text")}>{name}</span>
+          <span className={clsx("min-w-0 flex-1 truncate text-sm leading-5 max-md:text-base max-md:leading-[22px]", waiting ? "font-[590] text-strong" : "font-[510] text-text")}>{name}</span>
           <span className="sr-only">, </span>
           <span className={clsx("flex shrink-0 items-center gap-1 text-xs tabular-nums", late ? "font-medium text-warn-text" : waiting ? "text-label" : "text-subtle")}>
             {late && <ClockIcon aria-hidden="true" weight="bold" className="size-3" />}
@@ -125,7 +128,7 @@ function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Ch
           </span>
         </span>
         <span className="sr-only">, </span>
-        <span className={clsx("flex items-center gap-1.5 text-[13px] leading-5", waiting ? "text-label" : "text-subtle")}>
+        <span className={clsx("flex items-center gap-1.5 text-sm leading-5", waiting ? "text-label" : "text-subtle")}>
           {p?.direction === "out" && p.type !== "system" && (
             <>
               <ChecksIcon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
@@ -145,7 +148,7 @@ function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Ch
           {waiting && (
             <>
               <span className="sr-only">, </span>
-              <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-fill px-1.5 text-[11px] font-semibold text-strong tabular-nums">
+              <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-fill px-1.5 text-2xs font-semibold text-strong tabular-nums max-md:h-5 max-md:min-w-5">
                 {compact(chat.unansweredCount)}
                 <span className="sr-only"> belum dibalas</span>
               </span>
@@ -161,8 +164,8 @@ function RowSkeletons() {
   return (
     <div aria-busy="true" aria-label="Memuat chat" className="flex flex-col">
       {["w-32", "w-24", "w-40", "w-28", "w-36", "w-20"].map((w) => (
-        <span key={w} className="mx-1.5 flex h-14 items-center gap-3 px-2.5">
-          <span className="skeleton block size-8 shrink-0 rounded-full" />
+        <span key={w} className="mx-1.5 flex h-14 items-center gap-3 px-2.5 max-md:mx-0 max-md:h-[72px] max-md:gap-3.5 max-md:px-4">
+          <span className="skeleton block size-8 shrink-0 rounded-full max-md:size-11" />
           <span className="flex flex-1 flex-col gap-2.5">
             <Skeleton className={w} />
             <Skeleton className="w-4/5" />
@@ -375,15 +378,15 @@ function SearchResults({ account, tz, q, activeId }: { account: string; tz: stri
                   key={m.id}
                   value={String(m.id)}
                   label={name}
-                  className="mx-1.5 flex cursor-default flex-col gap-0.5 rounded-lg px-2.5 py-2 outline-none hover:bg-tint data-highlighted:bg-tint"
+                  className="mx-1.5 flex cursor-default flex-col gap-0.5 rounded-lg px-2.5 py-2 outline-none hover:bg-tint data-highlighted:bg-tint max-md:mx-0 max-md:rounded-none max-md:px-4 max-md:py-3"
                 >
                   <span className="flex items-baseline gap-2">
-                    <span className="min-w-0 flex-1 truncate text-[13px] font-[510] text-text">{name}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-[510] text-text">{name}</span>
                     <span className="sr-only">, </span>
                     <span className="shrink-0 text-xs text-subtle tabular-nums">{listTime(m.sentAt, now, tz)}</span>
                   </span>
                   <span className="sr-only">, </span>
-                  <span className="flex items-start gap-1.5 text-[13px] text-label">
+                  <span className="flex items-start gap-1.5 text-sm text-label">
                     {m.direction === "out" && <ChecksIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-subtle" />}
                     <Snippet text={m.snippet} />
                   </span>
@@ -418,7 +421,7 @@ function SearchBox({ account, q }: { account: string; q: string }) {
   }, []);
   return (
     <InputGroup className="relative flex items-center">
-      <MagnifyingGlassIcon aria-hidden="true" className="pointer-events-none absolute left-2.5 size-4 text-subtle" />
+      <MagnifyingGlassIcon aria-hidden="true" className="pointer-events-none absolute left-2.5 size-4 text-subtle max-md:left-3" />
       <BaseInput
         ref={input}
         type="search"
@@ -428,7 +431,7 @@ function SearchBox({ account, q }: { account: string; q: string }) {
         value={text}
         onValueChange={setText}
         onKeyDown={(e) => e.key === "Escape" && (text ? setText("") : input.current?.blur())}
-        className="peer h-8 w-full rounded-md bg-control pr-9 pl-8 text-[13px] text-text ring-edge outline-none placeholder:text-placeholder focus-visible:outline-2 focus-visible:outline-brand max-md:text-base [&::-webkit-search-cancel-button]:hidden"
+        className="peer h-8 w-full rounded-md bg-control pr-9 pl-8 text-sm max-md:h-10 max-md:rounded-[10px] max-md:bg-recessed max-md:pl-9 max-md:shadow-none text-text ring-edge outline-none placeholder:text-placeholder focus-visible:outline-2 focus-visible:outline-brand max-md:text-base [&::-webkit-search-cancel-button]:hidden"
       />
       {!text && (
         <span aria-hidden="true" className="pointer-events-none absolute right-2 max-md:hidden peer-focus:hidden">
@@ -437,7 +440,7 @@ function SearchBox({ account, q }: { account: string; q: string }) {
       )}
       <InputClear
         aria-label="Hapus pencarian"
-        className="absolute right-1 flex size-6 cursor-default items-center justify-center rounded-[5px] text-subtle outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
+        className="absolute right-1 flex size-6 cursor-default max-md:right-2 max-md:size-7 items-center justify-center rounded-[5px] text-subtle outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
       >
         <XIcon className="size-3.5" />
       </InputClear>
@@ -445,7 +448,7 @@ function SearchBox({ account, q }: { account: string; q: string }) {
   );
 }
 
-const MENU_ROW = "flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] outline-none data-highlighted:bg-tint";
+const MENU_ROW = "flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-sm outline-none data-highlighted:bg-tint";
 const MENU_LABEL = "px-2 pt-1.5 pb-1 text-xs font-medium text-subtle";
 // A ghost button that names what it sets: an icon, then the current choice.
 const TOOL = buttonClass("ghost", "md", "gap-1.5 px-2 text-label data-open:bg-tint data-open:text-text [&_svg]:text-subtle");
@@ -491,7 +494,7 @@ function FilterMenu({ view, go }: { view: ListView; go: (next: Partial<ListView>
         <FunnelSimpleIcon className={clsx(active > 0 && "text-brand!")} />
         <span aria-hidden="true">Filter</span>
         {active > 0 && (
-          <span aria-hidden="true" className="flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[11px] font-semibold text-white tabular-nums">
+          <span aria-hidden="true" className="flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-2xs font-semibold text-white tabular-nums">
             {active}
           </span>
         )}
@@ -622,18 +625,18 @@ export function InboxView({
           </>
         )}
       </PageHeader>
-      <div className="flex shrink-0 flex-col gap-1 px-3 pt-3">
+      <div className="flex shrink-0 flex-col gap-1 px-3 pt-3 max-md:px-4 max-md:pt-2">
         <SearchBox account={account.id} q={q} />
         {!q && (
           <Tabs value={tab} onValueChange={(v) => v && navigate(href(account.id, "", listQuery({ tab: v as Tab, sort: null, kind: view.kind, late: false })))}>
-            <TabsList aria-label="Saring chat" className="relative -mx-3 mt-1 flex gap-4 border-b border-hairline px-4">
+            <TabsList aria-label="Saring chat" className="relative -mx-3 mt-1 flex gap-4 border-b border-hairline px-4 max-md:-mx-4 max-md:gap-5">
               {TABS.map((t) => {
                 const n = t.id === "unanswered" ? counts?.unanswered : t.id === "snoozed" ? counts?.snoozed : undefined;
                 return (
                   <TabsTab
                     key={t.id}
                     value={t.id}
-                    className="flex h-10 cursor-default items-center gap-1.5 text-[13px] font-[510] whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-selected:text-strong"
+                    className="flex h-10 cursor-default items-center gap-1.5 text-sm font-[510] max-md:h-11 whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-selected:text-strong"
                   >
                     {t.label}
                     {n != null && n > 0 && <span className="text-xs text-subtle tabular-nums">{compact(n)}</span>}

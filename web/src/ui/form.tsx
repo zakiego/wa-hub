@@ -17,9 +17,9 @@ export function Field({
 }: Omit<ComponentProps<typeof BaseField>, "children"> & { label: string; hideLabel?: boolean; error?: string | null; children: ReactNode }) {
   return (
     <BaseField {...rest} invalid={error ? true : undefined} className={clsx("flex flex-col gap-2", className as string)}>
-      <FieldLabel className={hideLabel ? "sr-only" : "text-[13px] font-medium text-text"}>{label}</FieldLabel>
+      <FieldLabel className={hideLabel ? "sr-only" : "text-sm font-medium text-text"}>{label}</FieldLabel>
       {children}
-      {error && <FieldError match className="text-[13px] text-bad-text">{error}</FieldError>}
+      {error && <FieldError match className="text-sm text-bad-text">{error}</FieldError>}
     </BaseField>
   );
 }

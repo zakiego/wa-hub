@@ -85,13 +85,13 @@ export function TimeChart({
             {yTicks.map((t) => (
               <g key={t} transform={`translate(0,${y(t)})`}>
                 <line x1={0} x2={w} stroke="var(--hairline)" strokeDasharray={t === 0 ? undefined : "2 4"} />
-                <text x={-10} dy="0.32em" textAnchor="end" className="fill-subtle text-[11px] tabular-nums">
+                <text x={-10} dy="0.32em" textAnchor="end" className="fill-subtle text-2xs tabular-nums">
                   {tick(t)}
                 </text>
               </g>
             ))}
             {xTicks.map((i) => (
-              <text key={data[i]!.day} x={cx(i)} y={h + 18} textAnchor={i === n - 1 && kind === "area" && n > 1 ? "end" : "middle"} className="fill-subtle text-[11px]">
+              <text key={data[i]!.day} x={cx(i)} y={h + 18} textAnchor={i === n - 1 && kind === "area" && n > 1 ? "end" : "middle"} className="fill-subtle text-2xs">
                 {dayLabel(data[i]!.day)}
               </text>
             ))}
@@ -183,7 +183,7 @@ export function ChartCard({ title, aside, children, className }: { title: string
   return (
     <section className={clsx("flex min-w-0 flex-col gap-4 rounded-lg bg-surface p-4 ring-edge md:p-5", className)}>
       <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 className="text-[13px] font-[590] text-strong">{title}</h2>
+        <h2 className="text-sm font-[590] text-strong">{title}</h2>
         {aside}
       </div>
       {children}
