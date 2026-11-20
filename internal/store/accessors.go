@@ -127,6 +127,16 @@ func (s *Store) BackfillDue(ctx context.Context, now int64) (int64, error) {
 	return db.Int(r, "n"), err
 }
 
+// LastBackfill is when the backfill last asked the phone, as far as the
+// chats show: the newest backfill_at not in the future (a miss stores its
+// retry time there, which counts once it has passed). Zero when never.
+func (s *Store) LastBackfill(ctx context.Context, now int64) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.db.Get(ctx, "SELECT coalesce(max(backfill_at), 0) AS t FROM chats WHERE account_id = ? AND backfill_at <= ?", s.account, now)
+	return db.Int(r, "t"), err
+}
+
 /* ------------------------------------------------------------------- avatars */
 
 // NextAvatar is the next chat whose profile photo is due: chats never asked

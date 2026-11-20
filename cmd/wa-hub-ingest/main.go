@@ -144,6 +144,7 @@ func run(ctx context.Context, e env) int {
 	if getenv("WA_BACKFILL") != "off" {
 		backfill = ingest.NewBackfill(ingest.BackfillOptions{
 			Store: st, Pacer: pacer, Now: nowMs,
+			GapMinMs: ingest.BackfillGapMinMs, GapMaxMs: ingest.BackfillGapMaxMs,
 			Request: func() ingest.HistoryRequest { return ing.HistoryRequest() },
 		})
 	}
