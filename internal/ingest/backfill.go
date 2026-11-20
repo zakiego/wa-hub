@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"math"
+	"math/rand/v2"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/zakiego/wa-hub/internal/store"
@@ -25,6 +28,12 @@ import (
 // random gap between requests, breaks, hourly and daily caps, nothing at
 // night, and slow retries for a chat the phone didn't answer. A full backfill
 // takes days, on purpose.
+//
+// On top of the shared pace, the backfill rests a few hours after each
+// request (GapMinMs to GapMaxMs). The phone shows a "Finished syncing with
+// WhatsApp on Google Chrome" notification for every answer, so at the
+// pace's speed it buzzed up to 30 times an hour. Photos keep using the slots
+// while the backfill rests; their lookups notify nobody.
 
 const (
 	PageSize           = 50
@@ -32,6 +41,10 @@ const (
 	RetryMs      int64 = 30 * 60_000
 	MaxMisses          = 3
 	BackfillIdle int64 = 5 * 60_000
+	// The rest after each request, picked fresh each time: a few phone
+	// notifications a day instead of dozens an hour.
+	BackfillGapMinMs int64 = 2 * 60 * 60_000
+	BackfillGapMaxMs int64 = 4 * 60 * 60_000
 )
 
 // BackfillStore is what the backfill reads and writes. *store.Store implements it.
@@ -39,6 +52,12 @@ type BackfillStore interface {
 	NextBackfill(ctx context.Context, now int64) (*store.BackfillTarget, error)
 	OldestMessage(ctx context.Context, chatID int64) (*store.Oldest, error)
 	MarkBackfill(ctx context.Context, chatID int64, o store.BackfillOutcome) error
+}
+
+// lastBackfillStore is optional: a store that knows when the last request
+// went out lets a restart keep resting instead of asking at once.
+type lastBackfillStore interface {
+	LastBackfill(ctx context.Context, now int64) (int64, error)
 }
 
 type BackfillOptions struct {
@@ -52,11 +71,18 @@ type BackfillOptions struct {
 	Now      func() int64
 	AnswerMs int64 // 0 means AnswerMs
 	Sleep    func(ctx context.Context, ms int64, wake <-chan struct{})
+	// The rest after each request goes out, a random length in
+	// [GapMinMs, GapMaxMs). Zero GapMaxMs means no rest (tests).
+	GapMinMs, GapMaxMs int64
+	// Random returns a number in [0, 1). Nil means math/rand.
+	Random func() float64
 }
 
 type Backfill struct {
 	o    BackfillOptions
 	wake chan struct{}
+	// No request before this time (ms). Zero means none yet.
+	restUntil atomic.Int64
 
 	mu     sync.Mutex
 	waiter chan bool
@@ -72,7 +98,44 @@ func NewBackfill(o BackfillOptions) *Backfill {
 	if o.Sleep == nil {
 		o.Sleep = sleep
 	}
+	if o.Random == nil {
+		o.Random = rand.Float64
+	}
 	return &Backfill{o: o, wake: make(chan struct{}, 1)}
+}
+
+// Resting is how long until the backfill may send again, 0 when it may now.
+func (b *Backfill) Resting(now int64) int64 {
+	return max(b.restUntil.Load()-now, 0)
+}
+
+// rest starts the gap after a request that went out at now.
+func (b *Backfill) rest(now int64) {
+	if b.o.GapMaxMs <= 0 {
+		return
+	}
+	b.restUntil.Store(now + b.o.GapMinMs + int64(math.Floor(b.o.Random()*float64(b.o.GapMaxMs-b.o.GapMinMs))))
+}
+
+// Resume picks the rest back up after a restart, from the last request the
+// store knows about. Without it a deploy would ask the phone at once.
+func (b *Backfill) Resume(ctx context.Context) {
+	ls, ok := b.o.Store.(lastBackfillStore)
+	if !ok || b.o.GapMaxMs <= 0 {
+		return
+	}
+	now := b.o.Now()
+	last, err := ls.LastBackfill(ctx, now)
+	if err != nil {
+		b.logf("[backfill] could not read the last request: %s", err)
+		return
+	}
+	if last > 0 {
+		b.rest(last)
+		if r := b.Resting(now); r > 0 {
+			b.logf("[backfill] resting %d min after the last request", r/60_000)
+		}
+	}
 }
 
 // Answered is called by the ingestor once an ON_DEMAND history chunk has been stored.
@@ -104,8 +167,8 @@ func (b *Backfill) clearWaiter(ch chan bool) {
 }
 
 // Step is one request for one chat, and its outcome recorded. It returns
-// offline, idle, paced (another loop took the pace first), older, done,
-// missed or failed.
+// offline, idle, resting (the gap after the last request), paced (another
+// loop took the pace first), older, done, missed or failed.
 func (b *Backfill) Step(ctx context.Context) (string, error) {
 	request := b.o.Request()
 	if request == nil {
@@ -118,9 +181,13 @@ func (b *Backfill) Step(ctx context.Context) (string, error) {
 	if target == nil {
 		return "idle", nil
 	}
+	if b.Resting(b.o.Now()) > 0 {
+		return "resting", nil
+	}
 	if b.o.Pacer != nil && b.o.Pacer.Take(b.o.Now()) > 0 {
 		return "paced", nil
 	}
+	b.rest(b.o.Now())
 
 	answer := make(chan bool, 1)
 	b.mu.Lock()
@@ -169,17 +236,21 @@ func (b *Backfill) Step(ctx context.Context) (string, error) {
 	return result, nil
 }
 
+// paceWait is how long until both the pace and the rest allow a request.
 func (b *Backfill) paceWait() int64 {
-	if b.o.Pacer == nil {
-		return 0
+	now := b.o.Now()
+	wait := b.Resting(now)
+	if b.o.Pacer != nil {
+		wait = max(wait, b.o.Pacer.Wait(now))
 	}
-	return b.o.Pacer.Wait(b.o.Now())
+	return wait
 }
 
 // Run steps until ctx ends. Before each step it asks the pacer how long to
 // wait, so a wake (the socket opening) never skips the pace: the loop just
 // asks again, and Step claims the slot with Take.
 func (b *Backfill) Run(ctx context.Context) {
+	b.Resume(ctx)
 	for ctx.Err() == nil {
 		wait := BackfillIdle
 		if b.o.Request() != nil {

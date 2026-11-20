@@ -38,7 +38,8 @@ import (
 // turns: while the backfill has a chat due, photos skip a slot only when the
 // last slot was theirs, so both fill in side by side instead of photos waiting
 // for the whole backfill. The backfill gets the first slot. Slots the backfill
-// leaves idle (its chats waiting out a 30 minute retry) go to photos. The
+// leaves idle (its chats waiting out a 30 minute retry, or its rest of a few
+// hours between requests) go to photos. The
 // account's caps (40 an hour, 400 a day) hold for both combined.
 //
 // A hidden photo (401), a refusal (403) or none at all (404, or no URL) is
@@ -80,6 +81,9 @@ type AvatarStore interface {
 // BackfillTurn is what photos need from the backfill to hand it a turn.
 type BackfillTurn interface {
 	Wake()
+	// Resting is how long until the backfill may send again; while it
+	// rests, photos take its turns.
+	Resting(now int64) int64
 }
 
 type AvatarOptions struct {
@@ -142,7 +146,7 @@ func (a *Avatars) Step(ctx context.Context) (string, int64, error) {
 	if busy := a.o.Pacer.Wait(start); busy > 0 {
 		return "paced", busy, nil
 	}
-	if bf := a.o.Backfill; bf != nil && a.o.Pacer.Taken() == a.lastTurn.Load() {
+	if bf := a.o.Backfill; bf != nil && bf.Resting(start) == 0 && a.o.Pacer.Taken() == a.lastTurn.Load() {
 		due, err := a.o.Store.BackfillDue(ctx, start)
 		if err != nil {
 			return "", 0, err

@@ -197,3 +197,60 @@ func TestBackfillStartsWithTheNewestChat(t *testing.T) {
 		t.Errorf("asked %q first", h.calls[0].chat)
 	}
 }
+
+// After a request the backfill rests GapMinMs to GapMaxMs before the next,
+// so the phone's "Finished syncing" notification comes a few times a day.
+func TestBackfillRestsBetweenRequests(t *testing.T) {
+	h := newBackfillHarness(t, [][]w.Msg{nil, nil}, true)
+	h.bf.o.GapMinMs, h.bf.o.GapMaxMs = 2*Hour, 4*Hour
+	h.bf.o.Random = func() float64 { return 0.5 }
+	h.live(
+		w.Text(w.Key{Chat: w.OtherPNJID}, "lama", w.At("2026-11-01T02:00:00Z")),
+		w.Text(w.DMPN(false), "baru", w.At("2026-11-16T02:00:00Z")),
+	)
+	if r := h.step(); r != "done" {
+		t.Fatalf("first: %q", r)
+	}
+	if got := h.bf.Resting(h.clock); got != 3*Hour {
+		t.Fatalf("resting %d", got)
+	}
+	if got := h.bf.paceWait(); got != 3*Hour {
+		t.Errorf("paceWait %d", got)
+	}
+	h.clock += 3*Hour - 1
+	if r := h.step(); r != "resting" || len(h.calls) != 1 {
+		t.Fatalf("before the gap: %q, %d calls", r, len(h.calls))
+	}
+	h.clock++
+	if r := h.step(); r != "done" || len(h.calls) != 2 {
+		t.Fatalf("after the gap: %q, %d calls", r, len(h.calls))
+	}
+}
+
+// A restart keeps resting from the last request the chats record.
+func TestBackfillResumesTheRestAfterARestart(t *testing.T) {
+	h := newBackfillHarness(t, [][]w.Msg{nil}, true)
+	h.live(w.Text(w.DMPN(false), "halo", w.At("2026-11-16T02:00:00Z")))
+	h.step()
+	h.clock += Hour
+
+	again := NewBackfill(BackfillOptions{
+		Store: h.store, Request: h.bf.o.Request, Log: func(string) {}, Now: func() int64 { return h.clock },
+		GapMinMs: 2 * Hour, GapMaxMs: 2*Hour + 1, Random: func() float64 { return 0 },
+	})
+	again.Resume(bg)
+	if got := again.Resting(h.clock); got != Hour {
+		t.Errorf("resting %d after a restart, want %d", got, Hour)
+	}
+}
+
+// Without a gap (tests, or the gap turned off) nothing rests.
+func TestBackfillWithoutAGapNeverRests(t *testing.T) {
+	h := newBackfillHarness(t, [][]w.Msg{nil}, true)
+	h.live(w.Text(w.DMPN(false), "halo", w.At("2026-11-16T02:00:00Z")))
+	h.bf.Resume(bg)
+	h.step()
+	if got := h.bf.Resting(h.clock); got != 0 {
+		t.Errorf("resting %d", got)
+	}
+}

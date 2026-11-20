@@ -20,10 +20,12 @@ import (
 )
 
 type fakeTurn struct {
-	wakes atomic.Int64
+	wakes   atomic.Int64
+	resting atomic.Int64
 }
 
-func (f *fakeTurn) Wake() { f.wakes.Add(1) }
+func (f *fakeTurn) Wake()               { f.wakes.Add(1) }
+func (f *fakeTurn) Resting(int64) int64 { return f.resting.Load() }
 
 type avatarHarness struct {
 	t        *testing.T
@@ -183,6 +185,16 @@ func TestAvatarTakesTurnsWithTheBackfill(t *testing.T) {
 		if r, wait := h.step(); r != "backfill" || wait != YieldMs {
 			t.Fatalf("turn %d: after a photo %q %d", turn, r, wait)
 		}
+	}
+}
+
+// A backfill resting between requests doesn't hold its turn: photos take it.
+func TestAvatarTakesTheTurnWhileBackfillRests(t *testing.T) {
+	h := newAvatarHarness(t, nil, true)
+	h.live(hello())
+	h.backfill.resting.Store(Hour)
+	if r, _ := h.step(); r != "stored" || len(h.asked) != 1 || h.backfill.wakes.Load() != 0 {
+		t.Errorf("%q, asked %v, wakes %d", r, h.asked, h.backfill.wakes.Load())
 	}
 }
 
