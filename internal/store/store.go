@@ -219,25 +219,18 @@ func (s *Store) apply(ctx context.Context, kind string, payload []byte, now int6
 	res := Result{Media: []int64{}}
 	switch kind {
 	case event.KindMessage:
-		info, m, err := event.DecodeMessage(payload)
+		outs, err := outsOf(kind, payload, now)
 		if err != nil {
 			return res, err
 		}
-		err = s.applyMessages(ctx, []normalize.Out{normalize.Live(info, m, now)}, "live", now, rawID, &res, hooks{})
+		err = s.applyMessages(ctx, outs, "live", now, rawID, &res, hooks{})
 		return res, err
 	case event.KindHistory:
 		h, part, parts, err := event.DecodeHistory(payload)
 		if err != nil {
 			return res, err
 		}
-		var outs []normalize.Out
-		for _, c := range h.GetConversations() {
-			for _, hm := range c.GetMessages() {
-				if w := hm.GetMessage(); w != nil {
-					outs = append(outs, normalize.Historical(c.GetID(), w, now))
-				}
-			}
-		}
+		outs := historyOuts(h, now)
 		if err := s.historyFirst(ctx, h, now, &res); err != nil {
 			return res, err
 		}
@@ -284,6 +277,38 @@ func (s *Store) apply(ctx context.Context, kind string, payload []byte, now int6
 	out, err := s.inTx(ctx, apply)
 	res.add(out)
 	return res, err
+}
+
+// outsOf normalizes the messages in one wm.message or wm.history_sync event.
+func outsOf(kind string, payload []byte, now int64) ([]normalize.Out, error) {
+	switch kind {
+	case event.KindMessage:
+		info, m, err := event.DecodeMessage(payload)
+		if err != nil {
+			return nil, err
+		}
+		return []normalize.Out{normalize.Live(info, m, now)}, nil
+	case event.KindHistory:
+		h, _, _, err := event.DecodeHistory(payload)
+		if err != nil {
+			return nil, err
+		}
+		return historyOuts(h, now), nil
+	}
+	return nil, fmt.Errorf("store: %q carries no messages", kind)
+}
+
+// historyOuts normalizes every message in a history sync.
+func historyOuts(h *waHistorySync.HistorySync, now int64) []normalize.Out {
+	var outs []normalize.Out
+	for _, c := range h.GetConversations() {
+		for _, hm := range c.GetMessages() {
+			if w := hm.GetMessage(); w != nil {
+				outs = append(outs, normalize.Historical(c.GetID(), w, now))
+			}
+		}
+	}
+	return outs
 }
 
 func decode(kind string, payload []byte, v any) error {
@@ -462,37 +487,8 @@ func (t *tx) insertMessage(m *normalize.Message, mode string, now int64, rawID *
 
 	var mediaID *int64
 	if md := m.Media; md != nil {
-		// The account's media policy (ADR 0005): all queues it now, on-demand
-		// waits as deferred until someone reads it, none keeps only the facts.
-		keep := t.s.media != "none"
-		status := "placeholder"
-		switch {
-		case t.s.media == "all":
-			status = "pending"
-		case keep:
-			status = "deferred"
-		}
-		priority := 1
-		if mode == "live" {
-			priority = 0
-		}
-		var source, errText any
-		if keep {
-			source = string(md.Source)
-		} else {
-			errText = "not kept: the account's media policy is none"
-		}
-		mrow, err := t.q.Get(t.ctx,
-			`INSERT INTO media (message_id, kind, mime, bytes, filename, seconds, width, height, voice_note, priority, source, status, error)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-			msgID, md.Kind, md.Mime, md.Bytes, md.Filename, md.Seconds, md.Width, md.Height, md.VoiceNote, priority, source, status, errText,
-		)
-		if err != nil {
+		if mediaID, err = t.insertMedia(msgID, md, mode); err != nil {
 			return false, nil, err
-		}
-		if status == "pending" {
-			id := db.Int(mrow, "id")
-			mediaID = &id
 		}
 	}
 
@@ -516,6 +512,44 @@ func (t *tx) insertMessage(m *normalize.Message, mode string, now int64, rawID *
 		}
 	}
 	return true, mediaID, nil
+}
+
+// insertMedia adds the media row for message msgID under the account's media
+// policy (ADR 0005): all queues it now, on-demand waits as deferred until
+// someone reads it, none keeps only the facts. It returns the media id when
+// the row is queued for download.
+func (t *tx) insertMedia(msgID int64, md *normalize.Media, mode string) (*int64, error) {
+	keep := t.s.media != "none"
+	status := "placeholder"
+	switch {
+	case t.s.media == "all":
+		status = "pending"
+	case keep:
+		status = "deferred"
+	}
+	priority := 1
+	if mode == "live" {
+		priority = 0
+	}
+	var source, errText any
+	if keep {
+		source = string(md.Source)
+	} else {
+		errText = "not kept: the account's media policy is none"
+	}
+	mrow, err := t.q.Get(t.ctx,
+		`INSERT INTO media (message_id, kind, mime, bytes, filename, seconds, width, height, voice_note, priority, source, status, error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		msgID, md.Kind, md.Mime, md.Bytes, md.Filename, md.Seconds, md.Width, md.Height, md.VoiceNote, priority, source, status, errText,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if status != "pending" {
+		return nil, nil
+	}
+	id := db.Int(mrow, "id")
+	return &id, nil
 }
 
 func (t *tx) applyPatch(o normalize.Out) error {
