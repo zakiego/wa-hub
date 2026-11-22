@@ -19,6 +19,7 @@ Lumbung: database + bucket per account (vorneo keeps vorneo-wa, ADR 0002)
    ▲
 app (one container)
    ├─ /v1/accounts/:account/...   REST, bearer token scoped to accounts
+   ├─ /api/v1/changes             the changes feed Recall pulls, same tokens
    ├─ /mcp                        MCP streamable HTTP, same tokens or OAuth (ADR 0008)
    ├─ /.well-known, /oauth        OAuth discovery, registration and tokens for MCP clients
    ├─ /app                        dashboard, behind Cloudflare Access
