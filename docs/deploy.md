@@ -299,6 +299,19 @@ ACCOUNT_ID=vorneo go run ./cmd/wa-hub replay /tmp/snap-check.db /tmp/replay-chec
 Replay only knows the `wm.*` events the Go ingest writes. Rows Baileys wrote stay in the
 database but can't be replayed, and replay reports how many it skipped.
 
+A normalizer fix only reaches new messages, since a stored row is never inserted again.
+To fix rows it used to store as `unsupported` (album photos before the normalizer
+unwrapped them, for example), run `renormalize` in place. It reads each one again from
+its raw event, sets the type and body it reads as now, and adds its media row, which the
+ingest's download queue picks up. Without `--apply` it only reports. Take a snapshot
+first:
+
+```bash
+lumbung --url http://127.0.0.1:4805 snapshot create --db vorneo-wa --label before-renormalize
+docker compose run --rm --no-deps --entrypoint /wa-hub -e ACCOUNT_ID=vorneo app renormalize lumbung:main
+docker compose run --rm --no-deps --entrypoint /wa-hub -e ACCOUNT_ID=vorneo app renormalize lumbung:main --apply
+```
+
 The pairing lives only in the account's volume. After losing it, pair again (step 5);
 history comes back through the phone's sync and the paced backfill.
 
