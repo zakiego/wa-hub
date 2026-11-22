@@ -132,6 +132,9 @@ func Unwrap(m *waE2E.Message) *waE2E.Message {
 			inner = m.GetDeviceSentMessage().GetMessage()
 		case m.GetEditedMessage().GetMessage() != nil:
 			inner = m.GetEditedMessage().GetMessage()
+		case m.GetAssociatedChildMessage().GetMessage() != nil:
+			// An album's photos and videos arrive wrapped like this.
+			inner = m.GetAssociatedChildMessage().GetMessage()
 		}
 		if inner == nil {
 			break
