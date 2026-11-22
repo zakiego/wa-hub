@@ -331,12 +331,15 @@ type MediaItem struct {
 	ObjectKey *string `json:"objectKey"`
 }
 
-// Quoted is the message a reply quotes.
+// Quoted is the message a reply quotes. ID, Type and the rest are nil when
+// the quoted message isn't in the archive.
 type Quoted struct {
 	WaMessageID string  `json:"waMessageId"`
+	ID          *int64  `json:"id"`
 	Body        *string `json:"body"`
 	Type        *string `json:"type"`
 	Direction   *string `json:"direction"`
+	Filename    *string `json:"filename"`
 }
 
 // Reaction is one sender's latest reaction to a message.
@@ -558,7 +561,7 @@ func ChatMessages(ctx context.Context, q db.Sql, chatID int64, o PageOptions) (P
 		for _, id := range qids {
 			args = append(args, id)
 		}
-		found, err := q.All(ctx, "SELECT wa_message_id, body, type, direction FROM messages WHERE chat_id = ? AND wa_message_id IN ("+marks(len(qids))+")", args...)
+		found, err := q.All(ctx, "SELECT m.id, m.wa_message_id, m.body, m.type, m.direction, md.filename FROM messages m LEFT JOIN media md ON md.message_id = m.id WHERE m.chat_id = ? AND m.wa_message_id IN ("+marks(len(qids))+")", args...)
 		if err != nil {
 			return Page{}, err
 		}
@@ -575,7 +578,10 @@ func ChatMessages(ctx context.Context, q db.Sql, chatID int64, o PageOptions) (P
 				qid := str(r["quoted_wa_message_id"])
 				quoted := &Quoted{WaMessageID: qid}
 				if f, ok := qmap[qid]; ok {
+					rowID := db.Int(f, "id")
+					quoted.ID = &rowID
 					quoted.Body, quoted.Type, quoted.Direction = strP(f, "body"), strP(f, "type"), strP(f, "direction")
+					quoted.Filename = strP(f, "filename")
 				}
 				page[i].Quoted = quoted
 				break
