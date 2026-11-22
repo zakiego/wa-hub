@@ -5,6 +5,7 @@
 //	GET  /health, /health/{account}              socket state and freshness, no token
 //
 //	/v1/...       a wa-hub bearer token (internal/tokens), scoped to accounts
+//	/api/v1/changes  the same tokens: the changes feed Recall pulls (changes.go)
 //	/mcp          MCP over streamable HTTP, the same tokens (internal/mcpserver)
 //	/app/api/...  the same routes for the dashboard, behind Cloudflare Access
 //	/.well-known/oauth-*, /oauth/*, /app/oauth/authorize
@@ -400,6 +401,8 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) error {
 			a.mcp.ServeHTTP(w, r)
 			return nil
 		}))(w, r)
+	case path == "/api/v1/changes":
+		return a.logged(a.bearer(a.o.Tokens, false, a.changes))(w, r)
 	case strings.HasPrefix(path, "/v1/"):
 		rest := strings.TrimPrefix(path, "/v1")
 		return a.logged(a.bearer(a.o.Tokens, false, func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)
