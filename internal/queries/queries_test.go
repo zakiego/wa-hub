@@ -181,6 +181,57 @@ func TestThreadCarriesEditsRevokesReactionsQuotesMedia(t *testing.T) {
 	}
 }
 
+// A reply to a document or to a message the normalizer doesn't know carries
+// the quoted row's id, type and file name, so a reader can follow it back.
+func TestQuotedMediaCarriesIDAndFilename(t *testing.T) {
+	f := setup(t, "vorneo", "all")
+	ts := w.At("2026-11-13T01:00:00Z")
+	doc := w.Text(w.DMPN(false), "", ts)
+	doc.Message = &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+		FileName:   proto.String("Offer B.pdf"),
+		Mimetype:   proto.String("application/pdf"),
+		FileLength: proto.Uint64(120000),
+		DirectPath: proto.String("/v/doc.enc"),
+		MediaKey:   []byte{1, 2, 3},
+	}}
+	album := w.Text(w.DMPN(false), "", ts+10)
+	album.Message = &waE2E.Message{AlbumMessage: &waE2E.AlbumMessage{ExpectedImageCount: proto.Uint32(3)}}
+	quote := func(id string) *waE2E.ContextInfo { return &waE2E.ContextInfo{StanzaID: proto.String(id)} }
+	toDoc := w.Text(w.DMPN(true), "", ts+20)
+	toDoc.Message = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("Still available?"), ContextInfo: quote(doc.Info.ID)}}
+	toAlbum := w.Text(w.DMPN(true), "", ts+30)
+	toAlbum.Message = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("Land only?"), ContextInfo: quote(album.Info.ID)}}
+	toMissing := w.Text(w.DMPN(true), "", ts+40)
+	toMissing.Message = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("This one"), ContextInfo: quote("NOT-IN-ARCHIVE")}}
+	f.live(doc, album, toDoc, toAlbum, toMissing)
+
+	p := f.page(f.id("SELECT id FROM chats"), PageOptions{Limit: PageSize})
+	eq(t, "messages", len(p.Messages), 5)
+	d, a := p.Messages[0], p.Messages[1]
+	eq(t, "album type", a.Type, "unsupported")
+
+	q := p.Messages[2].Quoted
+	eq(t, "doc quote id", *q.ID, d.ID)
+	eq(t, "doc quote type", *q.Type, "document")
+	eq(t, "doc quote filename", *q.Filename, "Offer B.pdf")
+	if q.Body != nil {
+		t.Fatalf("an uncaptioned document has no body, got %q", *q.Body)
+	}
+
+	q = p.Messages[3].Quoted
+	eq(t, "album quote id", *q.ID, a.ID)
+	eq(t, "album quote type", *q.Type, "unsupported")
+	if q.Filename != nil {
+		t.Fatal("no file name without media")
+	}
+
+	q = p.Messages[4].Quoted
+	eq(t, "missing quote keeps the WhatsApp id", q.WaMessageID, "NOT-IN-ARCHIVE")
+	if q.ID != nil || q.Type != nil {
+		t.Fatal("a quote of a message not in the archive has no row")
+	}
+}
+
 // A sender's later reaction replaces theirs, and an empty one removes it.
 func TestReactionFold(t *testing.T) {
 	f := setup(t, "vorneo", "all")

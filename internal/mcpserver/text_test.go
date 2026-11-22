@@ -107,3 +107,34 @@ func TestArgsDefaultsAndStrictness(t *testing.T) {
 		t.Fatalf("%v", sch)
 	}
 }
+
+func i64(v int64) *int64 { return &v }
+
+func TestQuoteLineNamesTheQuotedMessage(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		q    queries.Quoted
+		want string
+	}{
+		{"document", queries.Quoted{ID: i64(8128), Type: s("document"), Filename: s("Offer B.pdf")}, `replying to [8128] document "Offer B.pdf"`},
+		{"document with caption", queries.Quoted{ID: i64(9), Type: s("document"), Filename: s("a.pdf"), Body: s("Price list")}, `replying to [9] document "a.pdf" "Price list"`},
+		{"unsupported", queries.Quoted{ID: i64(11273), Type: s("unsupported")}, `replying to [11273] unsupported`},
+		{"image with caption", queries.Quoted{ID: i64(5), Type: s("image"), Body: s("Front")}, `replying to [5] image "Front"`},
+		{"text", queries.Quoted{ID: i64(7), Type: s("text"), Body: s("Is it still available?")}, `replying to [7] "Is it still available?"`},
+		{"long text is cut", queries.Quoted{ID: i64(8), Type: s("text"), Body: s(strings.Repeat("a", 70))}, `replying to [8] "` + strings.Repeat("a", 60) + `"`},
+		{"not in the archive", queries.Quoted{WaMessageID: "X"}, "replying to a message that isn't in the archive"},
+	} {
+		if got := quoteLine(c.q); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestMessageLineShowsTheQuote(t *testing.T) {
+	m := queries.MessageItem{ID: 8044, Direction: "out", Type: "text", Body: s("New buyer"), SentAt: 0,
+		Quoted: &queries.Quoted{ID: i64(8128), Type: s("document"), Filename: s("Offer B.pdf")}}
+	got := messageLine(m, queries.ChatItem{}, "Asia/Makassar")
+	if !strings.HasSuffix(got, `me: New buyer (replying to [8128] document "Offer B.pdf")`) {
+		t.Fatal(got)
+	}
+}
