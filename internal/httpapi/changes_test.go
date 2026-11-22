@@ -2,12 +2,14 @@ package httpapi
 
 import (
 	"net/url"
+	"strings"
 	"testing"
+
+	"github.com/zakiego/wa-hub/internal/queries"
 )
 
 type feedItem struct {
-	id, account, chatKind, sentAt, text, media string
-	sender                                     any
+	id, account, group, title, note, at, from, text string
 }
 
 func feedItems(t *testing.T, a answer) []feedItem {
@@ -15,12 +17,14 @@ func feedItems(t *testing.T, a answer) []feedItem {
 	var out []feedItem
 	for _, raw := range a.arr("items") {
 		it := raw.(map[string]any)
-		if it["kind"] != "message" || it["deleted"] != false {
+		if it["kind"] != "event" || it["deleted"] != false {
 			t.Fatalf("item: %v", it)
 		}
 		d := it["data"].(map[string]any)
 		s := func(k string) string { v, _ := d[k].(string); return v }
-		out = append(out, feedItem{id: it["id"].(string), account: s("account"), chatKind: s("chatKind"), sentAt: s("sentAt"), text: s("text"), media: s("media"), sender: d["sender"]})
+		id := it["id"].(string)
+		account, _, _ := strings.Cut(id, ":")
+		out = append(out, feedItem{id: id, account: account, group: s("group"), title: s("title"), note: s("note"), at: s("at"), from: s("from"), text: s("text")})
 	}
 	return out
 }
@@ -44,11 +48,19 @@ func TestChangesFeedReadsEveryAccountTheTokenHolds(t *testing.T) {
 	}
 	want(t, "vorneo", seen["vorneo"], 1)
 	want(t, "personal", seen["personal"], 2)
+	found := false
 	for _, it := range items {
-		if it.text == "Foto" {
-			want(t, "media", it.media, "image")
-			want(t, "sentAt", it.sentAt, "2026-11-13T02:05:00.000Z")
+		if !strings.HasPrefix(it.group, it.account+":") || !strings.HasPrefix(it.title, "WhatsApp with ") ||
+			!strings.Contains(it.note, `Lines from "me" were sent from this account.`) || it.from == "" {
+			t.Fatalf("item: %+v", it)
 		}
+		if it.text == "[image] Foto" {
+			found = true
+			want(t, "at", it.at, "2026-11-13T02:05:00.000Z")
+		}
+	}
+	if !found {
+		t.Fatalf("no image line: %s", r.raw)
 	}
 
 	// Read to the end: the next page is empty and says so.
@@ -89,7 +101,7 @@ func TestChangesFeedStaysInsideTheTokensAccounts(t *testing.T) {
 	want(t, "count", len(items), 1)
 	want(t, "account", items[0].account, "vorneo")
 	want(t, "text", items[0].text, "Rumah masih ada?")
-	if items[0].sender == nil {
+	if items[0].from == "" || items[0].from == "me" {
 		t.Fatal("an inbound message names its sender")
 	}
 }
@@ -116,4 +128,23 @@ func TestChangesFeedRejectsBadInput(t *testing.T) {
 	want(t, "since", feedPage(h, h.every, "?since=yesterday").status, 400)
 	want(t, "no token", serve(h.app, "GET", "/api/v1/changes", nil, "").status, 401)
 	want(t, "post", h.call("POST", "/api/v1/changes", h.every, "").status, 404)
+}
+
+func TestChangesLineText(t *testing.T) {
+	str := func(s string) *string { return &s }
+	cases := []struct {
+		row  queries.ChangeRow
+		want string
+	}{
+		{queries.ChangeRow{Body: str("  Hi  ")}, "Hi"},
+		{queries.ChangeRow{Body: str("Foto"), MediaKind: str("image")}, "[image] Foto"},
+		{queries.ChangeRow{MediaKind: str("audio"), VoiceNote: true}, "[voice note]"},
+		{queries.ChangeRow{MediaKind: str("document"), Filename: str("a.pdf")}, `[document "a.pdf"]`},
+		{queries.ChangeRow{MediaKind: str("sticker")}, ""},
+		{queries.ChangeRow{Body: str("lol"), MediaKind: str("sticker")}, "[sticker] lol"},
+		{queries.ChangeRow{}, ""},
+	}
+	for _, c := range cases {
+		want(t, c.want, lineText(c.row), c.want)
+	}
 }

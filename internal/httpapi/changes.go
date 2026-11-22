@@ -2,10 +2,12 @@ package httpapi
 
 // GET /api/v1/changes?cursor=&limit=&since=
 //
-// The changes feed Recall pulls (the same contract as Oslo's and Finansial's):
-// every message in the accounts the token can read, oldest insert first, so
-// a reader that keeps the cursor sees each message once. Items are
-// { kind: "message", id: "<account>:<wa_message_id>", updatedAt, url, deleted, data }.
+// The changes feed Recall pulls: every message in the accounts the token can
+// read, oldest insert first, so a reader that keeps the cursor sees each
+// message once. Items use Recall's generic feed kind "event", so Recall needs
+// no wa-hub code: { kind: "event", id: "<account>:<wa_message_id>", updatedAt,
+// url, deleted, data: { group, title, note, at, from, text } }. Recall turns
+// each chat's day into one note once the day is over.
 //
 // A message is in the feed when it was inserted, so an edit or a delete for
 // everyone made after that is not sent again. The cursor keeps a floor on
@@ -20,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zakiego/wa-hub/internal/accounts"
 	"github.com/zakiego/wa-hub/internal/mcpserver"
 	"github.com/zakiego/wa-hub/internal/queries"
 )
@@ -84,21 +87,56 @@ type changeItem struct {
 	Data      changeData `json:"data"`
 }
 
+// changeData is a Recall event: one line in a chat's day.
 type changeData struct {
-	Account      string  `json:"account"`
-	AccountLabel string  `json:"accountLabel"`
-	ChatID       int64   `json:"chatId"`
-	ChatJid      string  `json:"chatJid"`
-	ChatKind     string  `json:"chatKind"`
-	ChatName     string  `json:"chatName"`
-	Timezone     string  `json:"timezone"`
-	SentAt       string  `json:"sentAt"`
-	Direction    string  `json:"direction"`
-	Sender       *string `json:"sender"`
-	Type         string  `json:"type"`
-	Text         *string `json:"text"`
-	Media        *string `json:"media"`
-	Edited       bool    `json:"edited"`
+	// Group is the chat, "<account>:<chat jid>".
+	Group string `json:"group"`
+	// Title names the chat: "WhatsApp with Rina" or "WhatsApp group Family".
+	Title string `json:"title"`
+	// Note says which account and chat it is, and who "me" is.
+	Note string `json:"note"`
+	At   string `json:"at"`
+	// From is "me" for the account itself, else the sender's best name.
+	From string `json:"from"`
+	// Text is the message, with a media label in front: "[image] Foto".
+	Text string `json:"text"`
+}
+
+// chatTitle and chatNote describe a chat for Recall's day note.
+func chatTitle(kind, name string) string {
+	if kind == "group" {
+		return "WhatsApp group " + name
+	}
+	return "WhatsApp with " + name
+}
+
+func chatNote(acct accounts.Account, kind, name string) string {
+	account := acct.ID
+	if acct.Label != "" && acct.Label != acct.ID {
+		account = acct.Label + " (" + acct.ID + ")"
+	}
+	where := "a chat with " + name
+	if kind == "group" {
+		where = `the group "` + name + `"`
+	}
+	return "WhatsApp messages on the " + account + " account, in " + where + `. Lines from "me" were sent from this account.`
+}
+
+// lineText is the message with its media label; "" when there's nothing to
+// say, like a sticker without a caption.
+func lineText(m queries.ChangeRow) string {
+	body := ""
+	if m.Body != nil {
+		body = strings.TrimSpace(*m.Body)
+	}
+	media := mediaOf(m)
+	if media == nil {
+		return body
+	}
+	if body == "" && m.MediaKind != nil && *m.MediaKind == "sticker" {
+		return ""
+	}
+	return strings.TrimSpace("[" + *media + "] " + body)
 }
 
 // senderOf is who sent an inbound message, best name first; nil for "me".
@@ -201,20 +239,27 @@ func (a *app) changes(w http.ResponseWriter, r *http.Request) error {
 		}
 		m := pick.rows[pick.next]
 		pick.next++
+		text := lineText(m)
+		if text == "" {
+			continue
+		}
 		acct := pick.c.Account
 		name := mcpserver.ChatName(m.Chat)
 		kind := ""
 		if m.Chat.Kind != nil {
 			kind = *m.Chat.Kind
 		}
+		from := "me"
+		if who := senderOf(m, name); who != nil {
+			from = *who
+		}
 		items = append(items, changeItem{
-			Kind:      "message",
+			Kind:      "event",
 			ID:        acct.ID + ":" + m.WaMessageID,
 			UpdatedAt: isoMs(m.ReceivedAt),
 			Data: changeData{
-				Account: acct.ID, AccountLabel: acct.Label, ChatID: m.Chat.ID, ChatJid: m.Chat.Jid, ChatKind: kind, ChatName: name,
-				Timezone: acct.Policy.Timezone, SentAt: isoMs(m.SentAt), Direction: m.Direction, Sender: senderOf(m, name),
-				Type: m.Type, Text: m.Body, Media: mediaOf(m), Edited: m.Edited,
+				Group: acct.ID + ":" + m.Chat.Jid, Title: chatTitle(kind, name), Note: chatNote(acct, kind, name),
+				At: isoMs(m.SentAt), From: from, Text: text,
 			},
 		})
 	}
