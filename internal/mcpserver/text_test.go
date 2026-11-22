@@ -118,6 +118,7 @@ func TestQuoteLineNamesTheQuotedMessage(t *testing.T) {
 	}{
 		{"document", queries.Quoted{ID: i64(8128), Type: s("document"), Filename: s("Offer B.pdf")}, `replying to [8128] document "Offer B.pdf"`},
 		{"document with caption", queries.Quoted{ID: i64(9), Type: s("document"), Filename: s("a.pdf"), Body: s("Price list")}, `replying to [9] document "a.pdf" "Price list"`},
+		{"album", queries.Quoted{ID: i64(11273), Type: s("album"), Body: s("3 photos")}, `replying to [11273] album "3 photos"`},
 		{"unsupported", queries.Quoted{ID: i64(11273), Type: s("unsupported")}, `replying to [11273] unsupported`},
 		{"image with caption", queries.Quoted{ID: i64(5), Type: s("image"), Body: s("Front")}, `replying to [5] image "Front"`},
 		{"text", queries.Quoted{ID: i64(7), Type: s("text"), Body: s("Is it still available?")}, `replying to [7] "Is it still available?"`},
