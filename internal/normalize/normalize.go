@@ -132,6 +132,9 @@ func Unwrap(m *waE2E.Message) *waE2E.Message {
 			inner = m.GetDeviceSentMessage().GetMessage()
 		case m.GetEditedMessage().GetMessage() != nil:
 			inner = m.GetEditedMessage().GetMessage()
+		case m.GetAssociatedChildMessage().GetMessage() != nil:
+			// An album's photos and videos arrive wrapped like this.
+			inner = m.GetAssociatedChildMessage().GetMessage()
 		}
 		if inner == nil {
 			break
@@ -567,7 +570,34 @@ func describe(c *waE2E.Message) (string, *string) {
 	if s := interactiveOf(c); s != nil {
 		return "interactive", s
 	}
+	if a := c.AlbumMessage; a != nil {
+		return "album", albumBody(a.GetExpectedImageCount(), a.GetExpectedVideoCount())
+	}
 	return "unsupported", nil
+}
+
+// albumBody counts what an album header announces, as "3 photos, 1 video".
+// The photos and videos themselves arrive as their own messages after it.
+func albumBody(images, videos uint32) *string {
+	var parts []string
+	if images > 0 {
+		parts = append(parts, plural(images, "photo"))
+	}
+	if videos > 0 {
+		parts = append(parts, plural(videos, "video"))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	s := strings.Join(parts, ", ")
+	return &s
+}
+
+func plural(n uint32, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return strconv.FormatUint(uint64(n), 10) + " " + noun + "s"
 }
 
 func locationBody(parts []string, lat, lng *float64) *string {

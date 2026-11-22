@@ -99,6 +99,11 @@ func TestLive(t *testing.T) {
 		{"interactive body", infoOf(), &waE2E.Message{InteractiveMessage: &waE2E.InteractiveMessage{Body: &waE2E.InteractiveMessage_Body{Text: s("Promo")}}}, want{typ: "interactive", body: "Promo"}},
 		// normalize.ts:277-281 plumbing
 		{"plumbing only", infoOf(), &waE2E.Message{MessageContextInfo: &waE2E.MessageContextInfo{}, SenderKeyDistributionMessage: &waE2E.SenderKeyDistributionMessage{}}, want{kind: "skip", reason: "plumbing only"}},
+		{"album photo", infoOf(), &waE2E.Message{AssociatedChildMessage: &waE2E.FutureProofMessage{Message: &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: s("Kebun"), Mimetype: s("image/jpeg")}}}}, want{typ: "image", body: "Kebun", media: "image"}},
+		{"album video", infoOf(), &waE2E.Message{AssociatedChildMessage: &waE2E.FutureProofMessage{Message: &waE2E.Message{VideoMessage: &waE2E.VideoMessage{}}}}, want{typ: "video", media: "video"}},
+		{"album header", infoOf(), &waE2E.Message{AlbumMessage: &waE2E.AlbumMessage{ExpectedImageCount: proto.Uint32(3), ExpectedVideoCount: proto.Uint32(1)}}, want{typ: "album", body: "3 photos, 1 video"}},
+		{"album of one photo", infoOf(), &waE2E.Message{AlbumMessage: &waE2E.AlbumMessage{ExpectedImageCount: proto.Uint32(1)}}, want{typ: "album", body: "1 photo"}},
+		{"album with no counts", infoOf(), &waE2E.Message{AlbumMessage: &waE2E.AlbumMessage{}}, want{typ: "album", nullBody: true}},
 		{"unsupported with content", infoOf(), &waE2E.Message{GroupInviteMessage: &waE2E.GroupInviteMessage{}}, want{typ: "unsupported", nullBody: true}},
 		{"no content", infoOf(), nil, want{kind: "skip", reason: "no content"}},
 		// normalize.ts:99-109 not a chat
