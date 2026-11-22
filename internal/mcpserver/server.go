@@ -146,7 +146,7 @@ func (s *server) tools() []tool {
 		},
 		{
 			name: "get_chat", title: "Read a chat", idempotent: true,
-			desc: "Messages in one chat, oldest first, ending at the newest unless `before` (a message id: older page) or `around` (a message id from search_messages: the page around it) is given. Each line starts with [<message id>]. Attachments show their status; a stored or deferred one can be opened with get_media. Also lists the chat's notes and external refs.",
+			desc: "Messages in one chat, oldest first, ending at the newest unless `before` (a message id: older page) or `around` (a message id from search_messages: the page around it) is given. Each line starts with [<message id>]. A reply ends with (replying to [<message id>] ...), the message it quotes: pass that id as `around` to read it in context. Attachments show their status; a stored or deferred one can be opened with get_media. Also lists the chat's notes and external refs.",
 			params: []param{
 				accountParam,
 				{name: "chat_id", kind: "integer", positive: true, desc: "The [chat <id>] from list_chats or search_messages"},

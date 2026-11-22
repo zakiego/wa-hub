@@ -222,13 +222,7 @@ func messageLine(m queries.MessageItem, chat queries.ChatItem, zone string) stri
 		extra = append(extra, "edited")
 	}
 	if q := m.Quoted; q != nil {
-		quoted := ""
-		if q.Body != nil {
-			quoted = *q.Body
-		} else if q.Type != nil {
-			quoted = *q.Type
-		}
-		extra = append(extra, `replying to "`+jsstr.Slice(quoted, 0, 60)+`"`)
+		extra = append(extra, quoteLine(*q))
 	}
 	if len(m.Reactions) > 0 {
 		var e strings.Builder
@@ -242,6 +236,29 @@ func messageLine(m queries.MessageItem, chat queries.ChatItem, zone string) stri
 		line += " (" + strings.Join(extra, "; ") + ")"
 	}
 	return line
+}
+
+// quoteLine names the message a reply quotes by its [<message id>], so a
+// reader can open it, plus its type when it isn't text, a document's file
+// name, and the start of its text or caption:
+//
+//	replying to [8128] document "Offer.pdf"
+//	replying to [7904] "Is it still available?"
+func quoteLine(q queries.Quoted) string {
+	if q.ID == nil {
+		return "replying to a message that isn't in the archive"
+	}
+	out := "replying to [" + strconv.FormatInt(*q.ID, 10) + "]"
+	if q.Type != nil && *q.Type != "text" {
+		out += " " + *q.Type
+	}
+	if q.Filename != nil && *q.Filename != "" {
+		out += ` "` + *q.Filename + `"`
+	}
+	if q.Body != nil && *q.Body != "" {
+		out += ` "` + jsstr.Slice(*q.Body, 0, 60) + `"`
+	}
+	return out
 }
 
 // FitRows drops rows from the end until the text fits in MaxText, and tells
