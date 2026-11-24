@@ -3,6 +3,7 @@ package schema_test
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,10 +11,14 @@ import (
 	"github.com/zakiego/wa-hub/internal/db"
 )
 
-// testdata/schema.golden.txt is sqlite_master of a database the Node code
-// (src/shared/db.ts openDb) created, one JSON [type, name, sql] per line,
-// ordered by type and name. It was generated once while the Node code
-// existed and is not regenerated.
+var update = flag.Bool("update", false, "rewrite testdata/schema.golden.txt")
+
+// testdata/schema.golden.txt is sqlite_master of a fresh database, one JSON
+// [type, name, sql] per line, ordered by type and name. Its first five
+// migrations' lines came from a database the Node code (src/shared/db.ts
+// openDb) created, so they pin the Go port to it byte for byte. A new
+// migration adds its lines with -update; review the diff, since only new
+// lines may appear.
 func TestSchemaMatchesNode(t *testing.T) {
 	want, err := os.ReadFile(filepath.Join("testdata", "schema.golden.txt"))
 	if err != nil {
@@ -36,6 +41,12 @@ func TestSchemaMatchesNode(t *testing.T) {
 		if err := enc.Encode([]any{r["type"], r["name"], r["sql"]}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if *update {
+		if err := os.WriteFile(filepath.Join("testdata", "schema.golden.txt"), got.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
 	}
 	if !bytes.Equal(got.Bytes(), want) {
 		gl := bytes.Split(got.Bytes(), []byte("\n"))

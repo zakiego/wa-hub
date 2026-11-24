@@ -55,8 +55,8 @@ func TestFreshDatabaseLandsOnTheLatestVersion(t *testing.T) {
 	d, _ := freshDB(t)
 	ctx := t.Context()
 	row := mGet(t, d, ctx, "PRAGMA user_version")
-	if got := Int(row, "user_version"); got != int64(len(schema.Migrations)) || got != 5 {
-		t.Errorf("user_version = %d, want 5", got)
+	if got := Int(row, "user_version"); got != int64(len(schema.Migrations)) || got != 6 {
+		t.Errorf("user_version = %d, want 6", got)
 	}
 	acc := mAll(t, d, ctx, "SELECT id, label, status FROM accounts")
 	if len(acc) != 1 || Str(acc[0], "id") != "vorneo" || Str(acc[0], "label") != "Vorneo" || Str(acc[0], "status") != "disconnected" {
@@ -107,10 +107,10 @@ func TestFullTextSearchFollowsTheBody(t *testing.T) {
 
 func TestRefusesANewerSchema(t *testing.T) {
 	d, path := freshDB(t)
-	mRun(t, d, t.Context(), "PRAGMA user_version = 6")
+	mRun(t, d, t.Context(), "PRAGMA user_version = 7")
 	d.Close()
 	_, err := Open(t.Context(), FileConfig(path), "vorneo", "Vorneo")
-	want := regexp.MustCompile(`is at schema 6, this code knows 5\. Deploy newer code\.$`)
+	want := regexp.MustCompile(`is at schema 7, this code knows 6\. Deploy newer code\.$`)
 	if err == nil || !want.MatchString(err.Error()) {
 		t.Fatalf("err = %v", err)
 	}
