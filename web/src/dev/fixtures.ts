@@ -1,8 +1,9 @@
-// Dev only (break-ui): answers /app/api JSON from worst-case or empty data instead of
-// the server. Media URLs still hit the dev API, which has the seeded keys.
-import type { Account, Chat, Connections, ChatEvent, ExternalRef, Media, Message, Stats, Status, Thread } from "../lib/types.ts";
+// Dev only (break-ui): answers /app/api JSON from worst-case or empty data, or a
+// realistic account that the phone logged out ("parked"), instead of the server. Media URLs still hit the dev API, which has the seeded keys.
+import type { DevData } from "../lib/api.ts";
+import type { Account, Chat, Connections, PairRequest, PairState, ChatEvent, ExternalRef, Media, Message, Stats, Status, Thread } from "../lib/types.ts";
 
-export type DevData = "demo" | "worst" | "empty";
+export type { DevData };
 
 const NOW = Date.now();
 const MIN = 60_000;
@@ -137,6 +138,7 @@ function accounts(mode: DevData): { accounts: Account[]; now: number } {
     counts: mode === "empty" ? { unanswered: 0, snoozed: 0, all: 0 } : { unanswered: 12_345, snoozed: 1, all: 98_765 },
   };
   if (mode === "empty") return { accounts: [base], now: NOW };
+  if (mode === "parked") return { accounts: [{ ...base, health: { ok: false, socket: "parked", socketAt: NOW - 2 * 3_600_000, stale: false, heartbeatAt: NOW - 4 * MIN, lastEventAt: NOW - 2 * 3_600_000 } }], now: NOW };
   return {
     accounts: [
       base,
@@ -165,7 +167,19 @@ function stats(mode: DevData, days: number): Stats {
   };
 }
 
+/** The phone unlinked this device two hours ago: the state a relink starts from. */
+function parkedStatus(): Status {
+  return {
+    health: { ok: false, socket: "parked", socketAt: NOW - 2 * 3_600_000, stale: false, heartbeatAt: NOW - 4 * MIN, lastEventAt: NOW - 2 * 3_600_000, detail: "logged out: the phone unlinked this device", now: NOW },
+    account: { label: "Vorneo", meWaId: "6285123456789", status: "parked", statusReason: "logged out: the phone unlinked this device", statusAt: NOW - 2 * 3_600_000, historySync: "done", historySyncAt: NOW - 20 * DAY, historyMessages: 48_210 },
+    totals: { chats: 1_284, groups: 37, messages: 212_406, contacts: 1_906, rawEvents: 0, rawErrors: 0, pendingPatches: 0, backfillPending: 0, avatarsStored: 1_102, avatarsNone: 182, avatarsPending: 0, dbBytes: 412_090_368 },
+    media: { pending: 0, stored: 18_420, placeholder: 312, failed: 4, deferred: 0 },
+    policy: { timezone: "Asia/Makassar", businessHours: { open: 8, close: 17 }, quietHours: { from: 22, until: 6 }, media: "all", groups: true, transcription: null },
+  };
+}
+
 function status(mode: DevData): Status {
+  if (mode === "parked") return parkedStatus();
   const empty = mode === "empty";
   return {
     health: { ok: false, socket: empty ? "disconnected" : "parked", socketAt: empty ? null : NOW - 3 * DAY, stale: !empty, heartbeatAt: empty ? null : NOW - 3 * DAY, lastEventAt: null, detail: empty ? null : "Stream Errored (conflict): replaced by another device (440). Re-pair with a new pairing code from the ingest log after checking linked devices on the phone.", now: NOW },
@@ -202,6 +216,26 @@ function connections(mode: DevData): Connections {
   };
 }
 
+// A pairing that runs by itself: the ingest takes the request after about a second and
+// has a code a second later. It never links, so the code stays on screen.
+let devPair: PairRequest | null = null;
+
+function pair(mode: DevData, method: string, url: URL, init?: RequestInit): PairState | { ok: true } {
+  const now = Date.now();
+  if (method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { phone: string };
+    devPair = { id: String(now), status: "requested", phone: body.phone, code: null, codeAt: null, codeExpiresAt: null, detail: null, actor: "zaki@example.com", createdAt: now, expiresAt: now + 600_000, updatedAt: now };
+  } else if (method === "DELETE") {
+    if (devPair?.id === url.searchParams.get("id")) devPair = { ...devPair, status: "cancelled", phone: null, code: null, updatedAt: now };
+    return { ok: true };
+  } else if (devPair) {
+    const age = now - devPair.createdAt;
+    if (devPair.status === "requested" && age > 1_200) devPair = { ...devPair, status: "taken", updatedAt: now };
+    if (devPair.status === "taken" && age > 2_500) devPair = { ...devPair, status: "code", code: "WZ7K-3QPA", codeAt: now, codeExpiresAt: now + 60_000, updatedAt: now };
+  }
+  return { pair: devPair, relinkable: mode === "parked" && !(devPair && ["requested", "taken", "code"].includes(devPair.status)), socket: mode === "empty" ? "disconnected" : "parked", previous: mode === "empty" ? null : "6285123456789", now };
+}
+
 export function answer(mode: DevData, path: string, init?: RequestInit): unknown {
   const url = new URL(path, "http://x");
   const p = url.pathname;
@@ -234,6 +268,7 @@ export function answer(mode: DevData, path: string, init?: RequestInit): unknown
   }
   if (/\/stats$/.test(p)) return stats(mode, Number(url.searchParams.get("days")) || 30);
   if (/\/status$/.test(p)) return status(mode);
+  if (/\/pair$/.test(p)) return pair(mode, method, url, init);
   if (/\/state$/.test(p)) {
     const body = JSON.parse(String(init?.body ?? "{}")) as { state: Chat["state"]; until?: number };
     return { chat: { ...WORST_CHATS[0]!, state: body.state, snoozedUntil: body.until ?? null } };

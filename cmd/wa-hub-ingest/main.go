@@ -10,7 +10,9 @@
 //	                    (DATA_DIR/<account>/inbox.db) and local media, for dev.
 //	LUMBUNG_TOKEN_<ID>  else the Docker secret /run/secrets/lumbung-token-<id>
 //	DATA_DIR            default /data; holds whatsmeow.db (the pairing) either way
-//	WA_PAIR_NUMBER      digits, only needed to pair
+//	WA_PAIR_NUMBER      digits, only needed to pair from the shell. The dashboard's
+//	                    Status page pairs a parked account without it (internal/pairing).
+//	WA_PAIR_POLL        "off" stops looking for pair requests from the dashboard
 //	WA_BACKFILL         "off" stops asking the phone for older history
 //	WA_AVATARS          "off" stops looking up profile photos
 //	WA_REUPLOAD         "off" stops asking the phone to re-upload expired media
@@ -36,6 +38,7 @@ import (
 	"github.com/zakiego/wa-hub/internal/ingest"
 	"github.com/zakiego/wa-hub/internal/ingest/wasocket"
 	"github.com/zakiego/wa-hub/internal/objects"
+	"github.com/zakiego/wa-hub/internal/pairing"
 	"github.com/zakiego/wa-hub/internal/store"
 )
 
@@ -167,7 +170,8 @@ func run(ctx context.Context, e env) int {
 			Request: func() ingest.ReuploadRequest { return ing.ReuploadRequest() },
 		})
 	}
-	logf("[ingest] backfill: %s; avatars: %s; reupload: %s", onOff(backfill != nil), onOff(avatars != nil), onOff(reupload != nil))
+	pairPoll := getenv("WA_PAIR_POLL") != "off"
+	logf("[ingest] backfill: %s; avatars: %s; reupload: %s; dashboard pairing: %s", onOff(backfill != nil), onOff(avatars != nil), onOff(reupload != nil), onOff(pairPoll))
 
 	quiet := &historyQuiet{db: d, complete: st.HistoryComplete, now: nowMs, afterFunc: afterFunc, log: logf}
 	deps := ingest.Deps{
@@ -182,6 +186,9 @@ func run(ctx context.Context, e env) int {
 	}
 	if backfill != nil {
 		deps.Backfill = backfill
+	}
+	if pairPoll {
+		deps.Pairs = pairing.Queue{DB: d}
 	}
 	ing = ingest.NewIngestor(deps)
 
@@ -201,6 +208,8 @@ func run(ctx context.Context, e env) int {
 	if reupload != nil {
 		start(reupload.Run)
 	}
+	// Polls only while parked for a reason a pairing fixes, or while pairing.
+	start(func(ctx context.Context) { ing.RunPairs(ctx, pairing.PollMs) })
 	queueDone := make(chan struct{})
 	go func() { ing.Run(context.Background()); close(queueDone) }()
 

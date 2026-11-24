@@ -235,4 +235,24 @@ var Migrations = [][]string{
     )`,
 		`CREATE INDEX external_refs_lookup ON external_refs (system, ref)`,
 	},
+	// Relink from the dashboard (internal/pairing): the app writes a request with the
+	// number, the parked ingest takes it, asks WhatsApp for a pairing code and writes the
+	// code back. One row per account, so there is never more than one pairing in flight.
+	// The number is cleared once the request ends (paired, failed, expired, cancelled).
+	{
+		`CREATE TABLE pair_requests (
+      account_id      TEXT PRIMARY KEY,
+      id              TEXT NOT NULL,          -- a fresh random id per request
+      status          TEXT NOT NULL,          -- requested|taken|code|paired|failed|expired|cancelled
+      phone           TEXT,                   -- digits with the country code; NULL once ended
+      code            TEXT,                   -- the pairing code WhatsApp gave; NULL once ended
+      code_at         INTEGER,
+      code_expires_at INTEGER,
+      detail          TEXT,
+      actor           TEXT NOT NULL,
+      created_at      INTEGER NOT NULL,
+      expires_at      INTEGER NOT NULL,       -- the whole request's deadline
+      updated_at      INTEGER NOT NULL
+    )`,
+	},
 }

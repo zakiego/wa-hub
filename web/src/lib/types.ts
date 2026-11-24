@@ -173,3 +173,19 @@ export type Connection = {
 };
 
 export type Connections = { connections: Connection[]; mcpUrl: string };
+
+export type PairStatus = "requested" | "taken" | "code" | "paired" | "failed" | "expired" | "cancelled";
+export type PairRequest = {
+  id: string;
+  status: PairStatus;
+  phone: string | null;
+  code: string | null;
+  codeAt: number | null;
+  codeExpiresAt: number | null;
+  detail: string | null;
+  actor: string;
+  createdAt: number;
+  expiresAt: number;
+  updatedAt: number;
+};
+export type PairState = { pair: PairRequest | null; relinkable: boolean; socket: string; previous: string | null; now: number };

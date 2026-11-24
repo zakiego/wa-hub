@@ -6,6 +6,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -18,20 +19,23 @@ const MESSAGES: Record<number, string> = {
   503: "Server belum siap",
 };
 
-/** break-ui's data switch (dev builds only): `?data=worst` or `?data=empty`, kept for the tab. */
-export function readDevData(): "demo" | "worst" | "empty" {
+export type DevData = "demo" | "worst" | "empty" | "parked";
+const DEV_MODES: readonly string[] = ["worst", "empty", "parked"];
+
+/** break-ui's data switch (dev builds only): `?data=worst`, `empty` or `parked`, kept for the tab. */
+export function readDevData(): DevData {
   if (!import.meta.env.DEV || import.meta.env.VITEST || typeof window === "undefined") return "demo";
   try {
     const q = new URLSearchParams(location.search).get("data");
-    if (q === "worst" || q === "empty" || q === "demo") sessionStorage.setItem("wa-hub:data", q);
+    if (q === "demo" || (q && DEV_MODES.includes(q))) sessionStorage.setItem("wa-hub:data", q);
     const v = sessionStorage.getItem("wa-hub:data");
-    return v === "worst" || v === "empty" ? v : "demo";
+    return v && DEV_MODES.includes(v) ? (v as DevData) : "demo";
   } catch {
     return "demo";
   }
 }
 
-export function setDevData(mode: "demo" | "worst" | "empty") {
+export function setDevData(mode: DevData) {
   try {
     sessionStorage.setItem("wa-hub:data", mode);
   } catch {
@@ -57,8 +61,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError("Server tidak terjangkau", 0);
   }
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new ApiError(MESSAGES[res.status] ?? body?.error ?? `Gagal (${res.status})`, res.status);
+    const body = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+    throw new ApiError(MESSAGES[res.status] ?? body?.error ?? `Gagal (${res.status})`, res.status, body?.code);
   }
   return (await res.json()) as T;
 }

@@ -22,6 +22,7 @@ export const threadPath = (account: string, chatId: number, around?: number | nu
   `/accounts/${account}/chats/${chatId}?limit=${THREAD_PAGE}${around ? `&around=${around}` : ""}`;
 export const statsPath = (account: string, days: number) => `/accounts/${account}/stats?days=${days}`;
 export const statusPath = (account: string) => `/accounts/${account}/status`;
+export const pairPath = (account: string) => `/accounts/${account}/pair`;
 
 // Each page is its own chunk. Loading one twice returns the same promise.
 export const loadInbox = () => import("../views/inbox.tsx");

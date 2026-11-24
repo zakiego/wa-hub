@@ -12,6 +12,7 @@ import (
 
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/event"
+	"github.com/zakiego/wa-hub/internal/pairing"
 	"github.com/zakiego/wa-hub/internal/store"
 	w "github.com/zakiego/wa-hub/internal/watest"
 )
@@ -33,6 +34,7 @@ type fakeSocket struct {
 	download  func(source []byte) ([]byte, error)
 	reupload  func(source []byte) ([]byte, error)
 	dialErr   error
+	pairErr   error
 }
 
 func (s *fakeSocket) Paired() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.paired }
@@ -46,6 +48,9 @@ func (s *fakeSocket) Close()               { s.mu.Lock(); defer s.mu.Unlock(); s
 func (s *fakeSocket) Me() (string, string) { return "6280000000001:7@s.whatsapp.net", "190000000000001:7@lid" }
 func (s *fakeSocket) PairCode(_ context.Context, phone string) (string, error) {
 	s.codes = append(s.codes, phone)
+	if s.pairErr != nil {
+		return "", s.pairErr
+	}
 	return "ABCD-EFGH", nil
 }
 func (s *fakeSocket) ClearDevice(context.Context) error { s.cleared++; return nil }
@@ -105,6 +110,8 @@ type harnessOpts struct {
 	store      func(IngestStore) IngestStore
 	// dialErr is what the nth socket's Connect returns (n from 0).
 	dialErr func(n int) error
+	// pairs wires the dashboard's pair requests (internal/pairing).
+	pairs bool
 }
 
 func newHarness(t *testing.T, o harnessOpts) *harness {
@@ -119,7 +126,12 @@ func newHarness(t *testing.T, o harnessOpts) *harness {
 	if o.pairNumber != nil {
 		pair = *o.pairNumber
 	}
+	var pairs PairQueue
+	if o.pairs {
+		pairs = pairing.Queue{DB: d}
+	}
 	h.ing = NewIngestor(Deps{
+		Pairs:    pairs,
 		Store:    h.store,
 		Media:    h.media,
 		Backfill: h.backfill,
@@ -378,7 +390,7 @@ func TestIngestorPairingCodeOnceThenPark(t *testing.T) {
 	if got := h.sockets[0].codes; len(got) != 1 || got[0] != "6280000000001" {
 		t.Fatalf("codes %v", got)
 	}
-	if !strings.Contains(strings.Join(h.logs, "\n"), "[ingest] PAIRING CODE for 6280000000001: ABCD-EFGH") {
+	if !strings.Contains(strings.Join(h.logs, "\n"), "[ingest] PAIRING CODE for 62…0001: ABCD-EFGH") {
 		t.Errorf("logs %v", h.logs)
 	}
 	cleared := 0

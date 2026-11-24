@@ -4,6 +4,8 @@ import (
 	"math"
 	"math/rand/v2"
 	"sync"
+
+	"github.com/zakiego/wa-hub/internal/pairing"
 )
 
 // Port of src/ingest/backoff.ts.
@@ -25,7 +27,7 @@ const (
 // instead of redialing. 405 is new in the Go port: whatsmeow reports an
 // outdated client that way, and redialing with the same build can't succeed.
 var ParkCodes = map[int]string{
-	401: "logged out: the phone unlinked this device",
+	401: pairing.ReasonLoggedOut,
 	403: "forbidden: the account may be restricted or banned",
 	405: "client outdated: update whatsmeow and redeploy",
 	440: "replaced: another session took over this device",

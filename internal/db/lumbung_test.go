@@ -279,7 +279,7 @@ func TestLumbungMigratesAndRoundTripsEveryValue(t *testing.T) {
 	if !d.Remote() || d.Label() != "lumbung wa-test/main" {
 		t.Errorf("Remote = %v, Label = %q", d.Remote(), d.Label())
 	}
-	if v := Int(mGet(t, d, ctx, "PRAGMA user_version"), "user_version"); v != 5 {
+	if v := Int(mGet(t, d, ctx, "PRAGMA user_version"), "user_version"); v != 6 {
 		t.Fatalf("user_version over the wire = %d", v)
 	}
 	if n := len(mAll(t, d, ctx, "SELECT id FROM accounts WHERE id = 'vorneo'")); n != 1 {

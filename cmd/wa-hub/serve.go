@@ -21,6 +21,7 @@ import (
 	"github.com/zakiego/wa-hub/internal/httpapi"
 	"github.com/zakiego/wa-hub/internal/oauth"
 	"github.com/zakiego/wa-hub/internal/objects"
+	"github.com/zakiego/wa-hub/internal/pairing"
 	"github.com/zakiego/wa-hub/internal/queries"
 	"github.com/zakiego/wa-hub/internal/reader"
 	"github.com/zakiego/wa-hub/internal/tokens"
@@ -198,6 +199,10 @@ func runServe(ctx context.Context, env serveEnv) int {
 		logger.Printf("[app] oauth: off")
 	}
 
+	// A pair request no ingest took (stopped, or polling off) still has its
+	// number cleared once it runs out, whether or not anyone opens the page.
+	go sweepPairs(ctx, ctxs, logger.Printf)
+
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	select {
@@ -212,4 +217,21 @@ func runServe(ctx context.Context, env serveEnv) int {
 		srv.Shutdown(shut)
 	}
 	return 0
+}
+
+func sweepPairs(ctx context.Context, accounts []httpapi.AccountCtx, logf func(string, ...any)) {
+	t := time.NewTicker(time.Duration(pairing.PollMs) * 12 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			for _, c := range accounts {
+				if _, err := pairing.Sweep(ctx, c.DB, c.Account.ID, nowMs()); err != nil && ctx.Err() == nil {
+					logf("[app] %s: pair request sweep: %v", c.Account.ID, err)
+				}
+			}
+		}
+	}
 }

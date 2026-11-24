@@ -231,18 +231,18 @@ func TestStartAppliesEventsLeftFromTheLastStop(t *testing.T) {
 }
 
 func TestBackfillOffStartsNoBackfill(t *testing.T) {
-	h := newHarness(t, map[string]string{"WA_BACKFILL": "off"})
+	h := newHarness(t, map[string]string{"WA_BACKFILL": "off", "WA_PAIR_POLL": "off"})
 	h.start(t)
 	<-h.connected
 	h.stop(t)
-	if out := h.out.String(); !strings.Contains(out, "[ingest] backfill: off; avatars: off; reupload: off") {
+	if out := h.out.String(); !strings.Contains(out, "[ingest] backfill: off; avatars: off; reupload: off; dashboard pairing: off") {
 		t.Errorf("output:\n%s", out)
 	}
 	on := newHarness(t, nil)
 	on.start(t)
 	<-on.connected
 	on.stop(t)
-	if out := on.out.String(); !strings.Contains(out, "[ingest] backfill: on;") {
+	if out := on.out.String(); !strings.Contains(out, "[ingest] backfill: on;") || !strings.Contains(out, "dashboard pairing: on") {
 		t.Errorf("output:\n%s", out)
 	}
 }
