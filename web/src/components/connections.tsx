@@ -1,4 +1,3 @@
-import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -9,50 +8,22 @@ import {
   AlertDialogTrigger,
 } from "@ui-sdk/react/alert-dialog";
 import { toast } from "@ui-sdk/react/toast";
-import { clsx } from "clsx";
-import { useEffect, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { api, useResource } from "../lib/api.ts";
 import { stamp } from "../lib/format.ts";
 import type { AccountList, Connection, Connections } from "../lib/types.ts";
-import { Button, buttonClass, IconButton } from "../ui/button.tsx";
+import { Button, buttonClass } from "../ui/button.tsx";
+import { CopyButton } from "../ui/copy.tsx";
 
 export const CONNECTIONS = "/connections";
 
-const HIDDEN = "opacity-0 motion-safe:scale-[0.8] motion-safe:blur-[2px]";
-
 function CopyUrl({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
   return (
     <span className="flex min-w-0 items-center justify-end gap-1">
       <code translate="no" className="truncate font-mono text-xs text-text">
         {url}
       </code>
-      <IconButton
-        size="sm"
-        aria-label="Salin URL MCP"
-        className="text-subtle"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(url);
-            setCopied(true);
-          } catch {
-            toast.error("Tidak bisa menyalin");
-          }
-        }}
-      >
-        <span className="relative size-4 [&>svg]:absolute [&>svg]:inset-0 [&>svg]:transition-[opacity,scale,filter] [&>svg]:duration-150 [&>svg]:ease-(--ease-out)">
-          <CopyIcon aria-hidden="true" className={clsx(copied && HIDDEN)} />
-          <CheckIcon aria-hidden="true" className={clsx("text-ok", !copied && HIDDEN)} />
-        </span>
-      </IconButton>
-      <span role="status" className="sr-only">
-        {copied ? "URL tersalin" : ""}
-      </span>
+      <CopyButton text={url} label="Salin URL MCP" done="URL tersalin" />
     </span>
   );
 }
