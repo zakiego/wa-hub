@@ -95,7 +95,9 @@ export function mockApi(routes: Record<string, Handler>) {
       return m === method && new RegExp(`^${p}$`).test(path);
     });
     if (!key) return new Response(JSON.stringify({ error: "not found" }), { status: 404 });
-    return new Response(JSON.stringify(routes[key]!(url, init)), { status: 200, headers: { "content-type": "application/json" } });
+    const out = routes[key]!(url, init);
+    if (out instanceof Response) return out;
+    return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
   });
   vi.stubGlobal("fetch", fetch);
   return calls;

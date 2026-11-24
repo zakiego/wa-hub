@@ -6,6 +6,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -60,8 +61,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError("Server tidak terjangkau", 0);
   }
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new ApiError(MESSAGES[res.status] ?? body?.error ?? `Gagal (${res.status})`, res.status);
+    const body = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+    throw new ApiError(MESSAGES[res.status] ?? body?.error ?? `Gagal (${res.status})`, res.status, body?.code);
   }
   return (await res.json()) as T;
 }

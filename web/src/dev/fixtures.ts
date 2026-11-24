@@ -1,7 +1,7 @@
 // Dev only (break-ui): answers /app/api JSON from worst-case or empty data, or a
 // realistic account that the phone logged out ("parked"), instead of the server. Media URLs still hit the dev API, which has the seeded keys.
 import type { DevData } from "../lib/api.ts";
-import type { Account, Chat, Connections, ChatEvent, ExternalRef, Media, Message, Stats, Status, Thread } from "../lib/types.ts";
+import type { Account, Chat, Connections, PairRequest, PairState, ChatEvent, ExternalRef, Media, Message, Stats, Status, Thread } from "../lib/types.ts";
 
 export type { DevData };
 
@@ -216,6 +216,26 @@ function connections(mode: DevData): Connections {
   };
 }
 
+// A pairing that runs by itself: the ingest takes the request after about a second and
+// has a code a second later. It never links, so the code stays on screen.
+let devPair: PairRequest | null = null;
+
+function pair(mode: DevData, method: string, url: URL, init?: RequestInit): PairState | { ok: true } {
+  const now = Date.now();
+  if (method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { phone: string };
+    devPair = { id: String(now), status: "requested", phone: body.phone, code: null, codeAt: null, codeExpiresAt: null, detail: null, actor: "zaki@example.com", createdAt: now, expiresAt: now + 600_000, updatedAt: now };
+  } else if (method === "DELETE") {
+    if (devPair?.id === url.searchParams.get("id")) devPair = { ...devPair, status: "cancelled", phone: null, code: null, updatedAt: now };
+    return { ok: true };
+  } else if (devPair) {
+    const age = now - devPair.createdAt;
+    if (devPair.status === "requested" && age > 1_200) devPair = { ...devPair, status: "taken", updatedAt: now };
+    if (devPair.status === "taken" && age > 2_500) devPair = { ...devPair, status: "code", code: "WZ7K-3QPA", codeAt: now, codeExpiresAt: now + 60_000, updatedAt: now };
+  }
+  return { pair: devPair, relinkable: mode === "parked" && !(devPair && ["requested", "taken", "code"].includes(devPair.status)), socket: mode === "empty" ? "disconnected" : "parked", previous: mode === "empty" ? null : "6285123456789", now };
+}
+
 export function answer(mode: DevData, path: string, init?: RequestInit): unknown {
   const url = new URL(path, "http://x");
   const p = url.pathname;
@@ -248,6 +268,7 @@ export function answer(mode: DevData, path: string, init?: RequestInit): unknown
   }
   if (/\/stats$/.test(p)) return stats(mode, Number(url.searchParams.get("days")) || 30);
   if (/\/status$/.test(p)) return status(mode);
+  if (/\/pair$/.test(p)) return pair(mode, method, url, init);
   if (/\/state$/.test(p)) {
     const body = JSON.parse(String(init?.body ?? "{}")) as { state: Chat["state"]; until?: number };
     return { chat: { ...WORST_CHATS[0]!, state: body.state, snoozedUntil: body.until ?? null } };

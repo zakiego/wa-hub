@@ -1,4 +1,4 @@
-import { Field as BaseField, FieldError, FieldLabel } from "@ui-sdk/react/field";
+import { Field as BaseField, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Input as BaseInput } from "@ui-sdk/react/input";
 import { Textarea as BaseTextarea } from "@ui-sdk/react/textarea";
 import { clsx } from "clsx";
@@ -10,15 +10,17 @@ const CONTROL =
 export function Field({
   label,
   hideLabel,
+  description,
   error,
   className,
   children,
   ...rest
-}: Omit<ComponentProps<typeof BaseField>, "children"> & { label: string; hideLabel?: boolean; error?: string | null; children: ReactNode }) {
+}: Omit<ComponentProps<typeof BaseField>, "children"> & { label: string; hideLabel?: boolean; description?: ReactNode; error?: string | null; children: ReactNode }) {
   return (
     <BaseField {...rest} invalid={error ? true : undefined} className={clsx("flex flex-col gap-2", className as string)}>
       <FieldLabel className={hideLabel ? "sr-only" : "text-sm font-medium text-text"}>{label}</FieldLabel>
       {children}
+      {description && <FieldDescription className="text-[13px] text-label">{description}</FieldDescription>}
       {error && <FieldError match className="text-sm text-bad-text">{error}</FieldError>}
     </BaseField>
   );

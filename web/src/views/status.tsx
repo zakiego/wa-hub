@@ -1,7 +1,7 @@
 import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack, ProgressValue } from "@ui-sdk/react/progress";
 import { CheckCircleIcon, PauseCircleIcon, PulseIcon, WarningCircleIcon, XCircleIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
-import type { ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { useResource } from "../lib/api.ts";
 import { bytes, compact, num, stamp, waNumber, zoneLabel } from "../lib/format.ts";
 import type { Account, Status } from "../lib/types.ts";
@@ -10,6 +10,7 @@ import { Empty, Skeleton } from "../ui/misc.tsx";
 import { PageHeader } from "../ui/page.tsx";
 import { statusPath } from "../lib/paths.ts";
 import { McpSection } from "../components/connections.tsx";
+import { Relink } from "../components/relink.tsx";
 
 const SOCKET: Record<string, string> = {
   open: "Tersambung",
@@ -81,6 +82,7 @@ const PAGE = "mx-auto flex w-full max-w-[880px] flex-col gap-8 px-4 py-8 md:px-8
 export function StatusView({ account }: { account: Account }) {
   const res = useResource<Status>(statusPath(account.id), { poll: 30_000 });
   const s = res.data;
+  const reload = useCallback(() => void res.reload(), [res.reload]);
   const tz = account.policy.timezone;
 
   if (!s) {
@@ -141,6 +143,8 @@ export function StatusView({ account }: { account: Account }) {
             {s.health.socketAt && !stale && <p className="text-sm text-subtle tabular-nums">sejak {at(s.health.socketAt)}</p>}
             {reason && <p className={clsx("text-sm break-words", tone === "bad" ? "text-bad-text" : "text-label")}>{reason}</p>}
           </div>
+
+          {s.health.socket !== "open" && <Relink account={account.id} onLinked={reload} />}
 
           <dl className="grid grid-cols-2 gap-y-4 border-t border-hairline pt-5 sm:grid-cols-4 sm:divide-x sm:divide-hairline">
             <Stat label="Chat" value={compact(t.chats)} hint={t.groups ? `${compact(t.groups)} grup` : undefined} />
