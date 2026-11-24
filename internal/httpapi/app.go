@@ -13,6 +13,7 @@
 //
 //	GET    /app/api/connections                   the OAuth grants in force, dashboard only
 //	DELETE /app/api/connections/{id}              revoke one
+//	GET|POST|DELETE /app/api/accounts/{account}/pair  relink a parked account (pair.go), dashboard only
 //
 //	GET    /accounts                              the accounts the caller may read
 //	GET    /accounts/{account}/chats?tab=&cursor=&limit=&sort=&kind=dm|group&late=1
@@ -523,6 +524,8 @@ func (a *app) api(w http.ResponseWriter, r *http.Request, rest string) error {
 		return a.stats(w, r, c)
 	case len(route) == 1 && route[0] == "status" && m == http.MethodGet:
 		return a.status(w, r, c)
+	case len(route) == 1 && route[0] == "pair":
+		return a.pair(w, r, c)
 	case len(route) == 3 && route[0] == "media" && route[2] == "fetch" && m == http.MethodPost:
 		return a.fetchMedia(w, r, c, route[1])
 	case len(route) >= 2 && route[0] == "media" && m == http.MethodGet:
