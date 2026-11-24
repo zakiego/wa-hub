@@ -190,7 +190,12 @@ func Take(ctx context.Context, q db.Sql, account string, now int64) (*Request, e
 	if err != nil || res.Changes != 1 {
 		return nil, err
 	}
-	return Get(ctx, q, account)
+	got, err := Get(ctx, q, account)
+	if err != nil || got == nil || got.ID != r.ID || got.Status != StatusTaken {
+		// Replaced between the claim and the read: the next poll takes the new one.
+		return nil, err
+	}
+	return got, nil
 }
 
 // SetCode records the pairing code WhatsApp gave for request id.
@@ -223,6 +228,14 @@ func Finish(ctx context.Context, q db.Sql, account, id, status, detail string, n
      WHERE account_id = ? AND id = ? AND `+activeSQL,
 		status, nullable(detail), now, account, id)
 	return err
+}
+
+// Masked keeps a number's country code and last four digits, for logs.
+func Masked(phone string) string {
+	if len(phone) <= 6 {
+		return "…"
+	}
+	return phone[:2] + "…" + phone[len(phone)-4:]
 }
 
 func nullable(s string) any {
