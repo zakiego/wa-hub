@@ -135,12 +135,13 @@ func (s *server) tools() []tool {
 		},
 		{
 			name: "list_chats", title: "List chats", idempotent: true,
-			desc: `Chats in one account. tab "unanswered" (default) is DMs waiting for a reply, oldest wait first; "all" is every chat, newest first; "snoozed" is chats snoozed into the future. Each line starts with [chat <id>] for get_chat. Use search_messages to find a chat by name, number or words instead.`,
+			desc: `Chats in one account. tab "unanswered" (default) is DMs waiting for a reply, oldest wait first; "all" is every chat, newest first; "snoozed" is chats snoozed into the future. Each line starts with [chat <id>] for get_chat. Use search_messages to find a chat by name, number or words instead. The same page comes back as structuredContent {account, tab, zone, chats: [{id, kind, name, waId, awaitingSince, lastMessageAt, unansweredCount, preview}], nextCursor} for programs.`,
 			params: []param{
 				accountParam,
 				{name: "tab", kind: "enum", enum: []string{"unanswered", "all", "snoozed"}, def: "unanswered"},
 				{name: "limit", kind: "integer", min: f(1), max: f(100), def: int64(30), desc: "Chats per page, up to 100"},
 				{name: "cursor", kind: "string", max: f(100), optional: true, desc: "next_cursor from the previous page"},
+				{name: "since", kind: "integer", min: f(0), optional: true, desc: "Only chats whose wait began at or after this time (Unix ms)"},
 			},
 			run: s.listChats,
 		},
@@ -226,14 +227,21 @@ func (s *server) listChats(ctx context.Context, args map[string]any) (*mcp.CallT
 	if c, ok := args["cursor"].(string); ok {
 		cursor = &c
 	}
-	chats, next, err := queries.ListChats(ctx, a.DB, a.Account.ID, queries.ListOptions{Tab: tab, Now: s.now(), Limit: int(integer(args, "limit")), Cursor: cursor})
+	opts := queries.ListOptions{Tab: tab, Now: s.now(), Limit: int(integer(args, "limit")), Cursor: cursor}
+	if since := optInt(args, "since"); since != nil {
+		opts.Since = *since
+	}
+	chats, next, err := queries.ListChats(ctx, a.DB, a.Account.ID, opts)
 	if err != nil {
 		return nil, err
 	}
+	structured := chatsStructured(a.Account.ID, tab, zone, chats, next)
 	if len(chats) == 0 {
-		return textResult(`No chats in "` + tab + `".`), nil
+		r := textResult(`No chats in "` + tab + `".`)
+		r.StructuredContent = structured
+		return r, nil
 	}
-	return textResult(FitRows(chats, func(rows []queries.ChatItem, cut int) string {
+	r := textResult(FitRows(chats, func(rows []queries.ChatItem, cut int) string {
 		parts := []string{fmt.Sprintf("%d chats (%s, times in %s):", len(rows), tab, zone)}
 		for _, c := range rows {
 			parts = append(parts, chatLine(c, zone))
@@ -245,7 +253,27 @@ func (s *server) listChats(ctx context.Context, args map[string]any) (*mcp.CallT
 			parts = append(parts, `More: call again with cursor="`+*next+`".`)
 		}
 		return lines(parts...)
-	})), nil
+	}))
+	r.StructuredContent = structured
+	return r, nil
+}
+
+// chatsStructured is list_chats as JSON for programs (Palui's proactive
+// engine): the whole page, never cut to fit like the text.
+func chatsStructured(account, tab, zone string, chats []queries.ChatItem, next *string) map[string]any {
+	list := make([]map[string]any, 0, len(chats))
+	for _, c := range chats {
+		kind := "dm"
+		if c.Kind != nil && *c.Kind != "" {
+			kind = *c.Kind
+		}
+		list = append(list, map[string]any{
+			"id": c.ID, "kind": kind, "name": ChatName(c), "waId": c.WaID,
+			"awaitingSince": c.AwaitingSince, "lastMessageAt": c.LastMessageAt,
+			"unansweredCount": c.UnansweredCount, "preview": previewOf(c),
+		})
+	}
+	return map[string]any{"account": account, "tab": tab, "zone": zone, "chats": list, "nextCursor": next}
 }
 
 func (s *server) getChat(ctx context.Context, args map[string]any) (*mcp.CallToolResult, error) {

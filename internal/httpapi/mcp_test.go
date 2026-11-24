@@ -231,6 +231,23 @@ func TestMCPListsReadsAndSearches(t *testing.T) {
 	}
 	chatID := m[1]
 	match(t, "number", `\(\+6280000000101\)`, list)
+	r := callTool(t, s, "list_chats", map[string]any{"account": "vorneo"})
+	sc, ok := r.StructuredContent.(map[string]any)
+	if !ok {
+		t.Fatalf("no structured content: %#v", r.StructuredContent)
+	}
+	chats, _ := sc["chats"].([]any)
+	if len(chats) == 0 || sc["tab"] != "unanswered" || sc["account"] != "vorneo" {
+		t.Fatalf("%#v", sc)
+	}
+	first := chats[0].(map[string]any)
+	if fmt.Sprint(first["id"]) != chatID || first["awaitingSince"] == nil || first["kind"] != "dm" || first["preview"] == "" {
+		t.Fatalf("%#v", first)
+	}
+	later := callTool(t, s, "list_chats", map[string]any{"account": "vorneo", "since": int64(first["awaitingSince"].(float64)) + 1})
+	if left, _ := later.StructuredContent.(map[string]any)["chats"].([]any); len(left) >= len(chats) {
+		t.Fatalf("since keeps only later waits: %d of %d", len(left), len(chats))
+	}
 	match(t, "times in WITA", `waiting since 2026-11-13 09:00`, list)
 	var id int
 	fmt.Sscan(chatID, &id)

@@ -186,6 +186,9 @@ type ListOptions struct {
 	Kind string
 	// Late keeps only chats waiting longer than LateMs.
 	Late bool
+	// Since keeps only waits that began at or after this time (Unix ms), so a
+	// caller watching for new waits skips months-old ones. 0 keeps all.
+	Since int64
 }
 
 // LateMs is how long a chat waits before the dashboard calls it late.
@@ -216,6 +219,10 @@ func (o ListOptions) filters() (string, []any) {
 	if o.Late {
 		where += " AND c.needs_reply = 1 AND c.awaiting_since IS NOT NULL AND c.awaiting_since <= ?"
 		args = append(args, o.Now-LateMs)
+	}
+	if o.Since > 0 {
+		where += " AND c.awaiting_since IS NOT NULL AND c.awaiting_since >= ?"
+		args = append(args, o.Since)
 	}
 	return where, args
 }
