@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/pairing"
@@ -59,6 +60,11 @@ func sameOrigin(r *http.Request) bool {
 	return true
 }
 
+// pairMu makes the check that no other account holds a number and the write
+// of the request one step: the accounts are separate databases, but one app
+// process serves them all.
+var pairMu sync.Mutex
+
 type pairErr struct {
 	Error    string  `json:"error"`
 	Code     string  `json:"code"`
@@ -112,6 +118,8 @@ func (a *app) pairStart(w http.ResponseWriter, r *http.Request, c *AccountCtx, a
 		return writeJSON(w, http.StatusBadRequest, pairErr{err.Error(), "phone", nil})
 	}
 	newNumber, _ := m["newNumber"].(bool)
+	pairMu.Lock()
+	defer pairMu.Unlock()
 
 	h, err := queries.HealthOf(ctx, c.DB, c.Account.ID, t)
 	if err != nil {
@@ -148,7 +156,7 @@ func (a *app) pairStart(w http.ResponseWriter, r *http.Request, c *AccountCtx, a
 	if err != nil {
 		return err
 	}
-	a.o.Log("[pair] " + c.Account.ID + ": pairing requested by " + actor + " for " + masked(phone))
+	a.o.Log("[pair] " + c.Account.ID + ": pairing requested by " + actor + " for " + pairing.Masked(phone))
 	return writeJSON(w, http.StatusCreated, struct {
 		Pair *pairing.Request `json:"pair"`
 		Now  int64            `json:"now"`
@@ -164,19 +172,11 @@ func holdsNumber(r *http.Request, o *AccountCtx, phone string, now int64) (bool,
 	if prev != nil && *prev == phone {
 		return true, nil
 	}
-	p, err := pairing.Get(r.Context(), o.DB, o.Account.ID)
+	p, err := pairing.Sweep(r.Context(), o.DB, o.Account.ID, now)
 	if err != nil {
 		return false, err
 	}
-	return p.Active() && now < p.ExpiresAt && p.Phone != nil && *p.Phone == phone, nil
-}
-
-// masked keeps a number's country code and last four digits, for the log.
-func masked(phone string) string {
-	if len(phone) <= 6 {
-		return "…"
-	}
-	return phone[:2] + "…" + phone[len(phone)-4:]
+	return p.Active() && p.Phone != nil && *p.Phone == phone, nil
 }
 
 func (a *app) pairCancel(w http.ResponseWriter, r *http.Request, c *AccountCtx) error {
