@@ -14,7 +14,7 @@ let calls: ReturnType<typeof mockApi>;
 let postAnswer: () => unknown;
 
 function request(o: Partial<PairRequest> = {}): PairRequest {
-  return { id: "r1", status: "requested", phone: "6280000000001", code: null, codeAt: null, codeExpiresAt: null, detail: null, actor: "zaki@example.com", createdAt: NOW, expiresAt: NOW + 600_000, updatedAt: NOW, ...o };
+  return { id: "r1", status: "requested", phone: "6280000000001", code: null, codeAt: null, codeExpiresAt: null, detail: null, actor: "zaki@example.com", createdAt: Date.now(), expiresAt: Date.now() + 600_000, updatedAt: Date.now(), ...o };
 }
 
 function setup() {
@@ -57,7 +57,7 @@ test("an agent relinks a parked account: number, code, then connected", async ()
   expect((screen.getByLabelText("Nomor WhatsApp") as HTMLInputElement).value).toBe("+62 800-0000-0001");
   await act({ ref: "Nomor WhatsApp", action: "setValue", args: ["0800-0000-0001"] }, { ref: "Minta kode", action: "press" });
   await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ phone: "6280000000001", newNumber: false }));
-  await screen.findByText("Meminta kode");
+  await screen.findByText("Meminta kode…", { selector: "p" });
   expect(screen.queryByRole("button", { name: "Minta kode baru" })).toBeNull();
 
   pair = request({ status: "code", code: "WZ7K-3QPA", codeAt: Date.now(), codeExpiresAt: Date.now() + 60_000 });
@@ -86,7 +86,7 @@ test("a different number needs saying so, and the server's refusal shows on the 
   expect(calls.find((c) => c.method === "POST")?.body).toEqual({ phone: "6285123456789", newNumber: true });
 
   await act({ ref: "Nomor WhatsApp", action: "setValue", args: ["halo"] }, { ref: "Minta kode", action: "press" });
-  await screen.findByText("Nomor tidak valid");
+  await screen.findByText("Tulis nomor seperti 0851-2345-6789");
   expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
 });
 
@@ -96,9 +96,15 @@ test("a new code and cancel act on the request in flight", async () => {
   await screen.findByText("Mungkin sudah kedaluwarsa");
   await act({ ref: "Minta kode baru", action: "press" });
   await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ phone: "6280000000001", newNumber: true }));
-  await act({ ref: "Batalkan", action: "press" });
+  await act({ ref: "Batal", action: "press" });
   await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/accounts/vorneo/pair?id=r1")).toBe(true));
   await screen.findByRole("button", { name: "Tautkan ulang" });
+});
+
+test("an ingest that doesn't take the request says so", async () => {
+  pair = request({ createdAt: Date.now() - 21_000 });
+  setup();
+  await screen.findByText("Ingest belum menjawab. Cek container-nya.");
 });
 
 test("no relink offer for a park a pairing doesn't fix, and no request at all while open", async () => {
