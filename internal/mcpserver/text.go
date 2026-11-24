@@ -129,7 +129,8 @@ func collapse(s string) string {
 	return b.String()
 }
 
-func chatLine(c queries.ChatItem, zone string) string {
+// previewOf is a chat's last message as one short line ("me: ok", "[image]").
+func previewOf(c queries.ChatItem) string {
 	preview := ""
 	if p := c.LastPreview; p != nil {
 		switch {
@@ -153,6 +154,11 @@ func chatLine(c queries.ChatItem, zone string) string {
 			preview += jsstr.Slice(collapse(body), 0, 120)
 		}
 	}
+	return preview
+}
+
+func chatLine(c queries.ChatItem, zone string) string {
+	preview := previewOf(c)
 	var flags []string
 	if c.Kind != nil && *c.Kind == "group" {
 		flags = append(flags, "group")
