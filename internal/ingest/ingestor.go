@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/zakiego/wa-hub/internal/pairing"
 	"github.com/zakiego/wa-hub/internal/store"
 )
 
@@ -24,6 +25,8 @@ import (
 //  4. Calm reconnects (backoff.go).
 //  5. Park on 401, 403, 405, 440 and 463: close, record why, and idle until a
 //     person re-pairs. The process never exits, so no restart policy can loop it.
+//     A park a new pairing fixes (logged out, not paired, pairing failed) waits
+//     for a pair request from the dashboard (internal/pairing, PollPairs).
 //  8. A heartbeat at most every 10 minutes, never on start.
 //
 // Socket events go through two queues, each with its own worker goroutine
@@ -42,7 +45,19 @@ const (
 	LifeQueueSize = 256
 )
 
-const notPairedReason = "not paired: set WA_PAIR_NUMBER to the account's number and restart its ingest container"
+const notPairedReason = pairing.ReasonNotPaired
+
+// PairQueue is the dashboard's pair requests for this account.
+// pairing.Queue implements it.
+type PairQueue interface {
+	// Take claims the active request, nil when there is none.
+	Take(ctx context.Context, now int64) (*pairing.Request, error)
+	// Current is the request as stored, ending it as expired past its deadline.
+	Current(ctx context.Context, now int64) (*pairing.Request, error)
+	SetCode(ctx context.Context, id, code string, now int64) error
+	Waiting(ctx context.Context, id, detail string, now int64) error
+	Finish(ctx context.Context, id, status, detail string, now int64) error
+}
 
 // IngestStore is what the ingestor writes. *store.Store implements it.
 type IngestStore interface {
@@ -74,8 +89,11 @@ type Deps struct {
 	// from any goroutine and never blocks once the ingestor has stopped.
 	NewSocket  func(emit func(SocketEvent)) (Socket, error)
 	PairNumber string
-	Log        func(string)
-	Now        func() int64
+	// Pairs is the dashboard's pair requests; nil turns relinking from the
+	// dashboard off and leaves PairNumber the only way to pair.
+	Pairs PairQueue
+	Log   func(string)
+	Now   func() int64
 	// AfterFunc runs fn after ms milliseconds. Nil means time.AfterFunc.
 	AfterFunc func(ms int64, fn func())
 	Backoff   *Backoff
@@ -101,6 +119,9 @@ type Ingestor struct {
 	openedAt        int64
 	pairingAttempts int
 	askedForCode    bool
+	// pair is the dashboard's pair request this ingestor is working on, nil
+	// when none. Its number wins over PairNumber.
+	pair *pairing.Request
 	// later is database writes queued while mu was held, run by unlock.
 	later []func()
 }
@@ -191,8 +212,15 @@ func (i *Ingestor) Connect(ctx context.Context) error {
 		return nil
 	}
 	i.socket = sock
-	if !sock.Paired() && i.d.PairNumber == "" {
+	if !sock.Paired() && i.pairNumber() == "" {
 		i.park(ctx, notPairedReason)
+		i.mu.Unlock()
+		return nil
+	}
+	if sock.Paired() && i.pair != nil {
+		// Asked to pair while the device store holds a device: pairing on top
+		// of it would leave two of ours on one number. A person looks first.
+		i.park(ctx, "pair request refused: the device store still holds a device; see docs/deploy.md, runbook 6")
 		i.mu.Unlock()
 		return nil
 	}
@@ -304,18 +332,37 @@ func (i *Ingestor) pairingReady(ctx context.Context) {
 	if i.socket.Paired() || i.askedForCode {
 		return
 	}
-	if i.d.PairNumber == "" {
+	number := i.pairNumber()
+	if number == "" {
 		i.park(ctx, notPairedReason)
 		return
 	}
 	i.askedForCode = true
-	code, err := i.socket.PairCode(ctx, i.d.PairNumber)
+	code, err := i.socket.PairCode(ctx, number)
 	if err != nil {
 		i.logf("[ingest] pairing code request failed: %s", err)
+		if i.pair != nil {
+			// Most often WhatsApp refusing the number as typed: end the request
+			// at once, so the dashboard can send another.
+			i.park(ctx, fmt.Sprintf("%s: the code request failed (%s)", pairing.ReasonPairingFailed, err))
+		}
 		return
 	}
-	i.logf("[ingest] PAIRING CODE for %s: %s", i.d.PairNumber, code)
+	i.logf("[ingest] PAIRING CODE for %s: %s", number, code)
 	i.d.Log("[ingest] On the phone: Linked devices > Link a device > Link with phone number instead")
+	if p := i.pair; p != nil {
+		now := i.d.Now()
+		i.later = append(i.later, func() { i.recordPair(i.d.Pairs.SetCode(ctx, p.ID, code, now)) })
+	}
+}
+
+// pairNumber is the number to pair with: the dashboard's request's, else
+// WA_PAIR_NUMBER's. Called with mu held.
+func (i *Ingestor) pairNumber() string {
+	if i.pair != nil && i.pair.Phone != nil {
+		return *i.pair.Phone
+	}
+	return i.d.PairNumber
 }
 
 func (i *Ingestor) opened(ctx context.Context) {
@@ -324,6 +371,11 @@ func (i *Ingestor) opened(ctx context.Context) {
 	i.openedAt = now
 	i.pairingAttempts = 0
 	pn, lid := i.socket.Me()
+	if p := i.pair; p != nil {
+		i.pair = nil
+		i.logf("[ingest] paired from the dashboard (requested by %s)", p.Actor)
+		i.later = append(i.later, func() { i.recordPair(i.d.Pairs.Finish(ctx, p.ID, pairing.StatusPaired, "", now)) })
+	}
 	// Written once mu is released (unlock), so a store busy with a history
 	// blob never holds up Stop or the socket's state.
 	i.later = append(i.later, func() {
@@ -376,8 +428,16 @@ func (i *Ingestor) closed(ctx context.Context, ev SocketEvent) {
 func (i *Ingestor) pairingFailed(ctx context.Context, detail string) {
 	i.pairingAttempts++
 	if i.pairingAttempts > MaxPairingAttempts {
-		i.park(ctx, fmt.Sprintf("pairing failed %d times; check WA_PAIR_NUMBER and restart", MaxPairingAttempts))
+		i.park(ctx, fmt.Sprintf("%s %d times; ask for a new code on the dashboard's Status page, or check WA_PAIR_NUMBER and restart", pairing.ReasonPairingFailed, MaxPairingAttempts))
 		return
+	}
+	if p := i.pair; p != nil {
+		why := fmt.Sprintf("pairing did not complete (attempt %d of %d); asking for a new code", i.pairingAttempts, MaxPairingAttempts)
+		if detail != "" {
+			why = detail + "; asking for a new code"
+		}
+		now := i.d.Now()
+		i.later = append(i.later, func() { i.recordPair(i.d.Pairs.Waiting(ctx, p.ID, why, now)) })
 	}
 	if detail != "" {
 		i.logf("[ingest] %s", detail)
@@ -393,6 +453,13 @@ func (i *Ingestor) pairingFailed(ctx context.Context, detail string) {
 func (i *Ingestor) record(err error) {
 	if err != nil {
 		i.logf("[ingest] could not record socket state: %s", err)
+	}
+}
+
+// recordPair is record for the pair request row.
+func (i *Ingestor) recordPair(err error) {
+	if err != nil {
+		i.logf("[ingest] could not record the pair request: %s", err)
 	}
 }
 
@@ -423,8 +490,10 @@ func (i *Ingestor) scheduleReconnect(ctx context.Context, ms int64, why string) 
 	i.detach()
 	i.state = "closed"
 	// The timer is set first and the write waits until mu is released, so a
-	// slow or hung database never delays a redial.
-	i.d.AfterFunc(ms, i.redial)
+	// slow or hung database never delays a redial. It redials only if nothing
+	// dialed or parked meanwhile (a new pair request starts its own socket).
+	gen := i.gen
+	i.d.AfterFunc(ms, func() { i.redial(gen) })
 	secs := (ms + 500) / 1000
 	detail := fmt.Sprintf("%s; reconnecting in %d s", why, secs)
 	i.logf("[ingest] %s", detail)
@@ -432,9 +501,16 @@ func (i *Ingestor) scheduleReconnect(ctx context.Context, ms int64, why string) 
 	i.later = append(i.later, func() { i.record(i.d.Store.SetSocket(ctx, "closed", &detail, at)) })
 }
 
-// redial dials again. Connect itself schedules the next try when it fails.
-func (i *Ingestor) redial() {
+// redial dials again for the reconnect scheduled at generation gen.
+// Connect itself schedules the next try when it fails.
+func (i *Ingestor) redial(gen uint64) {
 	if i.ctx.Err() != nil {
+		return
+	}
+	i.mu.Lock()
+	due := i.gen == gen && i.state == "closed"
+	i.mu.Unlock()
+	if !due {
 		return
 	}
 	_ = i.Connect(i.ctx)
@@ -443,7 +519,7 @@ func (i *Ingestor) redial() {
 // Park stops talking to WhatsApp until a person acts. The process stays up and idle.
 func (i *Ingestor) Park(ctx context.Context, reason string) {
 	i.mu.Lock()
-	defer i.mu.Unlock()
+	defer i.unlock()
 	i.park(ctx, reason)
 }
 
@@ -452,7 +528,137 @@ func (i *Ingestor) park(ctx context.Context, reason string) {
 	i.parkedReason = reason
 	i.detach()
 	i.logf("[ingest] PARKED: %s. See docs/deploy.md, runbook 6.", reason)
-	i.record(i.d.Store.SetSocket(ctx, "parked", &reason, i.d.Now()))
+	now := i.d.Now()
+	if p := i.pair; p != nil {
+		// A park ends the dashboard's request with it, as failed.
+		i.pair = nil
+		i.recordPair(i.d.Pairs.Finish(ctx, p.ID, pairing.StatusFailed, reason, now))
+	}
+	i.record(i.d.Store.SetSocket(ctx, "parked", &reason, now))
+}
+
+/* ------------------------------------------------------------ pair requests */
+
+// RunPairs calls PollPairs every ms until ctx or Stop. A no-op without Pairs.
+func (i *Ingestor) RunPairs(ctx context.Context, ms int64) {
+	if i.d.Pairs == nil {
+		return
+	}
+	t := time.NewTicker(time.Duration(ms) * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-i.ctx.Done():
+			return
+		case <-t.C:
+			i.PollPairs(ctx)
+		}
+	}
+}
+
+// PollPairs looks at the dashboard's pair request. Parked for a reason a
+// pairing fixes, it takes a new request and dials with its number. While
+// working on one, it starts over when a newer request replaces it ("Minta
+// kode baru"), and parks again when it is cancelled or runs out of time.
+// Otherwise (open, reconnecting, parked for anything else) it reads nothing.
+func (i *Ingestor) PollPairs(ctx context.Context) {
+	if i.d.Pairs == nil {
+		return
+	}
+	i.mu.Lock()
+	active := i.pair
+	waiting := i.state == "parked" && pairing.Relinkable("parked", &i.parkedReason)
+	i.mu.Unlock()
+	now := i.d.Now()
+	switch {
+	case active != nil:
+		cur, err := i.d.Pairs.Current(ctx, now)
+		if err != nil {
+			i.logf("[ingest] could not read the pair request: %s", err)
+			return
+		}
+		switch {
+		case cur != nil && cur.ID == active.ID && cur.Active():
+			// Still ours and in time.
+		case cur != nil && cur.ID != active.ID && cur.Active():
+			if req := i.take(ctx, now); req != nil {
+				i.startPair(req, active.ID)
+			}
+		case cur != nil && cur.ID == active.ID && cur.Status == pairing.StatusExpired:
+			i.stopPair(ctx, active.ID, pairing.ReasonExpired)
+		default:
+			// Cancelled, or replaced by a request that has ended already.
+			i.stopPair(ctx, active.ID, pairing.ReasonCancelled)
+		}
+	case waiting:
+		if req := i.take(ctx, now); req != nil {
+			i.startPair(req, "")
+		}
+	}
+}
+
+func (i *Ingestor) take(ctx context.Context, now int64) *pairing.Request {
+	req, err := i.d.Pairs.Take(ctx, now)
+	if err != nil {
+		i.logf("[ingest] could not take the pair request: %s", err)
+		return nil
+	}
+	return req
+}
+
+// startPair leaves the park (or the request it replaces) and dials a fresh
+// socket that pairs with req's number. replacing is the id of the request
+// in progress it supersedes, "" when starting from a park.
+func (i *Ingestor) startPair(req *pairing.Request, replacing string) {
+	i.mu.Lock()
+	switch {
+	case i.state == "stopped":
+		i.mu.Unlock()
+		return
+	case replacing == "" && (i.pair != nil || i.state != "parked" || !pairing.Relinkable("parked", &i.parkedReason)):
+		i.mu.Unlock()
+		return
+	case replacing != "" && (i.pair == nil || i.pair.ID != replacing):
+		i.mu.Unlock()
+		return
+	}
+	if i.socket != nil && !i.socket.Paired() {
+		// A pairing half done for the request this one replaces.
+		if err := i.socket.ClearDevice(i.ctx); err != nil {
+			i.logf("[ingest] could not clear the half-finished pairing: %s", err)
+		}
+	}
+	i.detach()
+	i.pair = req
+	i.state = "idle"
+	i.parkedReason = ""
+	i.pairingAttempts = 0
+	detail := "pairing requested from the dashboard; asking WhatsApp for a code"
+	now := i.d.Now()
+	ctx := i.ctx
+	i.later = append(i.later, func() { i.record(i.d.Store.SetSocket(ctx, "connecting", &detail, now)) })
+	i.unlock()
+	i.logf("[ingest] pairing requested from the dashboard by %s", req.Actor)
+	_ = i.Connect(i.ctx)
+}
+
+// stopPair drops request id (cancelled or expired, already written as such)
+// and parks with reason, which leaves the account waiting for the next one.
+func (i *Ingestor) stopPair(ctx context.Context, id, reason string) {
+	i.mu.Lock()
+	defer i.unlock()
+	if i.pair == nil || i.pair.ID != id || i.state == "stopped" {
+		return
+	}
+	i.pair = nil
+	if i.socket != nil && !i.socket.Paired() {
+		if err := i.socket.ClearDevice(ctx); err != nil {
+			i.logf("[ingest] could not clear the half-finished pairing: %s", err)
+		}
+	}
+	i.park(ctx, reason)
 }
 
 // Heartbeat is the throttled pulse: called every HeartbeatMs by the command,
