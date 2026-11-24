@@ -138,7 +138,7 @@ builds both images, waits for `app` to be healthy (`/wa-hub healthcheck`, which 
 `/livez`) and keeps `wa-hub:prev`.
 
 The first `up` also starts one ingest per account. Each one parks at once with
-`PARKED: not paired` and dials nothing until step 5.
+`PARKED: not paired` and dials nothing until step 5 (the dashboard's Tautkan ulang, or the shell).
 
 Then:
 
@@ -170,6 +170,32 @@ the ingest image doesn't change and compose leaves the sockets up.
 
 Only after step 7 for vorneo. Never two of our devices on one number.
 
+### From the dashboard (default)
+
+1. Open `https://wa-hub.zakiego.com/app/<id>/status`. A parked account that a pairing fixes
+   (logged out, not paired, pairing failed) shows **Tautkan ulang**.
+2. Type the number (`0851-...`, `+62 851...` and `62851...` all work; the form shows what
+   it will use). If the archive was linked to another number, the button says
+   **Tautkan nomor baru**: that mixes two numbers in one archive, so check first.
+3. Within about 5 s the ingest takes the request and the page shows the code, with a
+   countdown. On the phone: WhatsApp, Perangkat tertaut, Tautkan perangkat, Tautkan dengan
+   nomor telepon, type the code. The device shows up as "Chrome (Mac OS)".
+4. A code that runs out is replaced by itself (up to 5 times), or press **Minta kode baru**.
+   **Batal** stops the pairing and parks the ingest again.
+5. The page switches to Tersambung once the phone links. Then follow step 4 and 5 of the
+   shell path below for the history sync. No recreate is needed afterwards: the number
+   lives only in the `pair_requests` row and is cleared when the request ends (paired,
+   failed, cancelled, or 10 minutes after the click).
+
+How it works: the app writes the request into the account's database
+(`pair_requests`, one row per account), the parked ingest polls it every 5 s, and writes
+the code back (`internal/pairing`). Only the dashboard (Cloudflare Access) can start one;
+`/v1` and `/mcp` get 404. The app refuses a number another account holds or is pairing.
+"Ingest belum menjawab" on the page means the ingest container isn't running, or runs a
+build from before this, or has `WA_PAIR_POLL=off`.
+
+### From the shell (fallback)
+
 1. Start that account's ingest with the number from the shell, so it's never stored:
 
    ```bash
@@ -178,7 +204,7 @@ Only after step 7 for vorneo. Never two of our devices on one number.
    ```
 
 2. `docker compose logs --tail 20 ingest-personal` prints
-   `[ingest] PAIRING CODE for 62...: ABCD-EFGH`.
+   `[ingest] PAIRING CODE for 62…xxxx: ABCD-EFGH` (the number is masked in the log).
 3. On the phone: WhatsApp, Linked devices, Link a device, Link with phone number instead,
    type the code. The device shows up as "Chrome (Mac OS)". The code expires in about a
    minute; ingest asks for a new one by itself, up to 5 times, then parks.
@@ -200,6 +226,8 @@ Only after step 7 for vorneo. Never two of our devices on one number.
 
 `pairing code request failed: ... 400` means WhatsApp refused the number as written. Check
 it's digits only with the country code (`62...`, no `+`, no leading `0`), then step 1 again.
+From the dashboard the same refusal ends the request at once and shows on the page; fix
+the number and press Tautkan ulang again.
 
 The phone must open WhatsApp at least every 14 days or the linked device drops.
 
@@ -209,11 +237,13 @@ The status page and the log (`PARKED: <reason>`) say why. By code:
 
 | Code | Meaning | Do |
 |---|---|---|
-| 401 | logged out: the phone unlinked this device | Pair again (step 5). whatsmeow already deleted its device store, nothing to clear. |
-| 440 | replaced: another session took over | Find what else is linked as this device, then pair again (step 5). |
-| 403, 463 | restricted or banned | Stop: `docker compose stop ingest-<id>`. Decide before re-linking. |
+| 401 | logged out: the phone unlinked this device | **Tautkan ulang** on the status page (step 5). whatsmeow already deleted its device store, nothing to clear. |
+| 440 | replaced: another session took over | Find what else is linked as this device, then pair again from the shell (step 5). The dashboard doesn't offer it. |
+| 403, 463 | restricted or banned | Stop: `docker compose stop ingest-<id>`. Decide before re-linking. No dashboard button. |
 | 405 | client outdated | Update whatsmeow (`go get go.mau.fi/whatsmeow@<new version>`), test, merge, deploy. The pairing survives. |
-| `not paired` | no device yet | Step 5. |
+| `not paired` | no device yet | **Tautkan ulang** (step 5). |
+| `pairing failed ...`, `pairing request expired ...`, `pairing cancelled ...` | a dashboard pairing that didn't finish | **Tautkan ulang** again. |
+| `pair request refused: the device store still holds a device` | asked to pair while whatsmeow still has a device | Move the device store aside (below), restart the container, then Tautkan ulang. |
 
 If the device store is damaged rather than logged out, move it aside and pair again:
 

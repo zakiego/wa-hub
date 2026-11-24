@@ -63,7 +63,8 @@ Every variable is optional except `ACCOUNT_ID` for the ingest.
 | `LUMBUNG_TOKEN_<ID>` | both | an account's Lumbung token, else the Docker secret `/run/secrets/lumbung-token-<id>` |
 | `LUMBUNG_MAX_RPS` | both | requests a second each process sends Lumbung |
 | `DATA_DIR` | both | default `/data`. The ingest keeps `whatsmeow.db` (the pairing) here, the app `oauth.db` |
-| `WA_PAIR_NUMBER` | ingest | digits, only while pairing. compose fills it from `WA_PAIR_NUMBER_<ID>` in the shell |
+| `WA_PAIR_NUMBER` | ingest | digits, only while pairing. compose fills it from `WA_PAIR_NUMBER_<ID>` in the shell. The fallback: the dashboard's Status page pairs without it ([deploy.md](docs/deploy.md), step 5) |
+| `WA_PAIR_POLL` | ingest | `off` stops looking for pair requests from the dashboard |
 | `WA_BACKFILL`, `WA_AVATARS`, `WA_REUPLOAD` | ingest | `off` stops that background loop (rules 8, 10, 11) |
 | `LOG_LEVEL` | ingest | whatsmeow's log level, default `warn` |
 | `WA_HUB_TOKENS` | app | the token file, else the Docker secret `/run/secrets/wa-hub-tokens`. None: `/v1` and `/mcp` answer 503 |
