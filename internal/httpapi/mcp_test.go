@@ -355,3 +355,54 @@ func TestMCPCutsALongChatByWholeMessages(t *testing.T) {
 	match(t, "older", `Older: call again with before=\d+`, out)
 	match(t, "the newest message is kept", `29 panjang`, out)
 }
+
+// /mcp serves both protocol eras: go-sdk's client probes server/discover and
+// stays on 2026-07-28, while a client pinned to 2025-11-25 (like the old TS
+// SDK in Claude Code, mcporter and MCP Hub) goes through initialize. Both see
+// the same tools and the same results.
+func TestMCPServesBothProtocolEras(t *testing.T) {
+	h := newMCPHub(t, nil)
+	connect := func(opts *mcp.ClientSessionOptions) *mcp.ClientSession {
+		t.Helper()
+		client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1.0.0"}, nil)
+		s, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+			Endpoint:             h.srv.URL + "/mcp",
+			HTTPClient:           &http.Client{Transport: bearerRT{h.all, http.DefaultTransport}},
+			DisableStandaloneSSE: true,
+			MaxRetries:           -1,
+		}, opts)
+		if err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		t.Cleanup(func() { s.Close() })
+		return s
+	}
+	modern := connect(nil)
+	legacy := connect(&mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+	if v := modern.InitializeResult().ProtocolVersion; v != "2026-07-28" {
+		t.Fatalf("modern client negotiated %q", v)
+	}
+	if v := legacy.InitializeResult().ProtocolVersion; v != "2025-11-25" {
+		t.Fatalf("legacy client negotiated %q", v)
+	}
+
+	names := func(s *mcp.ClientSession) string {
+		t.Helper()
+		res, err := s.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, tl := range res.Tools {
+			out = append(out, tl.Name)
+		}
+		return strings.Join(out, ",")
+	}
+	if m, l := names(modern), names(legacy); m != l || !strings.Contains(m, "list_chats") {
+		t.Fatalf("tools differ:\nmodern: %s\nlegacy: %s", m, l)
+	}
+	args := map[string]any{"account": "vorneo"}
+	if m, l := textOf(callTool(t, modern, "list_chats", args)), textOf(callTool(t, legacy, "list_chats", args)); m != l || !strings.Contains(m, "[chat 1]") {
+		t.Fatalf("list_chats differs:\nmodern: %s\nlegacy: %s", m, l)
+	}
+}
