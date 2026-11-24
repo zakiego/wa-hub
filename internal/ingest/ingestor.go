@@ -40,7 +40,10 @@ import (
 const (
 	HeartbeatMs        int64 = 10 * 60_000
 	MaxPairingAttempts       = 5
-	QueueSize                = 8192
+	// SweepMs is how often an ingest that isn't pairing ends a pair request
+	// past its deadline, so its number never stays.
+	SweepMs   int64 = 60_000
+	QueueSize       = 8192
 	// LifeQueueSize is the lifecycle queue's capacity: a few events per socket.
 	LifeQueueSize = 256
 )
@@ -122,6 +125,8 @@ type Ingestor struct {
 	// pair is the dashboard's pair request this ingestor is working on, nil
 	// when none. Its number wins over PairNumber.
 	pair *pairing.Request
+	// swept is when PollPairs last swept while not pairing.
+	swept atomic.Int64
 	// later is database writes queued while mu was held, run by unlock.
 	later []func()
 }
@@ -348,12 +353,19 @@ func (i *Ingestor) pairingReady(ctx context.Context) {
 		}
 		return
 	}
-	i.logf("[ingest] PAIRING CODE for %s: %s", number, code)
+	i.logf("[ingest] PAIRING CODE for %s: %s", pairing.Masked(number), code)
 	i.d.Log("[ingest] On the phone: Linked devices > Link a device > Link with phone number instead")
 	if p := i.pair; p != nil {
 		now := i.d.Now()
 		i.later = append(i.later, func() { i.recordPair(i.d.Pairs.SetCode(ctx, p.ID, code, now)) })
 	}
+}
+
+// pairDone ends the dashboard's request as paired. Called with mu held.
+func (i *Ingestor) pairDone(ctx context.Context, p *pairing.Request, now int64) {
+	i.pair = nil
+	i.logf("[ingest] paired from the dashboard (requested by %s)", p.Actor)
+	i.later = append(i.later, func() { i.recordPair(i.d.Pairs.Finish(ctx, p.ID, pairing.StatusPaired, "", now)) })
 }
 
 // pairNumber is the number to pair with: the dashboard's request's, else
@@ -372,9 +384,7 @@ func (i *Ingestor) opened(ctx context.Context) {
 	i.pairingAttempts = 0
 	pn, lid := i.socket.Me()
 	if p := i.pair; p != nil {
-		i.pair = nil
-		i.logf("[ingest] paired from the dashboard (requested by %s)", p.Actor)
-		i.later = append(i.later, func() { i.recordPair(i.d.Pairs.Finish(ctx, p.ID, pairing.StatusPaired, "", now)) })
+		i.pairDone(ctx, p, now)
 	}
 	// Written once mu is released (unlock), so a store busy with a history
 	// blob never holds up Stop or the socket's state.
@@ -401,6 +411,11 @@ func (i *Ingestor) closed(ctx context.Context, ev SocketEvent) {
 	if reason, ok := ParkCodes[ev.Code]; ok {
 		i.park(ctx, reason)
 		return
+	}
+	if p := i.pair; p != nil && i.socket.Paired() {
+		// The phone linked: whatsmeow saved the device and asks for the restart
+		// (515) before any open. The request is done; the redial is a normal one.
+		i.pairDone(ctx, p, now)
 	}
 	if !i.socket.Paired() {
 		// The pairing never completed (code expired or nobody typed it).
@@ -564,7 +579,7 @@ func (i *Ingestor) RunPairs(ctx context.Context, ms int64) {
 // kode baru"), and parks again when it is cancelled or runs out of time.
 // Otherwise (open, reconnecting, parked for anything else) it reads nothing.
 func (i *Ingestor) PollPairs(ctx context.Context) {
-	if i.d.Pairs == nil {
+	if i.d.Pairs == nil || i.ctx.Err() != nil {
 		return
 	}
 	i.mu.Lock()
@@ -596,6 +611,13 @@ func (i *Ingestor) PollPairs(ctx context.Context) {
 		if req := i.take(ctx, now); req != nil {
 			i.startPair(req, "")
 		}
+	case now-i.swept.Load() >= SweepMs:
+		// Anything else (open, parked for another reason): a request nobody
+		// took still has its number cleared once it runs out.
+		i.swept.Store(now)
+		if _, err := i.d.Pairs.Current(ctx, now); err != nil {
+			i.logf("[ingest] could not read the pair request: %s", err)
+		}
 	}
 }
 
@@ -614,7 +636,7 @@ func (i *Ingestor) take(ctx context.Context, now int64) *pairing.Request {
 func (i *Ingestor) startPair(req *pairing.Request, replacing string) {
 	i.mu.Lock()
 	switch {
-	case i.state == "stopped":
+	case i.state == "stopped" || i.ctx.Err() != nil:
 		i.mu.Unlock()
 		return
 	case replacing == "" && (i.pair != nil || i.state != "parked" || !pairing.Relinkable("parked", &i.parkedReason)):

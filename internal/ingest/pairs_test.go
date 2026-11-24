@@ -272,3 +272,50 @@ func TestPairsWithoutAQueueKeepTheEnvPath(t *testing.T) {
 		t.Fatal("polled without a pair queue")
 	}
 }
+
+// whatsmeow saves the device when the phone links, then asks for a restart
+// (515) before any open; the redial must be an ordinary one, not a refusal.
+func TestPairsCompleteOnTheRestartAfterLinking(t *testing.T) {
+	h := parkedUnpaired(t)
+	h.request(dashPhone)
+	h.poll()
+	h.send(SocketEvent{Type: EventPairingReady})
+	h.last().paired = true
+	h.close(515)
+	if r := h.pairRow(); r.Status != pairing.StatusPaired || r.Phone != nil {
+		t.Fatalf("row after 515 %+v", r)
+	}
+	if len(h.timers) == 0 || h.timers[len(h.timers)-1].ms != 1_000 {
+		t.Fatalf("timers %v", h.timers)
+	}
+	h.ing.mu.Lock()
+	h.ing.d.NewSocket = func(emit func(SocketEvent)) (Socket, error) {
+		s := &fakeSocket{emit: emit, paired: true}
+		h.sockets = append(h.sockets, s)
+		return s, nil
+	}
+	h.ing.mu.Unlock()
+	h.timers[len(h.timers)-1].fn()
+	if h.state() != "connecting" || h.last().connected != 1 {
+		t.Fatalf("state %q after the redial", h.state())
+	}
+	h.send(SocketEvent{Type: EventOpen})
+	if h.state() != "open" {
+		t.Fatalf("state %q", h.state())
+	}
+	if strings.Contains(strings.Join(h.logs, "\n"), dashPhone) {
+		t.Error("the full number reached the log")
+	}
+}
+
+func TestPairsSweptWhileNotPairing(t *testing.T) {
+	h := newHarness(t, harnessOpts{pairs: true})
+	h.connect()
+	h.send(SocketEvent{Type: EventOpen})
+	h.request(dashPhone)
+	h.clock += pairing.RequestTTLMs
+	h.poll()
+	if r := h.pairRow(); r.Status != pairing.StatusExpired || r.Phone != nil {
+		t.Fatalf("row %+v", r)
+	}
+}

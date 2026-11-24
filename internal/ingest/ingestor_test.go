@@ -390,7 +390,7 @@ func TestIngestorPairingCodeOnceThenPark(t *testing.T) {
 	if got := h.sockets[0].codes; len(got) != 1 || got[0] != "6280000000001" {
 		t.Fatalf("codes %v", got)
 	}
-	if !strings.Contains(strings.Join(h.logs, "\n"), "[ingest] PAIRING CODE for 6280000000001: ABCD-EFGH") {
+	if !strings.Contains(strings.Join(h.logs, "\n"), "[ingest] PAIRING CODE for 62…0001: ABCD-EFGH") {
 		t.Errorf("logs %v", h.logs)
 	}
 	cleared := 0
