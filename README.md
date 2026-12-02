@@ -103,7 +103,8 @@ scope. That is the contract the dashboard and Claude rely on.
    It never exits, so the restart policy can't loop it. whatsmeow deletes its own device
    store on a logout, so a 401 needs a new pairing and nothing else.
 6. Downloads media per the account's policy (`all` at once, `on-demand` when first read,
-   `none`). A link the CDN no longer serves (403, 404 or 410) isn't retried: it waits for
+   `none`). Kinds listed in `policy.skip` (say `["video"]`) are never downloaded, even
+   when asked for: their rows keep only the facts, as with `none`. A link the CDN no longer serves (403, 404 or 410) isn't retried: it waits for
    the phone (rule 11), or becomes a placeholder when that's off or used up.
 7. Writes a heartbeat (the `health` table) every 10 minutes, never on start.
 8. Backfills history the way WhatsApp Web does when you scroll up: for each chat, newest

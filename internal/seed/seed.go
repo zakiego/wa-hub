@@ -167,7 +167,7 @@ func Run(ctx context.Context, o Options) (Counts, error) {
 	}
 	defer d.Close()
 	now := o.Now()
-	s := &seeder{ctx: ctx, st: store.New(d, a.Policy.Groups, a.Policy.Media), d: d, now: now, nowS: now / 1000, n: 200, accID: a.ID}
+	s := &seeder{ctx: ctx, st: store.New(d, a.Policy.Groups, a.Policy.Media).SkipKinds(a.Policy.Skip), d: d, now: now, nowS: now / 1000, n: 200, accID: a.ID}
 
 	// Waiting, oldest first in the queue.
 	pa := s.person()

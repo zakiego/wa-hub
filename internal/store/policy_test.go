@@ -60,6 +60,21 @@ func TestMediaNoneKeepsTheFacts(t *testing.T) {
 	eq(t, "error", db.Str(row, "error"), "not kept: the account's media policy is none")
 }
 
+// A skipped kind keeps only the facts, as none does, and the rest follow media.
+func TestMediaSkipKeepsTheFacts(t *testing.T) {
+	f := freshWith(t, "vorneo", true, "on-demand")
+	f.store.SkipKinds([]string{"video"})
+	f.live(
+		w.Video(w.DMPN(false), w.At("2026-11-13T02:00:00Z")),
+		w.Image(w.DMPN(false), "Foto", w.At("2026-11-13T02:01:00Z")),
+	)
+	video := f.get("SELECT status, source, error FROM media WHERE kind = 'video'")
+	eq(t, "video status", db.Str(video, "status"), "placeholder")
+	eq(t, "video source", video["source"], nil)
+	eq(t, "video error", db.Str(video, "error"), "not kept: the account's media policy skips video")
+	eq(t, "image status", db.Str(f.get("SELECT status FROM media WHERE kind = 'image'"), "status"), "deferred")
+}
+
 /* -------------------------------------------------------- replyState.test.ts */
 
 func i64(n int64) *int64 { return &n }
