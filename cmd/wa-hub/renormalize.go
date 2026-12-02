@@ -67,7 +67,7 @@ func runRenormalize(ctx context.Context, args []string, getenv func(string) stri
 		return 1
 	}
 	defer d.Close()
-	st := store.New(d, account.Policy.Groups, account.Policy.Media)
+	st := store.New(d, account.Policy.Groups, account.Policy.Media).SkipKinds(account.Policy.Skip)
 	res, err := st.RenormalizeUnsupported(ctx, apply)
 	if err != nil {
 		fmt.Fprintf(stderr, "renormalize stopped after %d rows: %v\n", len(res.Changed), err)

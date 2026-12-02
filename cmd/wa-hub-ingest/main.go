@@ -113,9 +113,9 @@ func run(ctx context.Context, e env) int {
 		return 1
 	}
 	defer d.Close()
-	st := store.New(d, policy.Groups, policy.Media)
+	st := store.New(d, policy.Groups, policy.Media).SkipKinds(policy.Skip)
 	objs := objects.For(getenv, account)
-	logf("[ingest:%s] database: %s; media: %s; media policy: %s; groups: %t", account.ID, d.Label(), objs.Label(), policy.Media, policy.Groups)
+	logf("[ingest:%s] database: %s; media: %s; media policy: %s; groups: %t; skip: %v", account.ID, d.Label(), objs.Label(), policy.Media, policy.Groups, policy.Skip)
 
 	newSocket := e.newSocket
 	if newSocket == nil {
@@ -140,7 +140,7 @@ func run(ctx context.Context, e env) int {
 	var ing *ingest.Ingestor
 	reuploadOn := getenv("WA_REUPLOAD") != "off"
 	media := ingest.NewMediaQueue(ingest.MediaOptions{
-		DB: d, Objects: objs, Account: account.ID, Reupload: reuploadOn, Now: nowMs,
+		DB: d, Objects: objs, Account: account.ID, Reupload: reuploadOn, Skip: policy.Skip, Now: nowMs,
 		Download: func(ctx context.Context, src []byte) ([]byte, error) { return ing.Download(ctx, src) },
 	})
 	var backfill *ingest.Backfill

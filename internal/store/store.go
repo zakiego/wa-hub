@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -58,6 +59,7 @@ type Store struct {
 	// (none).
 	groups bool
 	media  string
+	skip   []string
 	// mu replaces Node's promise queue: one entry point at a time.
 	mu sync.Mutex
 }
@@ -65,6 +67,13 @@ type Store struct {
 // New is a store on d with the account's policy.
 func New(d db.DB, groups bool, media string) *Store {
 	return &Store{db: d, account: d.Account(), groups: groups, media: media}
+}
+
+// SkipKinds makes the store keep only the facts of these media kinds, as
+// policy none does for every kind (the account's policy.skip).
+func (s *Store) SkipKinds(kinds []string) *Store {
+	s.skip = kinds
+	return s
 }
 
 // DB is the database the store writes.
@@ -519,7 +528,8 @@ func (t *tx) insertMessage(m *normalize.Message, mode string, now int64, rawID *
 // someone reads it, none keeps only the facts. It returns the media id when
 // the row is queued for download.
 func (t *tx) insertMedia(msgID int64, md *normalize.Media, mode string) (*int64, error) {
-	keep := t.s.media != "none"
+	skipped := slices.Contains(t.s.skip, md.Kind)
+	keep := t.s.media != "none" && !skipped
 	status := "placeholder"
 	switch {
 	case t.s.media == "all":
@@ -534,6 +544,8 @@ func (t *tx) insertMedia(msgID int64, md *normalize.Media, mode string) (*int64,
 	var source, errText any
 	if keep {
 		source = string(md.Source)
+	} else if skipped {
+		errText = "not kept: the account's media policy skips " + md.Kind
 	} else {
 		errText = "not kept: the account's media policy is none"
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	"github.com/zakiego/wa-hub/internal/db"
@@ -53,8 +54,12 @@ type MediaOptions struct {
 	MaxBytes int64 // 0 means DefaultMaxBytes
 	// Whether an expired link waits for the re-upload loop (true) or becomes a placeholder.
 	Reupload bool
-	Log      func(string)
-	Now      func() int64
+	// Media kinds never downloaded (the account's policy.skip). A row of one
+	// that reaches the queue anyway, asked for on demand or queued before the
+	// policy changed, becomes a placeholder.
+	Skip []string
+	Log  func(string)
+	Now  func() int64
 	// Sleep waits ms or until wake fires or ctx ends. Nil means a timer.
 	Sleep func(ctx context.Context, ms int64, wake <-chan struct{})
 }
@@ -98,6 +103,7 @@ func (q *MediaQueue) Wake() {
 
 type mediaRow struct {
 	id, priority, attempts, reuploadTries, sentAt int64
+	kind                                          string
 	mime, source                                  *string
 	bytes                                         *int64
 }
@@ -128,7 +134,7 @@ func (q *MediaQueue) next(ctx context.Context, now int64) (*mediaRow, error) {
 	}
 	return &mediaRow{
 		id: db.Int(r, "id"), priority: db.Int(r, "priority"), attempts: db.Int(r, "attempts"),
-		reuploadTries: db.Int(r, "reupload_tries"), sentAt: db.Int(r, "sent_at"),
+		reuploadTries: db.Int(r, "reupload_tries"), sentAt: db.Int(r, "sent_at"), kind: db.Str(r, "kind"),
 		mime: optStr(r, "mime"), source: optStr(r, "source"), bytes: optInt(r, "bytes"),
 	}, nil
 }
@@ -142,6 +148,9 @@ func (q *MediaQueue) RunOnce(ctx context.Context, now int64) (*int, error) {
 		return nil, err
 	}
 	p := int(row.priority)
+	if slices.Contains(q.o.Skip, row.kind) {
+		return &p, q.placeholder(ctx, row.id, "not kept: the account's media policy skips "+row.kind)
+	}
 	if q.o.Objects == nil {
 		return &p, q.fail(ctx, row, "the object store is not configured", now, true)
 	}

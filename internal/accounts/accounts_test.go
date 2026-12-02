@@ -98,6 +98,8 @@ func TestChecksPolicyValues(t *testing.T) {
 		{`{"id": "x", "policy": {"quietHours": {"from": 2}}}`, `quietHours.until must be a whole hour`},
 		{`{"id": "x", "policy": {"media": "some"}}`, `all, on-demand or none`},
 		{`{"id": "x", "policy": {"groups": "yes"}}`, `true or false`},
+		{`{"id": "x", "policy": {"skip": "video"}}`, `list of media kinds`},
+		{`{"id": "x", "policy": {"skip": ["videos"]}}`, `skip takes image, video, audio, document, sticker, not videos`},
 		{`{"id": "x", "policy": {"transcription": "english"}}`, `language code or null`},
 	}
 	for _, c := range cases {
@@ -112,6 +114,13 @@ func TestChecksPolicyValues(t *testing.T) {
 	a = mustParse(t, `{"id": "x", "policy": {"quietHours": {"from": "22", "until": "05"}}}`)
 	if a.Policy.QuietHours != (QuietHours{From: 22, Until: 5}) {
 		t.Errorf("quietHours = %+v", a.Policy.QuietHours)
+	}
+	a = mustParse(t, `{"id": "x", "policy": {"skip": ["video", "sticker", "video"]}}`)
+	if !reflect.DeepEqual(a.Policy.Skip, []string{"video", "sticker"}) {
+		t.Errorf("skip = %v", a.Policy.Skip)
+	}
+	if got := Of("x", func(a *Account) { a.Policy.Skip = []string{"video"} }); !reflect.DeepEqual(got.Policy.Skip, []string{"video"}) {
+		t.Errorf("Of skip = %v", got.Policy.Skip)
 	}
 	a = mustParse(t, `{"id": "x", "policy": null}`)
 	if !reflect.DeepEqual(a.Policy, DefaultPolicy) {
@@ -152,8 +161,11 @@ func TestShippedAccountsJSONParses(t *testing.T) {
 		t.Errorf("vorneo database/bucket = %s/%s", v.Database, v.Bucket)
 	}
 	p, err := r.Require("personal")
-	if p = mustAccount(t, p, err); p.Policy.Media != "on-demand" {
-		t.Errorf("personal media = %s", p.Policy.Media)
+	p = mustAccount(t, p, err)
+	for _, a := range []Account{v, p} {
+		if a.Policy.Media != "on-demand" || !reflect.DeepEqual(a.Policy.Skip, []string{"video"}) {
+			t.Errorf("%s media = %s, skip = %v", a.ID, a.Policy.Media, a.Policy.Skip)
+		}
 	}
 }
 

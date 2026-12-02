@@ -143,6 +143,20 @@ func Image(k Key, caption string, ts int64) Msg {
 	return Msg{Info: info(k, ts, DefaultPushName), Message: &waE2E.Message{ImageMessage: img}}
 }
 
+// Video is a 9 second clip.
+func Video(k Key, ts int64) Msg {
+	return Msg{Info: info(k, ts, DefaultPushName), Message: &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+		URL:           proto.String("https://mmg.whatsapp.net/v/t62.7161-24/fake.enc"),
+		Mimetype:      proto.String("video/mp4"),
+		Seconds:       proto.Uint32(9),
+		FileLength:    proto.Uint64(2_400_000),
+		MediaKey:      []byte{1, 2, 3, 4},
+		FileEncSHA256: []byte{5, 6, 7, 8},
+		FileSHA256:    []byte{9, 10, 11, 12},
+		DirectPath:    proto.String("/v/t62.7161-24/fake.enc"),
+	}}}
+}
+
 // Voice is a 14 second voice note.
 func Voice(k Key, ts int64) Msg {
 	return Msg{Info: info(k, ts, DefaultPushName), Message: &waE2E.Message{AudioMessage: &waE2E.AudioMessage{

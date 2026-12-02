@@ -5,7 +5,7 @@
 //
 //	{ "accounts": [
 //	    { "id": "vorneo", "label": "Vorneo", "database": "vorneo-wa", "bucket": "vorneo-wa" },
-//	    { "id": "personal", "label": "Personal", "policy": { "media": "on-demand" } }
+//	    { "id": "personal", "label": "Personal", "policy": { "media": "on-demand", "skip": ["video"] } }
 //	] }
 //
 // Anything left out takes DefaultPolicy, which copies what vorneo's wa-inbox
@@ -49,6 +49,9 @@ type Policy struct {
 	QuietHours QuietHours `json:"quietHours"`
 	// "all" downloads at once, "on-demand" when first read, "none" never.
 	Media string `json:"media"`
+	// Media kinds never downloaded, whatever Media says: their rows keep only
+	// the facts, like "none". Any of MediaKinds.
+	Skip []string `json:"skip,omitempty"`
 	// false drops group chats at ingest.
 	Groups bool `json:"groups"`
 	// Language for audio transcripts ("id", "en"), or nil for none.
@@ -71,6 +74,9 @@ const (
 	MediaOnDemand = "on-demand"
 	MediaNone     = "none"
 )
+
+// MediaKinds are the kinds normalize gives a media row, the values Skip takes.
+var MediaKinds = []string{"image", "video", "audio", "document", "sticker"}
 
 // DefaultPolicy copies what vorneo's wa-inbox did.
 var DefaultPolicy = Policy{
@@ -229,6 +235,23 @@ func parseValue(v any) (Account, error) {
 		media = s
 	}
 
+	var skip []string
+	if x, ok := field(p, "skip"); ok {
+		list, isList := x.([]any)
+		if !isList {
+			return Account{}, fmt.Errorf("%s: skip must be a list of media kinds", at)
+		}
+		for _, item := range list {
+			s, isStr := item.(string)
+			if !isStr || !slices.Contains(MediaKinds, s) {
+				return Account{}, fmt.Errorf("%s: skip takes %s, not %s", at, strings.Join(MediaKinds, ", "), jsString(item))
+			}
+			if !slices.Contains(skip, s) {
+				skip = append(skip, s)
+			}
+		}
+	}
+
 	groups := DefaultPolicy.Groups
 	if x, ok := field(p, "groups"); ok {
 		b, isBool := x.(bool)
@@ -262,6 +285,7 @@ func parseValue(v any) (Account, error) {
 			BusinessHours: BusinessHours{Open: open, Close: closeH},
 			QuietHours:    QuietHours{From: from, Until: until},
 			Media:         media,
+			Skip:          skip,
 			Groups:        groups,
 			Transcription: transcription,
 		},

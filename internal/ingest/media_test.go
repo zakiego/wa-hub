@@ -103,6 +103,24 @@ func cdnError(status int) error {
 
 /* ----------------------------------------------------- media queue (ingestor.test.ts) */
 
+// A skipped kind that reaches the queue (asked for on demand, or queued before
+// the policy changed) becomes a placeholder without a download.
+func TestMediaSkippedKindIsNeverDownloaded(t *testing.T) {
+	h := newMediaHarness(t, func([]byte) ([]byte, error) { return jpeg, nil }, false)
+	h.queue.o.Skip = []string{"video"}
+	h.live(w.Video(w.DMPN(false), w.At("2026-11-13T01:00:00Z")))
+	h.live(w.Image(w.DMPN(false), "", w.At("2026-11-13T01:01:00Z")))
+	h.runOnce(morning)
+	h.runOnce(morning)
+	rs := h.rows()
+	if db.Str(rs[0], "status") != "placeholder" || db.Str(rs[0], "error") != "not kept: the account's media policy skips video" || rs[0]["source"] != nil {
+		t.Errorf("video row %v", rs[0])
+	}
+	if db.Str(rs[1], "status") != "stored" || len(h.sources) != 1 || len(h.objects.puts) != 1 {
+		t.Errorf("image row %v, downloads %d, puts %d", rs[1], len(h.sources), len(h.objects.puts))
+	}
+}
+
 // Node: "stores bytes under their hash and drops the kept source"
 func TestMediaStoresBytesUnderTheirHash(t *testing.T) {
 	h := newMediaHarness(t, func([]byte) ([]byte, error) { return []byte{9, 9, 9}, nil }, false)
