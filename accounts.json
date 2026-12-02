@@ -1,6 +1,12 @@
 {
   "accounts": [
-    { "id": "vorneo", "label": "Vorneo", "database": "vorneo-wa", "bucket": "vorneo-wa" },
+    {
+      "id": "vorneo",
+      "label": "Vorneo",
+      "database": "vorneo-wa",
+      "bucket": "vorneo-wa",
+      "policy": { "media": "on-demand" }
+    },
     {
       "id": "personal",
       "label": "Personal",
