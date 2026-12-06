@@ -3,7 +3,7 @@ import { Menu, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem,
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { createResizableController, Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { CaretUpDownIcon, ChartLineUpIcon, CheckIcon, DesktopIcon, MagnifyingGlassIcon, MoonIcon, PulseIcon, SidebarSimpleIcon, SunIcon, TrayIcon } from "@phosphor-icons/react";
+import { CaretUpDownIcon, ChartLineUpIcon, CheckIcon, DesktopIcon, MagnifyingGlassIcon, MoonIcon, PlugsConnectedIcon, PulseIcon, SidebarSimpleIcon, SunIcon, TrayIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { compact, num } from "./lib/format.ts";
@@ -25,13 +25,16 @@ export const PAGES = [
   { view: "inbox", path: "", label: "Inbox", key: "i", icon: <TrayIcon />, Icon: TrayIcon },
   { view: "stats", path: "stats", label: "Statistik", key: "s", icon: <ChartLineUpIcon />, Icon: ChartLineUpIcon },
   { view: "status", path: "status", label: "Status", key: "t", icon: <PulseIcon />, Icon: PulseIcon },
+  { view: "connections", path: "connections", label: "Koneksi", key: "c", icon: <PlugsConnectedIcon />, Icon: PlugsConnectedIcon },
 ] as const;
+
+/** The page to stay on when the account changes. A chat belongs to its account, so the inbox opens on its list. */
+const pagePath = (route: Route) => (route.view === "stats" || route.view === "status" || route.view === "connections" ? route.view : "");
 
 function AccountSwitcher({ accounts, current, route, collapsed }: { accounts: Account[]; current: Account; route: Route; collapsed?: boolean }) {
   const go = (id: string | null) => {
     if (!id || id === current.id) return;
-    const view = route.view === "stats" ? "stats" : route.view === "status" ? "status" : "";
-    navigate(href(id, view));
+    navigate(href(id, pagePath(route)));
   };
   return (
     <Select value={current.id} onValueChange={(v) => go(v as string | null)} items={accounts.map((a) => ({ value: a.id, label: a.label }))}>
@@ -261,7 +264,7 @@ function BottomNav({ current, route, hidden }: { current: Account; route: Route;
       // Only one set of page links is on screen at a time, so agents see one "Status", not two.
       data-agent-hidden={hidden || undefined}
       className={clsx(
-        "grid shrink-0 grid-cols-3 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden",
+        "grid shrink-0 grid-cols-4 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden",
         route.view === "inbox" && route.chatId != null && "max-md:hidden",
       )}
     >
@@ -309,7 +312,7 @@ const THEME_SHORT: Record<Theme, string> = { system: "Sistem", light: "Terang", 
 /** Accounts and theme on a phone or tablet, where the sidebar that holds them is gone. */
 function AccountSheet({ open, onOpenChange, accounts, current, route }: { open: boolean; onOpenChange: (o: boolean) => void; accounts: Account[]; current: Account; route: Route }) {
   const theme = useTheme();
-  const view = route.view === "stats" ? "stats" : route.view === "status" ? "status" : "";
+  const view = pagePath(route);
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title="Akun">
       <ul className="flex flex-col gap-1 px-2">

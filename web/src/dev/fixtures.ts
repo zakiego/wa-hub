@@ -1,7 +1,7 @@
 // Dev only (break-ui): answers /app/api JSON from worst-case or empty data, or a
 // realistic account that the phone logged out ("parked"), instead of the server. Media URLs still hit the dev API, which has the seeded keys.
 import type { DevData } from "../lib/api.ts";
-import type { Account, Chat, Connections, PairRequest, PairState, ChatEvent, ExternalRef, Media, Message, Stats, Status, Thread } from "../lib/types.ts";
+import type { Account, AdvisorTurn, Chat, Connections, OutboxItem, PairRequest, PairState, ChatEvent, ExternalRef, Media, Message, Stats, Status, Thread } from "../lib/types.ts";
 
 export type { DevData };
 
@@ -132,8 +132,8 @@ function accounts(mode: DevData): { accounts: Account[]; now: number } {
   const base: Account = {
     id: "vorneo",
     label: "Vorneo",
-    policy: { timezone: "Asia/Makassar", media: "all", groups: true },
-    scopes: ["read", "triage"],
+    policy: { timezone: "Asia/Makassar", media: "all", groups: true, send: true, advisor: true },
+    scopes: ["read", "triage", "send"],
     health: { ok: true, socket: "open", socketAt: NOW - DAY, stale: false, heartbeatAt: NOW - MIN, lastEventAt: NOW - MIN },
     counts: mode === "empty" ? { unanswered: 0, snoozed: 0, all: 0 } : { unanswered: 12_345, snoozed: 1, all: 98_765 },
   };
@@ -203,11 +203,46 @@ function status(mode: DevData): Status {
   };
 }
 
+const LONG_DRAFT = "Selamat siang Bapak/Ibu, terima kasih sudah menghubungi kami. Untuk unit yang Bapak/Ibu tanyakan, ".repeat(6);
+
+// The worst an advisor thread gets: a long ask, drafts of every length, an unbroken string, many sources.
+const WORST_TURNS: AdvisorTurn[] = [
+  { role: "owner", text: "", auto: true, at: NOW - 5 * MIN },
+  {
+    role: "advisor",
+    at: NOW - 5 * MIN,
+    text: "Dia menanyakan status sertifikat dan KPR sebelum survei.",
+    looked: ["WhatsApp: Citra Landasan", "WhatsApp: SHM", "mcp-hub: recall__search_memories_with_a_very_long_tool_name_that_goes_on"],
+    replies: [
+      { label: "Jawab", text: "ok", note: "" },
+      { label: "Label yang sangat panjang sekali untuk sebuah draf balasan singkat", text: LONG_DRAFT, note: "Catatan yang panjang: pakai ini kalau status tanah dan KPR sudah pasti dan Bapak sudah konfirmasi ke bank soal plafon maksimal" },
+      { label: "", text: "https://vorneo.id/properti/rumah-dijual-di-banjarbaru-dengan-url-yang-sangat-panjang-tanpa-spasi-sama-sekali-untuk-menguji-pemotongan", note: "" },
+      { label: "Emoji", text: "siap pak 🙏🏽🏡✨", note: "santai" },
+    ],
+  },
+  { role: "owner", text: "Lebih sopan, dan tolong tambahkan bahwa harga masih bisa dinegosiasikan asalkan pembayaran tunai keras dalam dua minggu ke depan ya", at: NOW - 3 * MIN },
+  { role: "advisor", at: NOW - 3 * MIN, text: "Sudah saya buat lebih sopan.", replies: [{ label: "Sopan", text: "Baik Pak, harga masih bisa nego untuk tunai keras dalam dua minggu.", note: "" }] },
+];
+
+const WORST_OUTBOX: OutboxItem[] = [
+  { id: 1, chatId: 1, body: "Baik Pak, saya cek dulu ya", status: "sending", waMessageId: null, error: null, actor: "zaki@example.com", createdAt: NOW - 20_000, updatedAt: NOW - 20_000 },
+  { id: 2, chatId: 1, body: LONG_DRAFT, status: "failed", waMessageId: null, error: "not sent: WhatsApp was not connected within 2 minutes", actor: "zaki@example.com", createdAt: NOW - 10 * MIN, updatedAt: NOW - 8 * MIN },
+];
+
 function connections(mode: DevData): Connections {
   const mcpUrl = "https://wa-hub.zakiego.com/mcp";
-  if (mode === "empty") return { connections: [], mcpUrl };
+  if (mode === "empty") return { connections: [], keys: [], servers: [], mcpUrl, advisor: { on: false } };
   return {
     mcpUrl,
+    advisor: { on: true, model: "claude-opus-5-5" },
+    keys: [
+      { id: "k3x9a1b2c3d4", name: "palui", accounts: ["vorneo"], scopes: ["read", "send"], createdBy: "zaki@example.com", createdAt: NOW - 3 * DAY, lastUsedAt: NOW - 2 * MIN },
+      { id: "k000000000000", name: "worker-dengan-nama-yang-panjang-sekali-untuk-menguji-pemotongan-baris", accounts: ["*"], scopes: ["read"], createdBy: "someone.with.a.really.long.address@subdomain.example.com", createdAt: NOW - 400 * DAY, lastUsedAt: null },
+    ],
+    servers: [
+      { name: "mcp-hub", url: "https://mcp-hub.zakiego.com/mcp", hasAuth: true, enabled: true, allowWrite: false, createdBy: "zaki@example.com", createdAt: NOW - DAY },
+      { name: "server-dengan-nama-panjang-sekali", url: "https://a-very-long-subdomain.for-a-self-hosted-server.example.com/some/deep/path/to/the/mcp/endpoint", hasAuth: false, enabled: false, allowWrite: true, createdBy: "zaki@example.com", createdAt: NOW - 9 * DAY },
+    ],
     connections: [
       { id: "g1", client: "Claude", email: "zaki@example.com", host: "claude.ai", accounts: ["vorneo", "personal"], scopes: ["read"], createdAt: NOW - DAY, lastUsedAt: NOW - 3 * MIN },
       { id: "g2", client: "Visual Studio Code Insiders MCP Client for a Very Long Workspace Name", email: "someone.with.a.really.long.address@subdomain.example.com", host: "vscode.dev", accounts: ["vorneo", "personal", "toko-bangunan-sumber-rejeki-banjarbaru", "akun-keempat-dengan-nama-panjang"], scopes: ["read"], createdAt: NOW - 40 * DAY, lastUsedAt: null },
@@ -243,7 +278,16 @@ export function answer(mode: DevData, path: string, init?: RequestInit): unknown
   const empty = mode === "empty";
   if (p === "/accounts") return accounts(mode);
   if (p === "/connections") return connections(mode);
-  if (p.startsWith("/connections/") && method === "DELETE") return { ok: true };
+  if (p.startsWith("/connections/") || p.startsWith("/keys/") || p.startsWith("/servers/")) return { ok: true };
+  if (p === "/keys") return { key: {}, token: "wah_k3x9a1b2c3d4_Zm9yLWRlbW8tb25seS1ub3QtYS1yZWFsLWtleS0xMjM0NTY3OA" };
+  if (p === "/servers") return { ok: true, tools: 429, readOnly: 212 };
+  if (/\/outbox$/.test(p)) return { messages: empty ? [] : WORST_OUTBOX, now: NOW };
+  if (/\/messages$/.test(p)) {
+    const sent = JSON.parse(String(init?.body ?? "{}")) as { body: string };
+    return { message: { ...WORST_OUTBOX[0]!, id: Date.now(), body: sent.body, status: "queued", createdAt: Date.now(), updatedAt: Date.now() } };
+  }
+  if (/\/advisor\/style$/.test(p)) return { style: null };
+  if (/\/advisor$/.test(p)) return method === "GET" ? { turns: empty ? [] : WORST_TURNS, style: null, model: "claude-opus-5-5" } : { ok: true };
   if (/\/chats$/.test(p)) {
     const tab = url.searchParams.get("tab") ?? "all";
     const chats = empty ? [] : tab === "snoozed" ? WORST_CHATS.filter((c) => c.state === "snoozed") : tab === "unanswered" ? WORST_CHATS.filter((c) => c.needsReply && c.state === "open") : WORST_CHATS;

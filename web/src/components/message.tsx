@@ -1,9 +1,9 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { ArrowUUpLeftIcon, CaretDownIcon, InfoIcon, MapPinIcon } from "@phosphor-icons/react";
+import { ArrowUUpLeftIcon, CaretDownIcon, ClockIcon, InfoIcon, MapPinIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
 import { Fragment, memo } from "react";
 import { time, typeLabel } from "../lib/format.ts";
-import type { Media, Message } from "../lib/types.ts";
+import type { Media, Message, OutboxItem } from "../lib/types.ts";
 import { Tip } from "../ui/popups.tsx";
 import { MediaBlock } from "./media.tsx";
 
@@ -48,7 +48,7 @@ type BubbleProps = {
   onMedia: (messageId: number, media: Media) => void;
 };
 
-export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, first, last, theirName, target, onMedia }: BubbleProps) {
+export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, first, theirName, target, onMedia }: BubbleProps) {
   const out = m.direction === "out";
   const stored = m.media?.status === "stored" && !!m.media.objectKey;
   // A photo, video, sticker or file fills the bubble; a notice ("queued", "expired") reads as text.
@@ -61,8 +61,8 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
     <span
       className={clsx(
         "flex items-center gap-1 text-2xs leading-none whitespace-nowrap tabular-nums",
-        history ? "text-subtle" : "absolute right-2.5",
-        !history && (overImage ? "right-2! bottom-2 rounded-full bg-black/50 px-1.5 py-1 text-white" : "bottom-2 text-subtle"),
+        history ? "text-bubble-meta" : "absolute right-2.5",
+        !history && (overImage ? "right-2! bottom-2 rounded-full bg-black/50 px-1.5 py-1 text-white" : "bottom-2 text-bubble-meta"),
       )}
     >
       {m.revokedAt && (
@@ -77,13 +77,13 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
   );
   return (
     // Bubbles in a run keep a visible gap past their 1px ring; a new run gets 2x that or more.
-    <div id={`m${m.id}`} className={clsx("flex scroll-mt-20 flex-col", out ? "items-end" : "items-start", first ? "mt-4" : "mt-1.5")}>
+    <div id={`m${m.id}`} className={clsx("flex scroll-mt-20 flex-col px-2", out ? "items-end" : "items-start", first ? "mt-3" : "mt-1.5")}>
       <div
         className={clsx(
-          "relative flex max-w-[min(85%,34rem)] min-w-0 flex-col gap-1 rounded-[14px] px-3 pt-1.5 pb-1.5 text-base leading-[1.45] text-text md:max-w-[min(75%,34rem)]",
-          out ? "bg-bubble-out" : "bg-elevated shadow-[0_0_0_1px_var(--line)]",
-          // Joined edges of a run go square-ish, so a run reads as one block.
-          out ? [!first && "rounded-tr-[5px]", !last && "rounded-br-[5px]"] : [!first && "rounded-tl-[5px]", !last && "rounded-bl-[5px]"],
+          "bubble-shadow relative flex max-w-[min(85%,34rem)] min-w-0 flex-col gap-1 rounded-lg px-2.5 pt-1.5 pb-1.5 text-base leading-[1.45] text-text md:max-w-[min(75%,34rem)]",
+          out ? "bg-bubble-out" : "bg-bubble-in",
+          // The first of a run carries the tail, on a square corner.
+          first && (out ? "tail-out rounded-tr-none" : "tail-in rounded-tl-none"),
           mediaOnly && "p-1",
           target && "outline-2 outline-offset-2 outline-brand",
         )}
@@ -147,3 +147,47 @@ export const Bubble = memo(function Bubble({ m, account, chatId, tz, group, firs
     </div>
   );
 });
+
+/** A text on its way out: the same bubble as a sent one, with a clock until WhatsApp takes it, or why it didn't go. */
+export function PendingBubble({ item, tz, first, onRetry, onDismiss }: { item: OutboxItem; tz: string; first: boolean; onRetry: () => void; onDismiss: () => void }) {
+  const failed = item.status === "failed";
+  return (
+    <div className={clsx("rise-in flex flex-col items-end px-2", first ? "mt-3" : "mt-1.5")}>
+      <div
+        className={clsx(
+          "bubble-shadow relative flex max-w-[min(85%,34rem)] min-w-0 flex-col rounded-lg bg-bubble-out px-2.5 py-1.5 text-base leading-[1.45] text-text md:max-w-[min(75%,34rem)]",
+          first && "tail-out rounded-tr-none",
+          !failed && "opacity-80",
+        )}
+      >
+        <p className="px-0.5 break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {item.body}
+          <span aria-hidden="true" className="inline-block w-14" />
+        </p>
+        <span className="absolute right-2.5 bottom-2 flex items-center gap-1 text-2xs leading-none whitespace-nowrap text-bubble-meta tabular-nums">
+          <time dateTime={new Date(item.createdAt).toISOString()}>{time(item.createdAt, tz)}</time>
+          {failed ? <WarningCircleIcon aria-label="Gagal terkirim" weight="fill" className="size-3.5 text-bad" /> : <ClockIcon aria-label="Mengirim" className="size-3" />}
+        </span>
+      </div>
+      {failed && item.uncertain && (
+        <p className="mt-1 flex max-w-[min(85%,34rem)] flex-wrap items-center justify-end gap-x-2 text-xs text-warn-text">
+          <span className="text-pretty">Mungkin terkirim. Cek di WhatsApp</span>
+          <button type="button" onClick={onDismiss} className="cursor-default rounded text-subtle underline-offset-2 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-brand">
+            Tutup
+          </button>
+        </p>
+      )}
+      {failed && !item.uncertain && (
+        <p className="mt-1 flex max-w-[min(85%,34rem)] flex-wrap items-center justify-end gap-x-2 text-xs text-bad-text">
+          <span className="text-pretty">Tidak terkirim</span>
+          <button type="button" onClick={onRetry} className="cursor-default rounded font-medium text-link underline-offset-2 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-brand">
+            Kirim lagi
+          </button>
+          <button type="button" onClick={onDismiss} className="cursor-default rounded text-subtle underline-offset-2 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-brand">
+            Buang
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}

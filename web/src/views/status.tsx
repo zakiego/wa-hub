@@ -9,7 +9,6 @@ import { Button } from "../ui/button.tsx";
 import { Empty, Skeleton } from "../ui/misc.tsx";
 import { PageHeader } from "../ui/page.tsx";
 import { statusPath } from "../lib/paths.ts";
-import { McpSection } from "../components/connections.tsx";
 import { Relink } from "../components/relink.tsx";
 
 const SOCKET: Record<string, string> = {
@@ -207,7 +206,6 @@ export function StatusView({ account }: { account: Account }) {
             </dl>
           </Section>
 
-          <McpSection tz={tz} frame={(children) => <Section title="MCP">{children}</Section>} />
         </div>
       </div>
     </>

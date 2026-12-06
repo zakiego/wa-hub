@@ -1,7 +1,7 @@
 import { CloudSlashIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { lazy, Suspense, useEffect } from "react";
 import { useResource } from "./lib/api.ts";
-import { loadInbox, loadStats, loadStatus, warm, warmCode } from "./lib/paths.ts";
+import { loadConnections, loadInbox, loadStats, loadStatus, warm, warmCode } from "./lib/paths.ts";
 import { href, navigate, parseRoute, useLocation } from "./lib/router.ts";
 import type { AccountList } from "./lib/types.ts";
 import { Shell } from "./shell.tsx";
@@ -11,13 +11,14 @@ import { Empty, PageBoundary, Skeleton } from "./ui/misc.tsx";
 const InboxView = lazy(() => loadInbox().then((m) => ({ default: m.InboxView })));
 const StatsView = lazy(() => loadStats().then((m) => ({ default: m.StatsView })));
 const StatusView = lazy(() => loadStatus().then((m) => ({ default: m.StatusView })));
+const ConnectionsView = lazy(() => loadConnections().then((m) => ({ default: m.ConnectionsView })));
 
 // The first page's code loads alongside the accounts request, not after it.
 if (typeof location !== "undefined") {
   const first = parseRoute(location.pathname);
   if (first.view === "inbox" || first.view === "home") warmCode("inbox");
   if (first.view === "inbox" && first.chatId != null) warmCode("chat");
-  if (first.view === "stats" || first.view === "status") warmCode(first.view);
+  if (first.view === "stats" || first.view === "status" || first.view === "connections") warmCode(first.view);
 }
 
 export function App() {
@@ -77,6 +78,7 @@ export function App() {
           {route.view === "inbox" && <InboxView key={current.id} account={current} chatId={route.chatId} params={params} onChanged={refreshCounts} />}
           {route.view === "stats" && <StatsView key={current.id} account={current} params={params} />}
           {route.view === "status" && <StatusView key={current.id} account={current} />}
+          {route.view === "connections" && <ConnectionsView key={current.id} account={current} params={params} />}
         </Suspense>
       </PageBoundary>
     </Shell>
