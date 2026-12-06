@@ -53,6 +53,7 @@ secret's file is missing, and Workers AI is optional, so it's an env var instead
 | `lumbung-token-vorneo` | `app`, `ingest-vorneo` | the `wa-hub-vorneo` token from step 1 |
 | `lumbung-token-personal` | `app`, `ingest-personal` | the `wa-hub-personal` token |
 | `tokens.json` | `app` | wa-hub's own bearer tokens, hashed (ADR 0004) |
+| `advisor-key` | `app` | the model gateway's key for the reply advisor (ADR 0009). An empty file keeps the advisor off |
 | `lumbung-admin-token` | none, read by `scripts/pre-deploy.sh` on the host | optional: the `wa-hub-pre-deploy` token, to prune old snapshots |
 
 ```bash
@@ -61,6 +62,7 @@ umask 077
 pbpaste | tr -d '\n' > ~/.secrets/wa-hub/lumbung-token-vorneo     # after copying the token
 pbpaste | tr -d '\n' > ~/.secrets/wa-hub/lumbung-token-personal
 echo '{"tokens":[]}' > ~/.secrets/wa-hub/tokens.json
+: > ~/.secrets/wa-hub/advisor-key                                   # or paste a Simpang key into it
 ```
 
 Mint a wa-hub token once the image exists (after step 4). It prints the token once:
