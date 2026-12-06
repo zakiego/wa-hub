@@ -25,7 +25,8 @@
         },
         "scopes": [
           "read",
-          "triage"
+          "triage",
+          "send"
         ],
         "health": {
           "ok": true,

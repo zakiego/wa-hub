@@ -401,6 +401,21 @@ func (s *Store) RevokeGrant(ctx context.Context, id string, now int64) (bool, er
 	return n == 1, tx.Commit()
 }
 
+// SetGrantScopes replaces the scopes of a grant in force. It takes effect on
+// the grant's next request: Verify reads the grant each time.
+func (s *Store) SetGrantScopes(ctx context.Context, id string, scopes []string) (bool, error) {
+	b, err := json.Marshal(scopes)
+	if err != nil {
+		return false, err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE grants SET scopes = ? WHERE id = ? AND revoked_at IS NULL`, string(b), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 func (s *Store) touchGrant(ctx context.Context, id string, now int64) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE grants SET last_used_at = ? WHERE id = ?`, now, id)
 	return err

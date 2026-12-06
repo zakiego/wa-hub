@@ -1,5 +1,6 @@
 // Package tokens is wa-hub's own bearer tokens (ADR 0004). A token reads a
-// list of accounts, and may also triage them (notes, state, external refs).
+// list of accounts, and may also triage them (notes, state, external refs)
+// or send text messages from them (ADR 0009). A new token only reads.
 // They are stored hashed in a JSON file, a Docker secret on the mini, re-read
 // when it changes, so minting and revoking need no restart.
 //
@@ -33,6 +34,9 @@ import (
 const (
 	ScopeRead   = "read"
 	ScopeTriage = "triage"
+	// ScopeSend lets the holder queue text messages for WhatsApp to send. Never
+	// given by default: a person turns it on for one key or one connection.
+	ScopeSend = "send"
 )
 
 // Record is one token as the file keeps it: never the token itself.
