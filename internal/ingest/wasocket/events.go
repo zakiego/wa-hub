@@ -128,11 +128,8 @@ func (s *socket) message(evt *events.Message) {
 	if in.IsFromMe {
 		alt = in.RecipientAlt
 	}
-	if in.Chat.Server == types.HiddenUserServer && alt.IsEmpty() && s.cli.Store.LIDs != nil {
-		pn, err := s.cli.Store.LIDs.GetPNForLID(s.ctx, in.Chat.ToNonAD())
-		if err == nil && !pn.IsEmpty() {
-			s.archive(event.KindLIDMapping, event.LIDMapping{LID: in.Chat.ToNonAD().String(), PN: pn.String()}, false)
-		}
+	if alt.IsEmpty() {
+		s.mapLID(in.Chat)
 	}
 	m := evt.RawMessage
 	if m == nil {
@@ -144,6 +141,18 @@ func (s *socket) message(evt *events.Message) {
 		return
 	}
 	s.emit(ingest.SocketEvent{Type: ingest.EventArchive, Kind: event.KindMessage, Payload: b})
+}
+
+// mapLID archives the phone number whatsmeow knows for a LID chat, as a
+// wm.lid_mapping. Nothing for any other chat, or a LID it has no number for.
+func (s *socket) mapLID(chat types.JID) {
+	if chat.Server != types.HiddenUserServer || s.cli.Store.LIDs == nil {
+		return
+	}
+	pn, err := s.cli.Store.LIDs.GetPNForLID(s.ctx, chat.ToNonAD())
+	if err == nil && !pn.IsEmpty() {
+		s.archive(event.KindLIDMapping, event.LIDMapping{LID: chat.ToNonAD().String(), PN: pn.String()}, false)
+	}
 }
 
 // history archives one history blob, split into parts that fit one row.

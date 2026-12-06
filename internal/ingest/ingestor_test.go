@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,8 @@ type fakeSocket struct {
 	pictureFn func(jid string) (string, error)
 	download  func(source []byte) ([]byte, error)
 	reupload  func(source []byte) ([]byte, error)
+	sendFn    func(chat, body string) (string, error)
+	texts     [][2]string
 	dialErr   error
 	pairErr   error
 }
@@ -44,8 +47,10 @@ func (s *fakeSocket) Connect(context.Context) error {
 	s.connected++
 	return s.dialErr
 }
-func (s *fakeSocket) Close()               { s.mu.Lock(); defer s.mu.Unlock(); s.closed++ }
-func (s *fakeSocket) Me() (string, string) { return "6280000000001:7@s.whatsapp.net", "190000000000001:7@lid" }
+func (s *fakeSocket) Close() { s.mu.Lock(); defer s.mu.Unlock(); s.closed++ }
+func (s *fakeSocket) Me() (string, string) {
+	return "6280000000001:7@s.whatsapp.net", "190000000000001:7@lid"
+}
 func (s *fakeSocket) PairCode(_ context.Context, phone string) (string, error) {
 	s.codes = append(s.codes, phone)
 	if s.pairErr != nil {
@@ -76,6 +81,17 @@ func (s *fakeSocket) RequestReupload(_ context.Context, src []byte) ([]byte, err
 		return nil, errors.New("no reupload")
 	}
 	return s.reupload(src)
+}
+func (s *fakeSocket) SendText(_ context.Context, chat, body string) (string, error) {
+	s.mu.Lock()
+	s.texts = append(s.texts, [2]string{chat, body})
+	n := len(s.texts)
+	fn := s.sendFn
+	s.mu.Unlock()
+	if fn != nil {
+		return fn(chat, body)
+	}
+	return fmt.Sprintf("3EB0SENT%04d", n), nil
 }
 
 type timer struct {

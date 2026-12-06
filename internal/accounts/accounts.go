@@ -56,6 +56,12 @@ type Policy struct {
 	Groups bool `json:"groups"`
 	// Language for audio transcripts ("id", "en"), or nil for none.
 	Transcription *string `json:"transcription"`
+	// true lets the account send text messages a person or a client with the
+	// send scope wrote (ADR 0009). Off unless set.
+	Send bool `json:"send,omitempty"`
+	// true lets the dashboard's reply advisor read this account's messages
+	// and hand them to the model (ADR 0009). Off unless set.
+	Advisor bool `json:"advisor,omitempty"`
 }
 
 type Account struct {
@@ -270,6 +276,15 @@ func parseValue(v any) (Account, error) {
 		transcription = &s
 	}
 
+	send, err := boolField(p, "send", at)
+	if err != nil {
+		return Account{}, err
+	}
+	advisor, err := boolField(p, "advisor", at)
+	if err != nil {
+		return Account{}, err
+	}
+
 	label := id
 	if x, ok := field(r, "label"); ok {
 		label = jsString(x)
@@ -288,8 +303,23 @@ func parseValue(v any) (Account, error) {
 			Skip:          skip,
 			Groups:        groups,
 			Transcription: transcription,
+			Send:          send,
+			Advisor:       advisor,
 		},
 	}, nil
+}
+
+// boolField is an optional true or false under policy, false when absent.
+func boolField(p map[string]any, name, at string) (bool, error) {
+	x, ok := field(p, name)
+	if !ok {
+		return false, nil
+	}
+	b, isBool := x.(bool)
+	if !isBool {
+		return false, fmt.Errorf("%s: %s must be true or false", at, name)
+	}
+	return b, nil
 }
 
 // ParseRegistry reads { "accounts": [...] }.

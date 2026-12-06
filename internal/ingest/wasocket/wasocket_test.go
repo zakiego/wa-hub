@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waMmsRetry"
@@ -366,5 +367,68 @@ func TestLoggerLevelsAndCut(t *testing.T) {
 	sub := l.Sub("client").(*logger).Sub("socket").(*logger)
 	if sub.module != "client/socket" || !strings.Contains(sub.module, "/") {
 		t.Errorf("module %q", sub.module)
+	}
+}
+
+// New (ADR 0009): a sent text is archived as the account's own message, with
+// the id and time WhatsApp answered, since whatsmeow reports no event for it.
+func TestSendTextArchivesWhatItSent(t *testing.T) {
+	s, k := newTestSocket(t)
+	var to types.JID
+	var body string
+	s.sendText = func(_ context.Context, j types.JID, m *waE2E.Message) (whatsmeow.SendResponse, error) {
+		to, body = j, m.GetConversation()
+		return whatsmeow.SendResponse{ID: "3EB0SENT", Timestamp: time.UnixMilli(testClock + 2_000), Sender: jid(t, "6280000000001:7@s.whatsapp.net")}, nil
+	}
+	id, err := s.SendText(context.Background(), "6280000000555@s.whatsapp.net", "Siap, kak")
+	if err != nil || id != "3EB0SENT" {
+		t.Fatalf("%q %v", id, err)
+	}
+	if to.String() != "6280000000555@s.whatsapp.net" || body != "Siap, kak" {
+		t.Fatalf("sent %q to %s", body, to)
+	}
+	evs := k.take()
+	if len(evs) != 1 || evs[0].Type != ingest.EventArchive || evs[0].Kind != event.KindMessage {
+		t.Fatalf("events %+v", evs)
+	}
+	info, msg, err := event.DecodeMessage(evs[0].Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := normalize.Live(info, msg, testClock).Message
+	if m == nil {
+		t.Fatal("the archived event is no message")
+	}
+	if !m.FromMe || m.WaMessageID != "3EB0SENT" || m.Type != "text" || m.SentAt != testClock+2_000 {
+		t.Fatalf("archived %+v", m)
+	}
+}
+
+func TestSendTextRefusesWhatIsNotAChat(t *testing.T) {
+	s, k := newTestSocket(t)
+	s.sendText = func(context.Context, types.JID, *waE2E.Message) (whatsmeow.SendResponse, error) {
+		t.Fatal("asked WhatsApp")
+		return whatsmeow.SendResponse{}, nil
+	}
+	for _, to := range []string{"status@broadcast", "120363000000000000@newsletter", "not a jid@@"} {
+		if _, err := s.SendText(context.Background(), to, "x"); err == nil {
+			t.Errorf("%s: sent", to)
+		}
+	}
+	if evs := k.take(); len(evs) != 0 {
+		t.Fatalf("archived %+v", evs)
+	}
+}
+
+func TestAFailedSendArchivesNothing(t *testing.T) {
+	s, k := newTestSocket(t)
+	s.sendText = func(context.Context, types.JID, *waE2E.Message) (whatsmeow.SendResponse, error) {
+		return whatsmeow.SendResponse{}, errors.New("not connected")
+	}
+	if _, err := s.SendText(context.Background(), "6280000000555@s.whatsapp.net", "x"); err == nil {
+		t.Fatal("no error")
+	}
+	if evs := k.take(); len(evs) != 0 {
+		t.Fatalf("archived %+v", evs)
 	}
 }

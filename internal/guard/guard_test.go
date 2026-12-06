@@ -22,8 +22,9 @@ var clientImports = map[string]bool{
 }
 
 // Method names that write to WhatsApp. None may appear as a selector in any
-// non-test file. The history request (SendPeerMessage) and the media retry
-// receipt go to the account's own phone and are not on this list.
+// non-test file, but for the exceptions in allowedIn. The history request
+// (SendPeerMessage) and the media retry receipt go to the account's own
+// phone and are not on this list.
 var bannedSelectors = []string{
 	"SendMessage", "SendFBMessage", "SendPresence", "SendChatPresence",
 	"SubscribePresence", "MarkRead", "SetForceActiveDeliveryReceipts",
@@ -36,6 +37,13 @@ var bannedSelectors = []string{
 	"SetDisappearingTimer", "SetDefaultDisappearingTimer", "RejectCall",
 	"FollowNewsletter", "UnfollowNewsletter", "NewsletterSendReaction",
 	"NewsletterMarkViewed", "SetPassive", "DeleteMedia",
+}
+
+// The one write wa-hub makes to a person (ADR 0009): a plain text someone
+// asked for, sent from this one package. Its own guard test holds it to one
+// call site.
+var allowedIn = map[string]string{
+	"SendMessage": "internal/ingest/wasocket/",
 }
 
 // Directories that hold no Go code of ours.
@@ -129,6 +137,9 @@ func TestNoWriteMethodNames(t *testing.T) {
 		}
 		ast.Inspect(f.file, func(n ast.Node) bool {
 			if sel, ok := n.(*ast.SelectorExpr); ok && banned[sel.Sel.Name] {
+				if dir, ok := allowedIn[sel.Sel.Name]; ok && strings.HasPrefix(f.rel, dir) {
+					return true
+				}
 				t.Errorf("%s uses .%s, a WhatsApp write method", f.rel, sel.Sel.Name)
 			}
 			return true

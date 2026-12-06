@@ -1,6 +1,8 @@
-// Command wa-hub-ingest is one ingest container: one read-only whatsmeow
-// socket on one account's number (ADR 0003), writing into that account's
-// Lumbung database and bucket (ADR 0002). Port of src/ingest/main.ts.
+// Command wa-hub-ingest is one ingest container: one whatsmeow socket on one
+// account's number (ADR 0003), writing into that account's Lumbung database
+// and bucket (ADR 0002). It reads everything and sends only the texts the
+// app queued for it, on accounts whose policy allows sending (ADR 0009).
+// Port of src/ingest/main.ts.
 //
 // Env:
 //
@@ -16,6 +18,7 @@
 //	WA_BACKFILL         "off" stops asking the phone for older history
 //	WA_AVATARS          "off" stops looking up profile photos
 //	WA_REUPLOAD         "off" stops asking the phone to re-upload expired media
+//	WA_SEND             "off" stops sending queued texts, whatever the policy says
 //	LOG_LEVEL           whatsmeow's level, default warn
 package main
 
@@ -171,7 +174,14 @@ func run(ctx context.Context, e env) int {
 		})
 	}
 	pairPoll := getenv("WA_PAIR_POLL") != "off"
-	logf("[ingest] backfill: %s; avatars: %s; reupload: %s; dashboard pairing: %s", onOff(backfill != nil), onOff(avatars != nil), onOff(reupload != nil), onOff(pairPoll))
+	var sender *ingest.Outbox
+	if policy.Send && getenv("WA_SEND") != "off" {
+		sender = ingest.NewOutbox(ingest.OutboxOptions{
+			DB: d, Account: account.ID, Now: nowMs,
+			Request: func() ingest.SendRequest { return ing.SendRequest() },
+		})
+	}
+	logf("[ingest] backfill: %s; avatars: %s; reupload: %s; dashboard pairing: %s; sending: %s", onOff(backfill != nil), onOff(avatars != nil), onOff(reupload != nil), onOff(pairPoll), onOff(sender != nil))
 
 	quiet := &historyQuiet{db: d, complete: st.HistoryComplete, now: nowMs, afterFunc: afterFunc, log: logf}
 	deps := ingest.Deps{
@@ -207,6 +217,9 @@ func run(ctx context.Context, e env) int {
 	}
 	if reupload != nil {
 		start(reupload.Run)
+	}
+	if sender != nil {
+		start(sender.Run)
 	}
 	// Polls only while parked for a reason a pairing fixes, or while pairing.
 	start(func(ctx context.Context) { ing.RunPairs(ctx, pairing.PollMs) })
