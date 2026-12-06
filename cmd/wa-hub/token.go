@@ -21,7 +21,7 @@ func init() {
 	}
 }
 
-const tokenUsage = "usage: wa-hub token mint --name N --accounts a,b [--triage] | list | revoke <id>  [--file F]"
+const tokenUsage = "usage: wa-hub token mint --name N --accounts a,b [--triage] [--send] | list | revoke <id>  [--file F]"
 
 // runToken mints, lists and revokes wa-hub tokens (ADR 0004) in the token
 // file the app reads. The app re-reads the file on change, so nothing needs a
@@ -87,6 +87,9 @@ func runToken(args []string, getenv func(string) string, now func() int64, stdou
 		scopes := []string{tokens.ScopeRead}
 		if slices.Contains(args, "--triage") {
 			scopes = append(scopes, tokens.ScopeTriage)
+		}
+		if slices.Contains(args, "--send") {
+			scopes = append(scopes, tokens.ScopeSend)
 		}
 		token, rec := tokens.Mint(name, accts, scopes, now())
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {

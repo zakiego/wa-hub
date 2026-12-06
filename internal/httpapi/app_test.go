@@ -595,7 +595,8 @@ func TestDevIdentityOnlyWithoutAccess(t *testing.T) {
 	}
 	r := serve(dev, "GET", "/app/api/accounts", nil, "")
 	want(t, "dev", r.status, 200)
-	want(t, "scopes", r.arr("accounts")[0].(map[string]any)["scopes"], []any{"read", "triage"})
+	// The person at the dashboard may send too (ADR 0009); the account's policy decides whether anything goes.
+	want(t, "scopes", r.arr("accounts")[0].(map[string]any)["scopes"], []any{"read", "triage", "send"})
 	k := newAccess(t, nil)
 	if _, err := New(Options{Accounts: []AccountCtx{h.v}, Tokens: tokens.Memory(nil), Access: k.verifier, DevIdentity: "dev@local", Now: func() int64 { return NOW }}); err == nil || !strings.Contains(err.Error(), "dev only") {
 		t.Fatalf("both: %v", err)

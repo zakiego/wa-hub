@@ -60,7 +60,7 @@ Each phase ends with tests green and an atomic Conventional Commit per logical c
 
 ## Not in scope
 
-Sending messages, replying, or any write to WhatsApp. Contact sync to other apps. OAuth for claude.ai web (later phase). A shared component package with vorneo.
+Sending messages, replying, or any write to WhatsApp (since added, text only: ADR 0009). Contact sync to other apps. OAuth for claude.ai web (later phase). A shared component package with vorneo.
 
 ## Risks
 

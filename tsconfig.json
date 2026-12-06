@@ -1,0 +1,8 @@
+{
+  // Only for tools that read the import alias from the repo root, like the shadcn CLI. tsc uses web/tsconfig.json.
+  "files": [],
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": { "@/*": ["./web/src/*"] }
+  }
+}

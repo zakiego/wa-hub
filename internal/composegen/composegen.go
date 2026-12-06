@@ -58,6 +58,9 @@ services:
       ACCESS_EMAILS: ${ACCESS_EMAILS:-}
       CF_AI_ACCOUNT_ID: ${CF_AI_ACCOUNT_ID:-}
       CF_AI_TOKEN: ${CF_AI_TOKEN:-}
+      # The reply advisor (ADR 0009). Its key is the secret advisor-key.
+      ADVISOR_BASE_URL: ${ADVISOR_BASE_URL:-}
+      ADVISOR_MODEL: ${ADVISOR_MODEL:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     secrets:
@@ -65,7 +68,9 @@ services:
       - lumbung-token-{{.ID}}
 {{- end}}
       - wa-hub-tokens
+      - advisor-key
     # oauth.db: MCP clients signed in through the consent page, and their tokens.
+    # hub.db: API keys, the advisor's MCP servers, threads and learned style.
     volumes:
       - app-data:/data
     healthcheck:
@@ -77,7 +82,7 @@ services:
     mem_limit: 256m
     logging: *logging
 {{range .Ingests}}
-  # The read-only WhatsApp socket for {{.ID}}. It parks instead of exiting, so
+  # The WhatsApp socket for {{.ID}}. It parks instead of exiting, so
   # the restart policy only matters after a crash or a reboot. Its volume holds
   # only whatsmeow.db, the pairing; the archive is in Lumbung.
   ingest-{{.ID}}:
@@ -115,6 +120,8 @@ secrets:
 {{- end}}
   wa-hub-tokens:
     file: ${HOME}/.secrets/wa-hub/tokens.json
+  advisor-key:
+    file: ${HOME}/.secrets/wa-hub/advisor-key
 
 # Docker names these wa-hub_<account>, and the app's wa-hub_app-data.
 volumes:

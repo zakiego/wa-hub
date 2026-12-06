@@ -27,8 +27,10 @@ var allowed = map[string]bool{
 	"SendPeerMessage":         true,
 	"BuildHistorySyncRequest": true,
 	"SendMediaRetryReceipt":   true,
-	"GetProfilePictureInfo":   true,
-	"DownloadMediaWithPath":   true,
+	// The one send to a person: a text someone asked for (ADR 0009).
+	"SendMessage":           true,
+	"GetProfilePictureInfo": true,
+	"DownloadMediaWithPath": true,
 }
 
 type use struct {
@@ -101,7 +103,7 @@ func TestOnlyAllowedClientMethods(t *testing.T) {
 // Node: "asks the phone for a media re-upload in one place only"
 // (test/ingestor.test.ts:341-350), for both sends.
 func TestEachSendAppearsOnceInItsRequest(t *testing.T) {
-	want := map[string]string{"SendPeerMessage": "RequestHistory", "SendMediaRetryReceipt": "RequestReupload"}
+	want := map[string]string{"SendPeerMessage": "RequestHistory", "SendMediaRetryReceipt": "RequestReupload", "SendMessage": "SendText"}
 	seen := map[string][]string{}
 	for _, u := range uses(t) {
 		if _, ok := want[u.name]; ok {

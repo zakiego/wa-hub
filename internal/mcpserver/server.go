@@ -1,8 +1,13 @@
 // Package mcpserver is wa-hub over MCP (streamable HTTP at /mcp,
 // stateless): read-only tools over the accounts a token may read. The same
-// bearer tokens as /v1 (ADR 0004). No tool writes: not to WhatsApp, not to
-// triage state. Every tool but list_accounts takes account. Ported from
-// src/mcp/server.ts; tool names, arguments and text output are unchanged.
+// bearer tokens as /v1 (ADR 0004). Every tool but list_accounts takes
+// account. Ported from src/mcp/server.ts; the read tools' names, arguments
+// and text output are unchanged.
+//
+// Read-only by default (ADR 0009): a caller sees send_message only when a
+// person gave its key or connection the send scope, on an account whose
+// policy allows sending. Without it the tool isn't listed and can't be
+// called. No tool writes triage state.
 //
 // Results are capped like Lumbung's MCP: a row limit per call and about
 // 64 KB of text. When a result is cut it says so and says how to get the
@@ -24,6 +29,7 @@ import (
 	"github.com/zakiego/wa-hub/internal/accounts"
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/objects"
+	"github.com/zakiego/wa-hub/internal/outbox"
 	"github.com/zakiego/wa-hub/internal/queries"
 	"github.com/zakiego/wa-hub/internal/reader"
 	"github.com/zakiego/wa-hub/internal/stats"
@@ -89,7 +95,8 @@ func newServer(o Options, p *tokens.Principal) *mcp.Server {
 			Title:       t.title,
 			Description: t.desc,
 			InputSchema: schema(t.params),
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: boolp(false), IdempotentHint: t.idempotent, OpenWorldHint: boolp(false)},
+			// A write tool reaches people outside wa-hub, and can't be taken back.
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: !t.write, DestructiveHint: boolp(false), IdempotentHint: t.idempotent, OpenWorldHint: boolp(t.write)},
 		}
 		srv.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args, err := parse(req.Params.Arguments, t.params)
@@ -110,7 +117,9 @@ type tool struct {
 	name, title, desc string
 	params            []param
 	idempotent        bool
-	run               func(ctx context.Context, args map[string]any) (*mcp.CallToolResult, error)
+	// write marks a tool that changes something outside wa-hub.
+	write bool
+	run   func(ctx context.Context, args map[string]any) (*mcp.CallToolResult, error)
 }
 
 var accountParam = param{name: "account", kind: "string", min: f(1), max: f(32), desc: `Account id from list_accounts, e.g. "vorneo"`}
@@ -126,7 +135,55 @@ func (s *server) open(id string) (*Account, *mcp.CallToolResult) {
 
 func (s *server) now() int64 { return s.o.Now() }
 
+// canSend says whether the caller may send from account id.
+func (s *server) canSend(id string) bool {
+	a := s.byID[id]
+	return a != nil && a.Account.Policy.Send && s.p.Can(id, tokens.ScopeSend)
+}
+
 func (s *server) tools() []tool {
+	list := s.readTools()
+	for id := range s.byID {
+		if s.canSend(id) {
+			return append(list, tool{
+				name: "send_message", title: "Send a WhatsApp message", write: true,
+				desc: "Send one plain text message to a chat, from the account's own WhatsApp number. It goes to a real person and can't be taken back, so send only what the user asked you to send, worded as they approved. The message is queued and sent within seconds; get_chat shows it once it's out. Only accounts with sending on take it.",
+				params: []param{
+					accountParam,
+					{name: "chat_id", kind: "integer", positive: true, desc: "The [chat <id>] from list_chats or search_messages"},
+					{name: "text", kind: "string", min: f(1), max: f(outbox.MaxBody), desc: "The message, exactly as it should be sent"},
+				},
+				run: s.sendText,
+			})
+		}
+	}
+	return list
+}
+
+func (s *server) sendText(ctx context.Context, args map[string]any) (*mcp.CallToolResult, error) {
+	id := str(args, "account")
+	a, bad := s.open(id)
+	if bad != nil {
+		return bad, nil
+	}
+	if !s.canSend(id) {
+		return failResult(`Sending is off for account "` + id + `", or this connection may only read it.`), nil
+	}
+	chat, err := queries.GetChat(ctx, a.DB, id, integer(args, "chat_id"))
+	if err != nil {
+		return nil, err
+	}
+	if chat == nil {
+		return failResult(fmt.Sprintf("No chat %d in account %q.", integer(args, "chat_id"), id)), nil
+	}
+	it, err := outbox.Enqueue(ctx, a.DB, id, chat.ID, str(args, "text"), "mcp:"+s.p.Name, s.now())
+	if err != nil {
+		return failResult("Not queued: " + err.Error()), nil
+	}
+	return textResult(fmt.Sprintf("Queued as outbox %d for chat %d. It is sent within seconds while WhatsApp is connected, and dropped unsent after 2 minutes if it isn't. Read the chat again to confirm.", it.ID, chat.ID)), nil
+}
+
+func (s *server) readTools() []tool {
 	return []tool{
 		{
 			name: "list_accounts", title: "List WhatsApp accounts", idempotent: true,

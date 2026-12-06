@@ -255,4 +255,24 @@ var Migrations = [][]string{
       updated_at      INTEGER NOT NULL
     )`,
 	},
+	// Sending (ADR 0009, internal/outbox): the app queues a text a person or a
+	// client with the send scope wrote, the account's ingest takes it, sends it
+	// once and records how it went. A row is never sent twice: one the ingest
+	// was sending when it stopped ends as failed.
+	{
+		`CREATE TABLE outbox (
+      id            INTEGER PRIMARY KEY,
+      account_id    TEXT NOT NULL,
+      chat_id       INTEGER NOT NULL REFERENCES chats (id),
+      body          TEXT NOT NULL,
+      status        TEXT NOT NULL,          -- queued|sending|sent|failed
+      wa_message_id TEXT,                   -- the id WhatsApp gave, once sent
+      error         TEXT,
+      actor         TEXT NOT NULL,          -- who asked: an email, or a token's x-actor
+      created_at    INTEGER NOT NULL,
+      updated_at    INTEGER NOT NULL
+    )`,
+		`CREATE INDEX outbox_queue ON outbox (account_id, status, id)`,
+		`CREATE INDEX outbox_chat ON outbox (chat_id, id)`,
+	},
 }

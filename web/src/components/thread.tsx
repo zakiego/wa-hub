@@ -1,20 +1,91 @@
 import { Button as BaseButton } from "@ui-sdk/react/button";
-import { ArrowDownIcon, ArrowLeftIcon, LockSimpleIcon, SidebarSimpleIcon, WarningCircleIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, useResource } from "../lib/api.ts";
+import { toast } from "@ui-sdk/react/toast";
+import { ArrowDownIcon, ArrowLeftIcon, InfoIcon, LightbulbIcon, SidebarSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { api, post, useResource } from "../lib/api.ts";
 import { THREAD_PAGE, threadPath } from "../lib/paths.ts";
 import { chatName, dayLabel, dayOf, waMe, waNumber } from "../lib/format.ts";
 import { useMediaQuery, useStoredFlag } from "../lib/hooks.ts";
 import { linkClick, navigate } from "../lib/router.ts";
-import type { Chat, ChatEvent, ExternalRef, Media, Message, Thread as ThreadData } from "../lib/types.ts";
+import type { Chat, ChatEvent, ExternalRef, Media, Message, Outbox, OutboxItem, Thread as ThreadData } from "../lib/types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { ChatAvatar, Empty, Skeleton, ThreadSkeleton } from "../ui/misc.tsx";
-import { ChatInfo, InfoBody, InfoHeader, infoTitle } from "./info.tsx";
+import { Panel } from "../ui/popups.tsx";
+import { Composer, ReadOnlyFooter, type ComposerHandle } from "./composer.tsx";
+import { InfoBody, infoTitle } from "./info.tsx";
 import { Spinner } from "./media.tsx";
-import { Bubble, SystemLine } from "./message.tsx";
+import { Bubble, PendingBubble, SystemLine } from "./message.tsx";
 import { TriageActions } from "./triage.tsx";
 
 const PAGE = THREAD_PAGE;
+
+// The advisor brings the AI SDK and a markdown renderer: loaded when its panel first opens.
+const AdvisorBody = lazy(() => import("./advisor.tsx").then((m) => ({ default: m.AdvisorBody })));
+
+type Side = "advisor" | "info";
+
+function readSide(advisor: boolean): Side {
+  try {
+    const v = localStorage.getItem("wa-hub:side");
+    if (v === "info" || (v === "advisor" && advisor)) return v;
+  } catch {
+    // Private mode: the default below.
+  }
+  return advisor ? "advisor" : "info";
+}
+
+
+/** The panel beside a chat: reply drafts and the chat's info, one tab each. Docked on wide screens, a drawer otherwise. */
+function SidePanel({
+  side,
+  onSide,
+  onClose,
+  advisor,
+  info,
+  chat,
+}: {
+  side: Side;
+  onSide: (s: Side) => void;
+  onClose: () => void;
+  advisor: React.ReactNode | null;
+  info: React.ReactNode;
+  chat: Chat | null;
+}) {
+  return (
+    <Tabs value={advisor ? side : "info"} onValueChange={(v) => v && onSide(v as Side)} className="min-h-0 flex-1 gap-0">
+      <header className="box-content flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline pt-[env(safe-area-inset-top)] pr-2 pl-4 max-sm:gap-1 max-sm:pl-1.5">
+        {advisor ? (
+          <TabsList variant="line" aria-label="Panel chat" className="flex-1 justify-start gap-3 max-sm:order-last max-sm:pl-1">
+            <TabsTrigger value="advisor" className="flex-none">
+              <LightbulbIcon />
+              Saran
+            </TabsTrigger>
+            <TabsTrigger value="info" className="flex-none">
+              <InfoIcon />
+              Info
+            </TabsTrigger>
+          </TabsList>
+        ) : (
+          <h2 className="flex-1 text-sm font-[590] text-strong max-sm:text-xl">{chat ? infoTitle(chat) : "Info chat"}</h2>
+        )}
+        {/* On a phone the panel is a whole page, so it closes with a back arrow on the left. */}
+        <IconButton aria-label="Tutup panel" onClick={onClose} className="max-sm:order-first max-sm:size-10 max-sm:[&_svg]:size-5">
+          <ArrowLeftIcon className="sm:hidden" />
+          <XIcon className="max-sm:hidden" />
+        </IconButton>
+      </header>
+      {advisor && (
+        <TabsContent value="advisor" className="flex min-h-0 flex-col">
+          {advisor}
+        </TabsContent>
+      )}
+      <TabsContent value="info" className="flex min-h-0 flex-col">
+        {info}
+      </TabsContent>
+    </Tabs>
+  );
+}
 
 export function ThreadView({
   account,
@@ -25,9 +96,15 @@ export function ThreadView({
   newestHref,
   onChanged,
   onAdvance,
+  canSend = false,
+  advisor = false,
 }: {
   account: string;
   tz: string;
+  /** The account may send texts (its policy and this identity's scope). */
+  canSend?: boolean;
+  /** The reply advisor is on for the account. */
+  advisor?: boolean;
   chatId: number;
   around: number | null;
   backHref: string;
@@ -53,8 +130,37 @@ export function ThreadView({
     if (wide) setDrawer(false);
   }, [wide]);
   const [docked, setDocked] = useStoredFlag("wa-hub:info", true);
-  const infoOpen = wide ? docked : drawer;
-  const toggleInfo = () => (wide ? setDocked(!docked) : setDrawer(!drawer));
+  const [side, setSideState] = useState<Side>(() => readSide(advisor));
+  const setSide = (s: Side) => {
+    setSideState(s);
+    try {
+      localStorage.setItem("wa-hub:side", s);
+    } catch {
+      // Private mode: the choice lasts for this page only.
+    }
+  };
+  const panelOpen = wide ? docked : drawer;
+  const setPanel = (open: boolean) => (wide ? setDocked(open) : setDrawer(open));
+  const togglePanel = () => setPanel(!panelOpen);
+  /** Opens the panel on a tab; pressed again on that tab, it closes. */
+  const show = (s: Side) => {
+    if (panelOpen && side === s) return setPanel(false);
+    setSide(s);
+    setPanel(true);
+  };
+  const composer = useRef<ComposerHandle>(null);
+  const useDraft = (text: string) => {
+    if (!canSend) {
+      void navigator.clipboard.writeText(text).then(
+        () => toast("Draf tersalin. Tempel di WhatsApp"),
+        () => toast.error("Tidak bisa menyalin"),
+      );
+      return;
+    }
+    composer.current?.fill(text);
+    // Below the docked width the panel covers the chat: step aside so the draft can be read and sent.
+    if (!wide) setDrawer(false);
+  };
   const [now, setNow] = useState(() => first.data?.now ?? Date.now());
   const scroller = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -151,37 +257,86 @@ export function ThreadView({
   }, [hasOlder, older, loadOlder]);
 
   // New messages land while the chat is open: check the newest page now and then.
+  const refreshTail = useCallback(async () => {
+    try {
+      const page = await api<ThreadData>(`/accounts/${account}/chats/${chatId}?limit=20`);
+      setChat(page.chat);
+      setNow(page.now);
+      setMessages((have) => {
+        const byId = new Map(have.map((m) => [m.id, m]));
+        let added = false;
+        for (const m of page.messages) {
+          if (!byId.has(m.id)) added = true;
+          byId.set(m.id, m);
+        }
+        if (!added) return have.map((m) => byId.get(m.id) ?? m);
+        return [...byId.values()].sort((a, b) => a.sentAt - b.sentAt || a.id - b.id);
+      });
+    } catch {
+      // The next tick tries again; the banner is for the first load.
+    }
+  }, [account, chatId]);
   useEffect(() => {
-    if (hasNewer || !chat) return;
-    const t = setInterval(async () => {
-      if (document.visibilityState !== "visible") return;
-      try {
-        const page = await api<ThreadData>(`/accounts/${account}/chats/${chatId}?limit=20`);
-        setChat(page.chat);
-        setNow(page.now);
-        setMessages((have) => {
-          const byId = new Map(have.map((m) => [m.id, m]));
-          let added = false;
-          for (const m of page.messages) {
-            if (!byId.has(m.id)) added = true;
-            byId.set(m.id, m);
-          }
-          if (!added) return have.map((m) => byId.get(m.id) ?? m);
-          return [...byId.values()].sort((a, b) => a.sentAt - b.sentAt || a.id - b.id);
-        });
-      } catch {
-        // The next tick tries again; the banner is for the first load.
-      }
+    if (hasNewer || !hasChat) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void refreshTail();
     }, 30_000);
     return () => clearInterval(t);
-  }, [account, chatId, chat, hasNewer]);
+  }, [hasChat, hasNewer, refreshTail]);
+
+  // Texts on their way out. While one is in flight the outbox is asked every second or so; once it's sent, the thread's
+  // tail is read again so the real message takes the pending bubble's place.
+  const [outbox, setOutbox] = useState<OutboxItem[]>([]);
+  const [dropped, setDropped] = useState<number[]>([]);
+  const inFlight = outbox.some((o) => o.status === "queued" || o.status === "sending");
+  const loadOutbox = useCallback(async () => {
+    try {
+      const out = await api<Outbox>(`/accounts/${account}/chats/${chatId}/outbox`);
+      setOutbox((have) => {
+        if (out.messages.some((o) => o.status === "sent" && have.find((h) => h.id === o.id)?.status !== "sent")) void refreshTail();
+        // A poll that left before a send was queued doesn't know it yet: keep it.
+        const known = new Set(out.messages.map((o) => o.id));
+        const newer = have.filter((h) => !known.has(h.id) && h.createdAt >= out.now - 5_000 && (h.status === "queued" || h.status === "sending"));
+        return [...out.messages, ...newer];
+      });
+    } catch {
+      // Asked again on the next tick.
+    }
+  }, [account, chatId, refreshTail]);
+  useEffect(() => {
+    if (!canSend) return;
+    void loadOutbox();
+  }, [canSend, loadOutbox]);
+  useEffect(() => {
+    if (!inFlight) return;
+    const t = setInterval(() => void loadOutbox(), 1_200);
+    return () => clearInterval(t);
+  }, [inFlight, loadOutbox]);
+
+  const send = useCallback(
+    async (text: string) => {
+      setAtBottom(true);
+      try {
+        const out = await post<{ message: OutboxItem }>(`/accounts/${account}/chats/${chatId}/messages`, { body: text });
+        onChanged();
+        // On a search hit's page the newest messages aren't loaded: open them, and the
+        // pending bubble comes with the outbox the new page reads.
+        if (hasNewer) return navigate(newestHref, { replace: true });
+        setOutbox((have) => [...have.filter((o) => o.id !== out.message.id), out.message]);
+      } catch (e) {
+        composer.current?.fill(text);
+        toast.error((e as Error).message);
+      }
+    },
+    [account, chatId, hasNewer, newestHref, onChanged],
+  );
 
   useLayoutEffect(() => {
     const box = scroller.current;
     if (box && atBottom && landed.current && !hasNewer) box.scrollTop = box.scrollHeight;
     // Only a new tail should pull the view down, not older pages above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages.at(-1)?.id]);
+  }, [messages.at(-1)?.id, outbox.length]);
 
   const onMedia = useCallback((messageId: number, media: Media) => {
     setMessages((have) => have.map((m) => (m.id === messageId ? { ...m, media } : m)));
@@ -218,6 +373,33 @@ export function ThreadView({
     void api<ThreadData>(`/accounts/${account}/chats/${chatId}?limit=1`).then((d) => setEvents(d.events), () => {});
   };
   const infoProps = chat ? { account, chat, events, refs, tz, now, onEvents: setEvents, onRefs: setRefs } : null;
+  // A sent text shows as pending until its real message is in the thread.
+  const arrived = new Set(messages.map((m) => m.waMessageId));
+  const pending = outbox.filter((o) => !dropped.includes(o.id) && !(o.status === "sent" && o.waMessageId && arrived.has(o.waMessageId)));
+  const info = infoProps ? (
+    <InfoBody {...infoProps} />
+  ) : (
+    <div aria-hidden="true" className="flex flex-col gap-3 px-4 pt-5">
+      <Skeleton className="w-40" />
+      <Skeleton className="w-28" />
+    </div>
+  );
+  const panel = (
+    <SidePanel
+      side={side}
+      onSide={setSide}
+      onClose={() => setPanel(false)}
+      chat={chat}
+      info={info}
+      advisor={
+        advisor && chat ? (
+          <Suspense fallback={<Spinner label="Memuat saran" />}>
+            <AdvisorBody key={chatId} account={account} chatId={chatId} onUse={useDraft} />
+          </Suspense>
+        ) : null
+      }
+    />
+  );
 
   return (
     <div className="flex min-h-0 flex-1 bg-surface">
@@ -228,7 +410,7 @@ export function ThreadView({
           </IconButton>
           {chat ? (
             <BaseButton
-              onClick={toggleInfo}
+              onClick={() => show("info")}
               aria-label={`Info ${name}`}
               className="flex min-w-0 flex-1 cursor-default items-center gap-2.5 rounded-lg py-1 pr-2 pl-1 text-left outline-none active:bg-tint focus-visible:outline-2 focus-visible:outline-brand md:-ml-1 md:flex-initial md:active:bg-transparent"
             >
@@ -252,7 +434,7 @@ export function ThreadView({
             <div className="ml-auto flex shrink-0 items-center gap-2 md:gap-1.5">
               <TriageActions account={account} chat={chat} tz={tz} onChat={onChat} onAdvance={onAdvance} />
               <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line max-sm:hidden" />
-              <IconButton aria-label="Info chat" aria-expanded={infoOpen} onClick={toggleInfo} className="max-sm:hidden aria-expanded:bg-tint aria-expanded:text-text">
+              <IconButton aria-label={advisor ? "Panel samping" : "Info chat"} aria-expanded={panelOpen} onClick={togglePanel} className="max-sm:hidden aria-expanded:bg-tint aria-expanded:text-text">
                 <SidebarSimpleIcon className="-scale-x-100" />
               </IconButton>
             </div>
@@ -266,7 +448,7 @@ export function ThreadView({
             setAtBottom(b.scrollHeight - b.scrollTop - b.clientHeight < 120);
           }}
           tabIndex={-1}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 outline-none md:px-6 md:pb-5"
+          className="wallpaper min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 outline-none md:px-5 md:pb-4"
         >
           {!chat ? (
             <ThreadSkeleton />
@@ -279,9 +461,9 @@ export function ThreadView({
                     Gagal memuat. Coba lagi
                   </Button>
                 )}
-                {!hasOlder && messages.length > 0 && <p className="text-xs text-subtle">Awal percakapan yang tersimpan</p>}
+                {!hasOlder && messages.length > 0 && <p className="bubble-shadow rounded-lg bg-bubble-in px-2.5 py-1 text-xs text-subtle">Awal percakapan yang tersimpan</p>}
               </div>
-              {messages.length === 0 && <p className="py-10 text-center text-sm text-subtle">Belum ada pesan</p>}
+              {messages.length === 0 && pending.length === 0 && <p className="py-10 text-center text-sm text-subtle">Belum ada pesan</p>}
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
                 const next = messages[i + 1];
@@ -289,7 +471,7 @@ export function ThreadView({
                 return (
                   <Fragment key={m.id}>
                     {header && (
-                      <p className="sticky top-2 z-10 mx-auto my-4 flex h-6 w-fit items-center rounded-full bg-surface/85 px-2.5 text-xs font-medium text-subtle shadow-[0_0_0_1px_var(--line)] backdrop-blur-sm">
+                      <p className="bubble-shadow sticky top-2 z-10 mx-auto my-3 flex h-6 w-fit items-center rounded-lg bg-bubble-in px-2.5 text-xs font-medium text-subtle">
                         {dayLabel(m.sentAt, now, tz)}
                       </p>
                     )}
@@ -312,6 +494,20 @@ export function ThreadView({
                   </Fragment>
                 );
               })}
+              {!hasNewer &&
+                pending.map((o, i) => (
+                  <PendingBubble
+                    key={o.id}
+                    item={o}
+                    tz={tz}
+                    first={i === 0 ? messages.at(-1)?.direction !== "out" : false}
+                    onRetry={() => {
+                      setDropped((d) => [...d, o.id]);
+                      void send(o.body);
+                    }}
+                    onDismiss={() => setDropped((d) => [...d, o.id])}
+                  />
+                ))}
             </div>
           )}
         </div>
@@ -320,7 +516,7 @@ export function ThreadView({
           <IconButton
             variant="secondary"
             aria-label="Ke pesan terbaru"
-            className="fade-in absolute right-4 bottom-14 z-20 rounded-full shadow-lg max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-md:size-10"
+            className="fade-in absolute right-4 bottom-[4.5rem] z-20 rounded-full shadow-lg max-md:bottom-[calc(4.75rem+env(safe-area-inset-bottom))] max-md:size-10"
             onClick={() => {
               if (hasNewer) navigate(newestHref, { replace: true });
               else scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
@@ -330,35 +526,24 @@ export function ThreadView({
           </IconButton>
         )}
 
-        {/* Read only: replying happens in WhatsApp, so the footer says so and hands over in one tap. */}
-        <footer className="flex min-h-11 shrink-0 items-center gap-2 border-t border-hairline px-4 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] max-md:min-h-14 max-md:pt-2 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <LockSimpleIcon aria-hidden="true" className="size-3.5 shrink-0 text-placeholder" />
-          <p className="min-w-0 flex-1 text-xs text-subtle">Hanya baca</p>
-          {link && (
-            <Button size="md" render={<a href={link} target="_blank" rel="noreferrer noopener" />}>
-              <WhatsappLogoIcon aria-hidden="true" />
-              Balas di WhatsApp
-            </Button>
-          )}
-        </footer>
+        {chat &&
+          (canSend ? (
+            <Composer ref={composer} key={chatId} account={account} chatId={chatId} onSend={(text) => void send(text)} onAdvise={advisor ? () => show("advisor") : undefined} advising={advisor && panelOpen && side === "advisor"} />
+          ) : (
+            <ReadOnlyFooter link={link} />
+          ))}
       </div>
 
       {wide && docked && (
-        <aside aria-label={infoProps ? infoTitle(infoProps.chat) : "Info chat"} className="flex w-[300px] shrink-0 flex-col border-l border-hairline">
-          {infoProps ? (
-            <>
-              <InfoHeader chat={infoProps.chat} onClose={() => setDocked(false)} />
-              <InfoBody {...infoProps} />
-            </>
-          ) : (
-            <div aria-hidden="true" className="flex flex-col gap-3 px-4 pt-[70px]">
-              <Skeleton className="w-40" />
-              <Skeleton className="w-28" />
-            </div>
-          )}
+        <aside aria-label={advisor || !chat ? "Panel chat" : infoTitle(chat)} className="flex w-[340px] shrink-0 flex-col border-l border-hairline">
+          {panel}
         </aside>
       )}
-      {infoProps && !wide && <ChatInfo open={drawer} onOpenChange={setDrawer} {...infoProps} />}
+      {!wide && (
+        <Panel open={drawer} onOpenChange={setDrawer} title={advisor || !chat ? "Panel chat" : infoTitle(chat)} className="sm:w-[min(23rem,100vw)]!">
+          {panel}
+        </Panel>
+      )}
     </div>
   );
 }

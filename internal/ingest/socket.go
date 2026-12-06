@@ -7,9 +7,10 @@ import (
 )
 
 // Socket is the seam between the loops and WhatsApp. internal/ingest/wasocket
-// implements it over whatsmeow; every test drives a fake. Nothing behind it
-// sends anything to a person: the only requests out are history and media
-// re-upload from the account's own phone and read-only profile photo lookups.
+// implements it over whatsmeow; every test drives a fake. The one thing
+// behind it that reaches a person is SendText (ADR 0009). The other requests
+// out are history and media re-upload from the account's own phone and
+// read-only profile photo lookups.
 type Socket interface {
 	// Paired reports whether the device store holds a device id.
 	Paired() bool
@@ -29,6 +30,9 @@ type Socket interface {
 	// RequestReupload asks the phone to upload expired media again and waits
 	// for its answer; fresh is the source with the new path.
 	RequestReupload(ctx context.Context, source []byte) (fresh []byte, err error)
+	// SendText sends one plain text to a chat and archives it as the
+	// account's own message. id is what WhatsApp calls it.
+	SendText(ctx context.Context, chatJID, body string) (id string, err error)
 }
 
 // Socket event types.

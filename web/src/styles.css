@@ -1,7 +1,21 @@
 @layer ui-sdk;
 
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 @import "@fontsource-variable/inter";
+
+/* Tailwind's dark: follows the theme the app picked (data-theme), and the system's when it picked none. */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+}
 
 /* Linear's palette: neutrals do the work, one indigo for focus and selection, status hues in small marks. */
 :root {
@@ -31,7 +45,15 @@
   --warn: light-dark(#e8730c, #fc7840);
   --warn-text: light-dark(#a8530a, #f2a368);
   --mark: light-dark(oklch(85% 0.15 75 / 0.5), oklch(70% 0.15 75 / 0.4));
-  --bubble-out: light-dark(#f0f0f2, #1c1d20);
+  /* The thread wears WhatsApp's look: a quiet wallpaper, green for what you sent and for Send. */
+  --thread: light-dark(#f1ede7, #0b0c0d);
+  --thread-dot: light-dark(rgb(60 45 20 / 0.07), rgb(255 255 255 / 0.035));
+  --bubble-out: light-dark(#d9fdd3, #134d37);
+  --bubble-in: light-dark(#fff, #1f2123);
+  --bubble-meta: light-dark(#5f6b66, #9fb3aa);
+  --send: light-dark(#178a4f, #21c063);
+  --send-hover: light-dark(#127a45, #2bd06f);
+  --on-send: light-dark(#fff, #06140c);
   --scrim: light-dark(rgb(245 245 246 / 0.8), rgb(0 0 0 / 0.75));
   /* Sheets and side panels cover most of a phone screen, so the page behind dims instead of washing out. */
   --sheet-scrim: light-dark(rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.6));
@@ -41,6 +63,12 @@
   --chart-in: light-dark(#5e6ad2, #7b83eb);
   --chart-out: light-dark(#b8890f, #deb949);
   --chart-new: light-dark(#26a69a, #26b5ce);
+  /* The few raw names shadcn's components read beside their color utilities. */
+  --primary: var(--brand);
+  --secondary: var(--tint);
+  --muted: var(--tint);
+  --foreground: var(--text);
+  --radius: 0.5rem;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -95,10 +123,35 @@
   --color-bad-text: var(--bad-text);
   --color-warn: var(--warn);
   --color-warn-text: var(--warn-text);
+  --color-thread: var(--thread);
   --color-bubble-out: var(--bubble-out);
+  --color-bubble-in: var(--bubble-in);
+  --color-bubble-meta: var(--bubble-meta);
+  --color-send: var(--send);
+  --color-send-hover: var(--send-hover);
+  --color-on-send: var(--on-send);
   --color-chart-in: var(--chart-in);
   --color-chart-out: var(--chart-out);
   --color-chart-new: var(--chart-new);
+  /* shadcn's roles, pointed at the tokens above, so its components wear this app's palette. */
+  --color-background: var(--base);
+  --color-foreground: var(--text);
+  --color-card: var(--elevated);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--control);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--brand);
+  --color-primary-foreground: #fff;
+  --color-secondary: var(--tint);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--tint);
+  --color-muted-foreground: var(--subtle);
+  --color-accent: var(--tint);
+  --color-accent-foreground: var(--strong);
+  --color-destructive: var(--bad);
+  --color-border: var(--line);
+  --color-input: var(--inactive);
+  --color-ring: var(--brand);
   --shadow-xs: var(--shadow-xs);
   --shadow-lg: var(--shadow-lg);
   --ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
@@ -115,6 +168,8 @@
     font-feature-settings: "cv01", "ss03";
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
+    /* A quick double tap on a control (Send, twice) must not zoom the page; pinch zoom still works. */
+    touch-action: manipulation;
     letter-spacing: -0.01em;
     font-size: 14px;
     line-height: 1.5;
@@ -194,6 +249,47 @@
       scale: 0.95;
     }
   }
+  /* The thread's wallpaper: a faint dot grid, so bubbles sit on something. */
+  .wallpaper {
+    background-color: var(--thread);
+    background-image: radial-gradient(var(--thread-dot) 1px, transparent 1.5px);
+    background-size: 18px 18px;
+  }
+  /* A bubble's tail: the first of a run points at who said it. */
+  .tail-out,
+  .tail-in {
+    position: relative;
+  }
+  .tail-out::before,
+  .tail-in::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    width: 8px;
+    height: 12px;
+    background: inherit;
+  }
+  .tail-out::before {
+    right: -7px;
+    clip-path: polygon(0 0, 100% 0, 0 100%);
+  }
+  .tail-in::before {
+    left: -7px;
+    clip-path: polygon(0 0, 100% 0, 100% 100%);
+  }
+  .bubble-shadow {
+    box-shadow: 0 1px 0.5px light-dark(rgb(11 20 26 / 0.13), rgb(0 0 0 / 0.3));
+  }
+  /* A new bubble or draft arrives from below, once. */
+  .rise-in {
+    animation: rise-in 180ms var(--ease-out) both;
+  }
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
   .ring-edge {
     box-shadow:
       0 0 0 1px var(--line),
@@ -232,6 +328,7 @@
     .popup,
     .disclose,
     .fade-in,
+    .rise-in,
     .list-enter,
     .frame-easing > [data-slot="resizable-panel"],
     .skeleton {

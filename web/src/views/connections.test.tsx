@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { beforeEach, expect, test, vi } from "vitest";
 import { App } from "../app.tsx";
@@ -21,7 +21,7 @@ function setup(connections: () => unknown) {
       return { ok: true };
     },
   });
-  history.replaceState(null, "", "/app/vorneo/status");
+  history.replaceState(null, "", "/app/vorneo/connections");
 }
 
 beforeEach(() => {
@@ -29,7 +29,7 @@ beforeEach(() => {
   conns = [{ id: "g1", client: "Claude", email: "zaki@example.com", host: "claude.ai", accounts: ["vorneo", "personal"], scopes: ["read"], createdAt: NOW, lastUsedAt: null }];
 });
 
-test("status lists MCP connections and an agent can revoke one after confirming", async () => {
+test("lists MCP connections and an agent can revoke one after confirming", async () => {
   setup(() => ({ connections: conns, mcpUrl: "https://wa-hub.example/mcp" }));
   render(<App />);
   await screen.findByText("claude.ai");
@@ -62,14 +62,39 @@ test("the copy button copies the MCP URL", async () => {
   await screen.findByText("URL tersalin");
 });
 
-test("the section stays hidden when OAuth is off", async () => {
-  history.replaceState(null, "", "/app/vorneo/status");
+test("says so when the server has no connections to manage", async () => {
+  history.replaceState(null, "", "/app/vorneo/connections");
   calls = mockApi({
     "GET /accounts": () => ({ accounts: [account()], now: NOW }),
-    "GET /accounts/vorneo/status": () => status,
+    "GET /connections": () => new Response(JSON.stringify({ error: "OAuth is not configured" }), { status: 503 }),
   });
   render(<App />);
-  await screen.findByText("Aturan");
-  await waitFor(() => expect(calls.some((c) => c.path === "/connections")).toBe(true));
-  expect(screen.queryByText("MCP")).toBeNull();
+  await screen.findByText("Koneksi belum diaktifkan di server ini");
+});
+
+test("a key reads only until send is switched on, and switching it on asks first", async () => {
+  let scopes = ["read"];
+  history.replaceState(null, "", "/app/vorneo/connections?tab=keys");
+  const routes = {
+    "GET /accounts": () => ({ accounts: [account()], now: NOW }),
+    "GET /connections": () => ({ connections: [], mcpUrl: "https://wa-hub.example/mcp", keys: [{ id: "k1", name: "palui", accounts: ["vorneo"], scopes, createdBy: "z", createdAt: NOW, lastUsedAt: null }], servers: [] }),
+    "PATCH /keys/k1": (_u: URL, init: RequestInit | undefined) => {
+      scopes = (JSON.parse(String(init?.body)) as { send: boolean }).send ? ["read", "send"] : ["read"];
+      return { ok: true };
+    },
+  };
+  calls = mockApi(routes);
+  render(<App />);
+  const toggle = await screen.findByRole("switch", { name: "Boleh kirim: palui" });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+
+  fireEvent.click(toggle);
+  await screen.findByText("Izinkan palui mengirim pesan?");
+  expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+
+  approve = true;
+  const yes = await agent.act({ steps: [{ ref: "Izinkan palui mengirim pesan?", action: "press", args: ["Izinkan"] }] });
+  expect(yes.ok, JSON.stringify(yes.error)).toBe(true);
+  await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ send: true }));
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Boleh kirim: palui" }).getAttribute("aria-checked")).toBe("true"));
 });

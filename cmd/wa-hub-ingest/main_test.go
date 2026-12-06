@@ -45,6 +45,9 @@ func (s *fakeSocket) Download(context.Context, []byte) ([]byte, error) {
 func (s *fakeSocket) RequestReupload(context.Context, []byte) ([]byte, error) {
 	return nil, errors.New("never")
 }
+func (s *fakeSocket) SendText(context.Context, string, string) (string, error) {
+	return "", errors.New("never")
+}
 
 type syncBuf struct {
 	mu sync.Mutex

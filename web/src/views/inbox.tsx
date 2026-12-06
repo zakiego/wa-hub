@@ -679,6 +679,8 @@ export function InboxView({
             window.dispatchEvent(new Event("wa-hub:changed"));
           }}
           onAdvance={q ? undefined : advance}
+          canSend={account.policy.send === true && account.scopes.includes("send")}
+          advisor={account.policy.advisor === true}
         />
         </Suspense>
         </PageBoundary>

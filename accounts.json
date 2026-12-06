@@ -5,12 +5,12 @@
       "label": "Vorneo",
       "database": "vorneo-wa",
       "bucket": "vorneo-wa",
-      "policy": { "media": "on-demand", "skip": ["video"] }
+      "policy": { "media": "on-demand", "skip": ["video"], "send": true, "advisor": true }
     },
     {
       "id": "personal",
       "label": "Personal",
-      "policy": { "media": "on-demand", "skip": ["video"], "groups": true }
+      "policy": { "media": "on-demand", "skip": ["video"], "groups": true, "send": true, "advisor": true }
     }
   ]
 }

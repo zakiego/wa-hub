@@ -1,9 +1,10 @@
 // Package wasocket implements ingest.Socket over whatsmeow. It is the only
 // package that imports go.mau.fi/whatsmeow, its store and its sqlstore (the
 // guard in internal/guard checks that), and guard_test.go here allows only
-// the client methods this file needs. Nothing here sends anything to a
-// person: the two sends are the history request and the media retry receipt,
-// both to the account's own phone.
+// the client methods this file needs. One method here reaches a person:
+// SendText, a plain text someone asked for (ADR 0009). The other two sends
+// are the history request and the media retry receipt, both to the
+// account's own phone.
 package wasocket
 
 import (
@@ -17,6 +18,7 @@ import (
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waMmsRetry"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -25,6 +27,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	_ "modernc.org/sqlite" // the "sqlite" driver sqlstore opens
 
+	"github.com/zakiego/wa-hub/internal/event"
 	"github.com/zakiego/wa-hub/internal/ingest"
 )
 
@@ -94,6 +97,8 @@ type socket struct {
 
 	// sendRetry replaces the media retry receipt in tests, which can't send.
 	sendRetry func(ctx context.Context, info *types.MessageInfo, mediaKey []byte) error
+	// sendText replaces the text send in tests, which can't send.
+	sendText func(ctx context.Context, to types.JID, m *waE2E.Message) (whatsmeow.SendResponse, error)
 }
 
 func newSocket(cli *whatsmeow.Client, emit func(ingest.SocketEvent), now func() int64) *socket {
@@ -301,6 +306,56 @@ func (s *socket) RequestReupload(ctx context.Context, source []byte) ([]byte, er
 	default:
 		return nil, fmt.Errorf("media retry failed (%s)", notif.GetResult())
 	}
+}
+
+// SendText sends body to chatJID as a plain text and archives it. whatsmeow
+// reports no event for a message this device sent, so the archive event is
+// built here from what was sent and the id and time WhatsApp answered with.
+// Nothing else goes with it: no presence, no typing, no read receipt.
+func (s *socket) SendText(ctx context.Context, chatJID, body string) (string, error) {
+	chat, err := types.ParseJID(chatJID)
+	if err != nil {
+		return "", err
+	}
+	if chat.Server != types.DefaultUserServer && chat.Server != types.HiddenUserServer && chat.Server != types.GroupServer {
+		return "", fmt.Errorf("can't send to %s", chat.Server)
+	}
+	msg := &waE2E.Message{Conversation: proto.String(body)}
+	send := s.sendText
+	if send == nil {
+		send = func(ctx context.Context, to types.JID, m *waE2E.Message) (whatsmeow.SendResponse, error) {
+			return s.cli.SendMessage(ctx, to, m)
+		}
+	}
+	resp, err := send(ctx, chat, msg)
+	if errors.Is(err, whatsmeow.ErrMessageTimedOut) {
+		return "", fmt.Errorf("%w: %w", ingest.ErrSendUnconfirmed, err)
+	}
+	if err != nil {
+		return "", err
+	}
+	sender := resp.Sender
+	if sender.IsEmpty() && s.cli.Store.ID != nil {
+		sender = *s.cli.Store.ID
+	}
+	at := resp.Timestamp
+	if at.IsZero() {
+		at = time.UnixMilli(s.now())
+	}
+	s.mapLID(chat)
+	info := types.MessageInfo{
+		MessageSource: types.MessageSource{Chat: chat, Sender: sender, IsFromMe: true, IsGroup: chat.Server == types.GroupServer},
+		ID:            resp.ID,
+		Timestamp:     at,
+	}
+	b, err := event.NewMessage(infoOf(info), msg)
+	if err != nil {
+		// Sent, but not archived here: the phone's own copy arrives with the
+		// next history sync.
+		return resp.ID, nil
+	}
+	s.emit(ingest.SocketEvent{Type: ingest.EventArchive, Kind: event.KindMessage, Payload: b})
+	return resp.ID, nil
 }
 
 func jidString(j types.JID) string {

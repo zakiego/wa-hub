@@ -11,8 +11,11 @@
 //	/.well-known/oauth-*, /oauth/*, /app/oauth/authorize
 //	              OAuth for /mcp when Options.OAuth is set (internal/oauth)
 //
-//	GET    /app/api/connections                   the OAuth grants in force, dashboard only
-//	DELETE /app/api/connections/{id}              revoke one
+//	/app/api/connections, /app/api/keys, /app/api/servers
+//	              who may reach wa-hub and what the advisor may reach
+//	              (connections.go), dashboard only
+//	/app/api/accounts/{account}/chats/{id}/advisor, /app/api/accounts/{account}/advisor/style
+//	              the reply advisor (advisor.go), dashboard only
 //	GET|POST|DELETE /app/api/accounts/{account}/pair  relink a parked account (pair.go), dashboard only
 //
 //	GET    /accounts                              the accounts the caller may read
@@ -27,11 +30,15 @@
 //	GET    /accounts/{account}/status
 //	GET    /accounts/{account}/media/<key>        one object from the account's bucket
 //	POST   /accounts/{account}/media/{id}/fetch   download an on-demand file now (ADR 0005)
+//	POST   /accounts/{account}/chats/{id}/messages { body }                              send
+//	GET    /accounts/{account}/chats/{id}/outbox  texts on their way out, and just settled
 //
 // A caller outside an account's list gets 403 with the same body whether the
 // account exists or not. Writes need the triage scope and an actor: x-actor
-// for a token, the email for an Access identity. Nothing ever writes to
-// WhatsApp.
+// for a token, the email for an Access identity. The one write that reaches
+// WhatsApp is a text (ADR 0009): it needs the send scope, which no token or
+// connection has until a person turns it on, and an account whose policy
+// allows sending.
 //
 // Routing is done by hand on the escaped path rather than with
 // http.ServeMux, which would clean and redirect a path like
@@ -54,11 +61,14 @@ import (
 
 	"github.com/zakiego/wa-hub/internal/access"
 	"github.com/zakiego/wa-hub/internal/accounts"
+	"github.com/zakiego/wa-hub/internal/advisor"
 	"github.com/zakiego/wa-hub/internal/db"
+	"github.com/zakiego/wa-hub/internal/hubdb"
 	"github.com/zakiego/wa-hub/internal/jsstr"
 	"github.com/zakiego/wa-hub/internal/mcpserver"
 	"github.com/zakiego/wa-hub/internal/oauth"
 	"github.com/zakiego/wa-hub/internal/objects"
+	"github.com/zakiego/wa-hub/internal/outbox"
 	"github.com/zakiego/wa-hub/internal/queries"
 	"github.com/zakiego/wa-hub/internal/reader"
 	"github.com/zakiego/wa-hub/internal/stats"
@@ -95,8 +105,14 @@ type Options struct {
 	OAuth *oauth.Store
 	// PublicURL is the origin OAuth clients reach. Empty: from the request.
 	PublicURL string
-	Now       func() int64
-	Log       func(string)
+	// Hub is the app's own database: API keys made in the dashboard, the MCP
+	// servers the advisor reads and what the advisor keeps. Nil turns those
+	// routes off; the token file still works.
+	Hub *hubdb.Store
+	// Advisor suggests replies in the dashboard. Nil answers 503 there.
+	Advisor *advisor.Service
+	Now     func() int64
+	Log     func(string)
 }
 
 // What a media answer passes on; nothing else goes back.
@@ -105,6 +121,9 @@ var mediaHeaders = []string{"content-type", "content-length", "content-range", "
 var (
 	systemRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
 	httpRe   = regexp.MustCompile(`^https?://`)
+	// Dashboard-only routes, matched before the ones /v1 shares.
+	manageRe  = regexp.MustCompile(`^/app/api/(connections|keys|servers)(/|$)`)
+	advisorRe = regexp.MustCompile(`^/app/api/accounts/[^/]+/(chats/[^/]+/advisor|advisor/style)$`)
 )
 
 type app struct {
@@ -113,7 +132,9 @@ type app struct {
 	mcp  http.Handler
 	// oauth is nil unless Options.OAuth is set.
 	oauth *oauth.Server
-	// mcpTokens is wa-hub tokens plus OAuth's, for /mcp.
+	// tokens is the token file plus the dashboard's API keys, for /v1.
+	tokens tokens.Source
+	// mcpTokens is those plus OAuth's, for /mcp.
 	mcpTokens tokens.Source
 }
 
@@ -136,14 +157,18 @@ func New(o Options) (http.Handler, error) {
 		mo.Accounts = append(mo.Accounts, mcpserver.Account{Account: c.Account, DB: c.DB, Objects: c.Objects})
 	}
 	a.mcp = mcpserver.Handler(mo)
-	a.mcpTokens = o.Tokens
+	a.tokens = o.Tokens
+	if o.Hub != nil {
+		a.tokens = tokens.Multi(o.Tokens, o.Hub)
+	}
+	a.mcpTokens = a.tokens
 	if o.OAuth != nil {
 		oo := oauth.Options{Store: o.OAuth, PublicURL: o.PublicURL, Identity: a.identity, Now: o.Now, Log: o.Log}
 		for _, c := range o.Accounts {
 			oo.Accounts = append(oo.Accounts, oauth.Account{ID: c.Account.ID, Label: c.Account.Label})
 		}
 		a.oauth = oauth.New(oo)
-		a.mcpTokens = tokens.Multi(o.Tokens, a.oauth)
+		a.mcpTokens = tokens.Multi(a.tokens, a.oauth)
 	}
 	return a, nil
 }
@@ -341,7 +366,12 @@ func (a *app) accessAuth(next handler) handler {
 		if email == "" {
 			return fail(w, status, msg)
 		}
-		p := &tokens.Principal{Kind: "access", Name: email, All: true, Scopes: []string{tokens.ScopeRead, tokens.ScopeTriage}}
+		// The Access cookie rides along with a request from any page on the
+		// same site, so a write must come from the dashboard itself.
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameOrigin(r) {
+			return fail(w, http.StatusForbidden, "cross-site request")
+		}
+		p := &tokens.Principal{Kind: "access", Name: email, All: true, Scopes: []string{tokens.ScopeRead, tokens.ScopeTriage, tokens.ScopeSend}}
 		stateOf(r).principal = p
 		return next(w, r.WithContext(tokens.WithPrincipal(r.Context(), p)))
 	}
@@ -403,12 +433,18 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}))(w, r)
 	case path == "/api/v1/changes":
-		return a.logged(a.bearer(a.o.Tokens, false, a.changes))(w, r)
+		return a.logged(a.bearer(a.tokens, false, a.changes))(w, r)
 	case strings.HasPrefix(path, "/v1/"):
 		rest := strings.TrimPrefix(path, "/v1")
-		return a.logged(a.bearer(a.o.Tokens, false, func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)
-	case path == "/app/api/connections" || strings.HasPrefix(path, "/app/api/connections/"):
-		return a.logged(a.accessAuth(func(w http.ResponseWriter, r *http.Request) error { return a.connections(w, r, path) }))(w, r)
+		return a.logged(a.bearer(a.tokens, false, func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)
+	case manageRe.MatchString(path):
+		return a.logged(a.accessAuth(func(w http.ResponseWriter, r *http.Request) error {
+			return a.manage(w, r, segments(strings.TrimPrefix(path, "/app/api/")))
+		}))(w, r)
+	case advisorRe.MatchString(path):
+		return a.logged(a.accessAuth(func(w http.ResponseWriter, r *http.Request) error {
+			return a.advise(w, r, segments(strings.TrimPrefix(path, "/app/api/")))
+		}))(w, r)
 	case strings.HasPrefix(path, "/app/api/") || path == "/app/api":
 		rest := strings.TrimPrefix(path, "/app/api")
 		return a.logged(a.accessAuth(func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)
@@ -518,6 +554,10 @@ func (a *app) api(w http.ResponseWriter, r *http.Request, rest string) error {
 		return a.triage(w, r, c, func(actor string) error { return a.addRef(w, r, c, route[1], actor) })
 	case len(route) == 4 && route[0] == "chats" && route[2] == "refs" && m == http.MethodDelete:
 		return a.triage(w, r, c, func(string) error { return a.deleteRef(w, r, c, route[1], route[3]) })
+	case len(route) == 3 && route[0] == "chats" && route[2] == "messages" && m == http.MethodPost:
+		return a.sending(w, r, c, func(actor string) error { return a.sendText(w, r, c, route[1], actor) })
+	case len(route) == 3 && route[0] == "chats" && route[2] == "outbox" && m == http.MethodGet:
+		return a.outbox(w, r, c, route[1])
 	case len(route) == 1 && route[0] == "search" && m == http.MethodGet:
 		return a.search(w, r, c)
 	case len(route) == 1 && route[0] == "stats" && m == http.MethodGet:
@@ -536,9 +576,22 @@ func (a *app) api(w http.ResponseWriter, r *http.Request, rest string) error {
 
 // triage is a write: the triage scope and someone to attribute it to.
 func (a *app) triage(w http.ResponseWriter, r *http.Request, c *AccountCtx, next func(actor string) error) error {
+	return a.write(w, r, c, tokens.ScopeTriage, next)
+}
+
+// sending is the write that reaches WhatsApp: the account's policy must
+// allow it, and the caller must hold the send scope.
+func (a *app) sending(w http.ResponseWriter, r *http.Request, c *AccountCtx, next func(actor string) error) error {
+	if !c.Account.Policy.Send {
+		return fail(w, http.StatusForbidden, "sending is off for this account")
+	}
+	return a.write(w, r, c, tokens.ScopeSend, next)
+}
+
+func (a *app) write(w http.ResponseWriter, r *http.Request, c *AccountCtx, scope string, next func(actor string) error) error {
 	st := stateOf(r)
 	p := st.principal
-	if !p.Can(c.Account.ID, tokens.ScopeTriage) {
+	if !p.Can(c.Account.ID, scope) {
 		return fail(w, http.StatusForbidden, "forbidden")
 	}
 	actor := p.Name
@@ -552,6 +605,61 @@ func (a *app) triage(w http.ResponseWriter, r *http.Request, c *AccountCtx, next
 	return next(actor)
 }
 
+// sendText queues one text for the account's ingest to send.
+func (a *app) sendText(w http.ResponseWriter, r *http.Request, c *AccountCtx, id, actor string) error {
+	ctx := r.Context()
+	chat, err := a.chatOf(ctx, c, id)
+	if err != nil {
+		return err
+	}
+	if chat == nil {
+		return fail(w, http.StatusNotFound, "not found")
+	}
+	text, _ := body(r)["body"].(string)
+	it, err := outbox.Enqueue(ctx, c.DB, c.Account.ID, chat.ID, text, actor, a.now())
+	switch {
+	case errors.Is(err, outbox.ErrEmpty), errors.Is(err, outbox.ErrTooLong):
+		return fail(w, http.StatusBadRequest, fmt.Sprintf("a message is 1 to %d characters", outbox.MaxBody))
+	case errors.Is(err, outbox.ErrRate):
+		return fail(w, http.StatusTooManyRequests, err.Error())
+	case err != nil:
+		return err
+	}
+	a.o.Log(fmt.Sprintf("[send] %s chat %d queued as %d by %s", c.Account.ID, chat.ID, it.ID, actor))
+	return writeJSON(w, http.StatusAccepted, struct {
+		Message *outbox.Item `json:"message"`
+	}{it})
+}
+
+func (a *app) outbox(w http.ResponseWriter, r *http.Request, c *AccountCtx, id string) error {
+	ctx := r.Context()
+	chat, err := a.chatOf(ctx, c, id)
+	if err != nil {
+		return err
+	}
+	if chat == nil {
+		return fail(w, http.StatusNotFound, "not found")
+	}
+	// With the account's ingest stopped nobody else ends a text that waited
+	// too long, and the dashboard would show it as sending forever.
+	if c.Account.Policy.Send {
+		if _, err := outbox.Expire(ctx, c.DB, c.Account.ID, a.now()); err != nil {
+			return err
+		}
+		if _, err := outbox.Abandon(ctx, c.DB, c.Account.ID, a.now()); err != nil {
+			return err
+		}
+	}
+	items, err := outbox.ForChat(ctx, c.DB, chat.ID, a.now())
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, http.StatusOK, struct {
+		Messages []outbox.Item `json:"messages"`
+		Now      int64         `json:"now"`
+	}{items, a.now()})
+}
+
 type accountView struct {
 	ID     string `json:"id"`
 	Label  string `json:"label"`
@@ -559,6 +667,9 @@ type accountView struct {
 		Timezone string `json:"timezone"`
 		Media    string `json:"media"`
 		Groups   bool   `json:"groups"`
+		// Left out when off, so an account that only reads answers as before.
+		Send    bool `json:"send,omitempty"`
+		Advisor bool `json:"advisor,omitempty"`
 	} `json:"policy"`
 	Scopes []string        `json:"scopes"`
 	Health any             `json:"health"`
@@ -577,6 +688,9 @@ func (a *app) listAccounts(w http.ResponseWriter, r *http.Request, p *tokens.Pri
 			v.Scopes = []string{}
 		}
 		v.Policy.Timezone, v.Policy.Media, v.Policy.Groups = c.Account.Policy.Timezone, c.Account.Policy.Media, c.Account.Policy.Groups
+		v.Policy.Send = c.Account.Policy.Send
+		// The advisor is the dashboard's: a token never sees it as on.
+		v.Policy.Advisor = c.Account.Policy.Advisor && a.o.Advisor != nil && p.Kind == "access"
 		if h, err := a.healthOf(r.Context(), c); err != nil {
 			v.Health = healthFail{false, err.Error()}
 		} else {

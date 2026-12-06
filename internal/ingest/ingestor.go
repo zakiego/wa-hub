@@ -17,11 +17,13 @@ import (
 // Socket seam so tests drive it with a fake. The rules it enforces (README,
 // socket rules):
 //
-//  1. Read-only toward people. Nothing here sends a message, receipt or
-//     presence; internal/guard and internal/ingest/wasocket's guard fail if a
-//     write call shows up. The only requests out are history and media
-//     re-upload from the account's own phone and read-only profile photo
-//     lookups, all on the shared pace.
+//  1. Nothing here writes to people by itself: no receipt, no presence, no
+//     message of its own. The one send is a text a person or a client with
+//     the send scope queued (outbox.go, ADR 0009); internal/guard and
+//     internal/ingest/wasocket's guard fail if any other write call shows
+//     up. The other requests out are history and media re-upload from the
+//     account's own phone and read-only profile photo lookups, on the
+//     shared pace.
 //  4. Calm reconnects (backoff.go).
 //  5. Park on 401, 403, 405, 440 and 463: close, record why, and idle until a
 //     person re-pairs. The process never exits, so no restart policy can loop it.
@@ -747,6 +749,16 @@ func (i *Ingestor) ReuploadRequest() ReuploadRequest {
 		return nil
 	}
 	return s.RequestReupload
+}
+
+// SendRequest is the open socket's text send, for the outbox loop; nil while
+// it's down.
+func (i *Ingestor) SendRequest() SendRequest {
+	s := i.open()
+	if s == nil {
+		return nil
+	}
+	return s.SendText
 }
 
 // Download is the open socket's media download, for the media queue. It
