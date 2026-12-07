@@ -1,17 +1,17 @@
 import { Button as BaseButton } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { ArrowDownIcon, ArrowLeftIcon, InfoIcon, LightbulbIcon, SidebarSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { clsx } from "clsx";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, post, useResource } from "../lib/api.ts";
 import { THREAD_PAGE, threadPath } from "../lib/paths.ts";
 import { chatName, dayLabel, dayOf, waMe, waNumber } from "../lib/format.ts";
-import { useMediaQuery, useStoredFlag } from "../lib/hooks.ts";
+import { useStoredFlag, useWidth } from "../lib/hooks.ts";
 import { linkClick, navigate } from "../lib/router.ts";
 import type { Chat, ChatEvent, ExternalRef, Media, Message, Outbox, OutboxItem, Thread as ThreadData } from "../lib/types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { ChatAvatar, Empty, Skeleton, ThreadSkeleton } from "../ui/misc.tsx";
-import { Panel } from "../ui/popups.tsx";
 import { Composer, ReadOnlyFooter, type ComposerHandle } from "./composer.tsx";
 import { InfoBody, infoTitle } from "./info.tsx";
 import { Spinner } from "./media.tsx";
@@ -25,6 +25,9 @@ const AdvisorBody = lazy(() => import("./advisor.tsx").then((m) => ({ default: m
 
 type Side = "advisor" | "info";
 
+/** The thread's width at which the panel fits beside the chat (a panel of 280 to 340px and a chat of at least 360px). Narrower, it takes the chat's place. */
+const BESIDE = 640;
+
 function readSide(advisor: boolean): Side {
   try {
     const v = localStorage.getItem("wa-hub:side");
@@ -36,11 +39,13 @@ function readSide(advisor: boolean): Side {
 }
 
 
-/** The panel beside a chat: reply drafts and the chat's info, one tab each. Docked on wide screens, a drawer otherwise. */
+/** The panel beside a chat: reply drafts and the chat's info, one tab each. Beside the chat when it fits, in the chat's place otherwise. */
 function SidePanel({
   side,
   onSide,
   onClose,
+  cover,
+  closeRef,
   advisor,
   info,
   chat,
@@ -48,15 +53,18 @@ function SidePanel({
   side: Side;
   onSide: (s: Side) => void;
   onClose: () => void;
+  /** The panel is in the chat's place, so it closes back to the chat with an arrow on the left. */
+  cover: boolean;
+  closeRef: React.Ref<HTMLButtonElement>;
   advisor: React.ReactNode | null;
   info: React.ReactNode;
   chat: Chat | null;
 }) {
   return (
     <Tabs value={advisor ? side : "info"} onValueChange={(v) => v && onSide(v as Side)} className="min-h-0 flex-1 gap-0">
-      <header className="box-content flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline pt-[env(safe-area-inset-top)] pr-2 pl-4 max-sm:gap-1 max-sm:pl-1.5">
+      <header className={clsx("box-content flex h-[52px] shrink-0 items-center border-b border-hairline pt-[env(safe-area-inset-top)] pr-2", cover ? "gap-1 pl-1.5 md:pl-2" : "gap-2 pl-4")}>
         {advisor ? (
-          <TabsList variant="line" aria-label="Panel chat" className="flex-1 justify-start gap-3 max-sm:order-last max-sm:pl-1">
+          <TabsList variant="line" aria-label="Panel chat" className={clsx("flex-1 justify-start gap-3", cover && "order-last pl-1")}>
             <TabsTrigger value="advisor" className="flex-none">
               <LightbulbIcon />
               Saran
@@ -67,12 +75,10 @@ function SidePanel({
             </TabsTrigger>
           </TabsList>
         ) : (
-          <h2 className="flex-1 text-sm font-[590] text-strong max-sm:text-xl">{chat ? infoTitle(chat) : "Info chat"}</h2>
+          <h2 className={clsx("flex-1 text-sm font-[590] text-strong", cover && "max-sm:text-xl")}>{chat ? infoTitle(chat) : "Info chat"}</h2>
         )}
-        {/* On a phone the panel is a whole page, so it closes with a back arrow on the left. */}
-        <IconButton aria-label="Tutup panel" onClick={onClose} className="max-sm:order-first max-sm:size-10 max-sm:[&_svg]:size-5">
-          <ArrowLeftIcon className="sm:hidden" />
-          <XIcon className="max-sm:hidden" />
+        <IconButton ref={closeRef} aria-label={cover ? "Kembali ke chat" : "Tutup panel"} onClick={onClose} className={clsx(cover && "order-first max-sm:size-10 max-sm:[&_svg]:size-5")}>
+          {cover ? <ArrowLeftIcon /> : <XIcon />}
         </IconButton>
       </header>
       {advisor && (
@@ -123,13 +129,17 @@ export function ThreadView({
   const [hasNewer, setHasNewer] = useState(() => first.data?.hasNewer ?? false);
   const [older, setOlder] = useState<"idle" | "loading" | "error">("idle");
   const [atBottom, setAtBottom] = useState(true);
-  const [drawer, setDrawer] = useState(false);
-  const wide = useMediaQuery("(min-width: 1440px)");
-  // Crossing the breakpoint hands over from the drawer to the docked panel; don't leave a modal open behind it.
-  useEffect(() => {
-    if (wide) setDrawer(false);
-  }, [wide]);
+  // Beside the chat, the panel stays open or closed across chats and visits. In the chat's place it opens only when asked.
+  const [measure, width] = useWidth<HTMLDivElement>();
+  const beside = width >= BESIDE;
   const [docked, setDocked] = useStoredFlag("wa-hub:info", true);
+  const [cover, setCover] = useState(false);
+  // Grown wide enough to sit beside the chat: the chat comes back, and a panel open in its place stays open beside it.
+  useEffect(() => {
+    if (!beside || !cover) return;
+    setDocked(true);
+    setCover(false);
+  }, [beside, cover, setDocked]);
   const [side, setSideState] = useState<Side>(() => readSide(advisor));
   const setSide = (s: Side) => {
     setSideState(s);
@@ -139,8 +149,27 @@ export function ThreadView({
       // Private mode: the choice lasts for this page only.
     }
   };
-  const panelOpen = wide ? docked : drawer;
-  const setPanel = (open: boolean) => (wide ? setDocked(open) : setDrawer(open));
+  const covering = cover && !beside;
+  const panelOpen = beside ? docked : cover;
+  // In the chat's place, focus moves into the panel and, on the way back, to the button that opened it.
+  const opener = useRef<HTMLElement | null>(null);
+  const nameButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const setPanel = (open: boolean) => {
+    if (beside) return setDocked(open);
+    // Safari doesn't focus a pressed button, which leaves body: fall back to the chat's name then.
+    const at = document.activeElement;
+    if (open && !cover) opener.current = at instanceof HTMLElement && at !== document.body ? at : null;
+    setCover(open);
+  };
+  useEffect(() => {
+    if (covering) closeButton.current?.focus();
+  }, [covering]);
+  const closeCover = () => {
+    setCover(false);
+    // After the chat is shown again, so the button can take focus.
+    requestAnimationFrame(() => (opener.current?.isConnected ? opener.current : nameButton.current)?.focus({ preventScroll: true }));
+  };
   const togglePanel = () => setPanel(!panelOpen);
   /** Opens the panel on a tab; pressed again on that tab, it closes. */
   const show = (s: Side) => {
@@ -158,8 +187,8 @@ export function ThreadView({
       return;
     }
     composer.current?.fill(text);
-    // Below the docked width the panel covers the chat: step aside so the draft can be read and sent.
-    if (!wide) setDrawer(false);
+    // In the chat's place, step aside so the draft can be read and sent.
+    if (!beside) setCover(false);
   };
   const [now, setNow] = useState(() => first.data?.now ?? Date.now());
   const scroller = useRef<HTMLDivElement>(null);
@@ -338,6 +367,14 @@ export function ThreadView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages.at(-1)?.id, outbox.length]);
 
+  // A hidden chat can't scroll: messages that came in while the panel had its place are brought into view on the way back.
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (box && !covering && atBottom && landed.current && !hasNewer) box.scrollTop = box.scrollHeight;
+    // Only on the way back from the panel.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [covering]);
+
   const onMedia = useCallback((messageId: number, media: Media) => {
     setMessages((have) => have.map((m) => (m.id === messageId ? { ...m, media } : m)));
   }, []);
@@ -388,7 +425,9 @@ export function ThreadView({
     <SidePanel
       side={side}
       onSide={setSide}
-      onClose={() => setPanel(false)}
+      onClose={() => (covering ? closeCover() : setPanel(false))}
+      cover={!beside}
+      closeRef={closeButton}
       chat={chat}
       info={info}
       advisor={
@@ -402,16 +441,19 @@ export function ThreadView({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 bg-surface">
-      <div className="relative flex min-w-0 flex-1 flex-col">
+    <div ref={measure} className="flex min-h-0 flex-1 bg-surface">
+      {/* Hidden, not unmounted, while the panel takes its place: the scroll position and a half-written reply stay. */}
+      <div className={clsx("relative flex min-w-0 flex-1 flex-col", covering && "hidden")}>
         <header className="@container/head box-content flex h-[52px] shrink-0 items-center gap-1 border-b border-hairline pt-[env(safe-area-inset-top)] pr-3 pl-1.5 md:gap-2 md:pl-4">
           <IconButton aria-label="Kembali ke daftar chat" className="size-10 md:hidden [&_svg]:size-5" render={<a href={backHref} />} onClick={linkClick}>
             <ArrowLeftIcon />
           </IconButton>
           {chat ? (
             <BaseButton
+              ref={nameButton}
               onClick={() => show("info")}
               aria-label={`Info ${name}`}
+              aria-expanded={panelOpen && side === "info"}
               className="flex min-w-0 flex-1 cursor-default items-center gap-2.5 rounded-lg py-1 pr-2 pl-1 text-left outline-none active:bg-tint focus-visible:outline-2 focus-visible:outline-brand md:-ml-1 md:flex-initial md:active:bg-transparent"
             >
               <ChatAvatar account={account} chat={chat} className="size-9 text-sm md:size-7 md:text-2xs" />
@@ -432,7 +474,8 @@ export function ThreadView({
           )}
           {chat && (
             <div className="ml-auto flex shrink-0 items-center gap-2 md:gap-1.5">
-              <TriageActions account={account} chat={chat} tz={tz} onChat={onChat} onAdvance={onAdvance} />
+              {/* Out while the panel covers the chat, so E and H don't act on a chat that isn't on screen. */}
+              {!covering && <TriageActions account={account} chat={chat} tz={tz} onChat={onChat} onAdvance={onAdvance} />}
               <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line max-sm:hidden" />
               <IconButton aria-label={advisor ? "Panel samping" : "Info chat"} aria-expanded={panelOpen} onClick={togglePanel} className="max-sm:hidden aria-expanded:bg-tint aria-expanded:text-text">
                 <SidebarSimpleIcon className="-scale-x-100" />
@@ -534,15 +577,18 @@ export function ThreadView({
           ))}
       </div>
 
-      {wide && docked && (
-        <aside aria-label={advisor || !chat ? "Panel chat" : infoTitle(chat)} className="flex w-[340px] shrink-0 flex-col border-l border-hairline">
+      {panelOpen && (
+        <aside
+          aria-label={advisor || !chat ? "Panel chat" : infoTitle(chat)}
+          onKeyDown={(e) => {
+            if (covering && e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              closeCover();
+            }
+          }}
+          className={clsx("flex min-w-0 flex-col", beside ? "w-[clamp(280px,40%,340px)] shrink-0 border-l border-hairline" : "flex-1")}>
           {panel}
         </aside>
-      )}
-      {!wide && (
-        <Panel open={drawer} onOpenChange={setDrawer} title={advisor || !chat ? "Panel chat" : infoTitle(chat)} className="sm:w-[min(23rem,100vw)]!">
-          {panel}
-        </Panel>
       )}
     </div>
   );

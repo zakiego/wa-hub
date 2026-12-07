@@ -85,36 +85,6 @@ export function Modal({
   );
 }
 
-/** A panel from the right: the chat's info below 1440px. On a phone it takes the whole screen, like a pushed page. */
-export function Panel({
-  open,
-  onOpenChange,
-  title,
-  className,
-  children,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Drawer open={open} onOpenChange={(o) => onOpenChange(o)} side="right" preventEdgeSwipe>
-      <DrawerBackdrop className="fixed inset-0 size-full bg-(--sheet-scrim)" />
-      <DrawerContent
-        className={clsx(
-          "flex h-dvh w-screen flex-col overflow-hidden bg-surface outline-none sm:w-[min(24rem,100vw)] sm:shadow-[0_0_0_1px_var(--line),var(--shadow-lg)]",
-          className,
-        )}
-      >
-        <DrawerTitle className="sr-only">{title}</DrawerTitle>
-        {children}
-      </DrawerContent>
-    </Drawer>
-  );
-}
-
 /** A sheet from the bottom edge, sized to its content and swiped down to close. */
 export function Sheet({
   open,

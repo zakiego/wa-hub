@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createAgent } from "@ui-sdk/react/agent";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
 import { account, chat, message, mockApi, NOW, stats, status, thread } from "./test/fixtures.ts";
 import type { Chat, ChatEvent, ExternalRef } from "./lib/types.ts";
@@ -231,9 +231,8 @@ test("after a click on a row, H still opens Tunda even when the chat name starts
   await screen.findByRole("menuitem", { name: /Besok pagi/ });
 });
 
-test("on a wide screen the info panel docks beside the thread and remembers being closed", async () => {
-  const before = window.matchMedia;
-  window.matchMedia = ((query: string) => ({ ...before(query), matches: query.includes("1440px") })) as typeof window.matchMedia;
+test("with room beside the thread the info panel sits next to the chat and remembers being closed", async () => {
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
   localStorage.removeItem("wa-hub:info");
   try {
     history.replaceState(null, "", "/app/vorneo/chat/1");
@@ -245,7 +244,72 @@ test("on a wide screen the info panel docks beside the thread and remembers bein
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Info kontak" })).toBeNull());
     expect(localStorage.getItem("wa-hub:info")).toBe("0");
   } finally {
-    window.matchMedia = before;
+    width.mockRestore();
     localStorage.removeItem("wa-hub:info");
+  }
+});
+
+test("without room the info panel takes the chat's place, with no overlay, and goes back to it", async () => {
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(560);
+  const user = userEvent.setup();
+  try {
+    history.replaceState(null, "", "/app/vorneo/chat/1");
+    render(<App />);
+    await screen.findByText("Masih, Bu");
+    // Closed until asked, even though it's remembered open beside a wider thread.
+    expect(screen.queryByRole("complementary", { name: "Info kontak" })).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Info chat" });
+    await user.click(toggle);
+    expect(await screen.findByRole("complementary", { name: "Info kontak" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("log").closest(".hidden")).toBeTruthy();
+    // Focus follows into the panel, and E can't mark a chat that's off screen.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Kembali ke chat" })));
+    expect(screen.queryByRole("button", { name: "Selesai" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Kembali ke chat" }));
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Info kontak" })).toBeNull());
+    expect(screen.getByRole("log").closest(".hidden")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
+
+    // Escape goes back too.
+    await user.click(toggle);
+    await screen.findByRole("complementary", { name: "Info kontak" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Info kontak" })).toBeNull());
+  } finally {
+    width.mockRestore();
+  }
+});
+
+test("growing past the room it needs, the panel moves from the chat's place to beside it", async () => {
+  let px = 560;
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => px);
+  const observers: Array<(entries: ResizeObserverEntry[]) => void> = [];
+  const RO = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(cb: (entries: ResizeObserverEntry[]) => void) {
+      observers.push(cb);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  localStorage.removeItem("wa-hub:info");
+  try {
+    history.replaceState(null, "", "/app/vorneo/chat/1");
+    render(<App />);
+    await screen.findByText("Masih, Bu");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Info chat" }));
+    await screen.findByRole("button", { name: "Kembali ke chat" });
+    px = 1200;
+    act(() => observers.forEach((cb) => cb([])));
+    // Beside the chat now: the chat is back, and the panel closes with an X.
+    await screen.findByRole("button", { name: "Tutup panel" });
+    expect(screen.getByRole("log").closest(".hidden")).toBeNull();
+    expect(screen.getByRole("complementary", { name: "Info kontak" })).toBeTruthy();
+  } finally {
+    globalThis.ResizeObserver = RO;
+    width.mockRestore();
   }
 });
