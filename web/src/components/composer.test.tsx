@@ -32,10 +32,13 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   sessionStorage.clear();
   localStorage.clear();
-  // The side panel docks beside the thread at this width, as on a desktop.
-  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("1440"), media: q, addEventListener() {}, removeEventListener() {} }));
+  // The thread is as wide as on a desktop, so the side panel sits beside the chat.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 test("a chat that can't be answered from here says so and has no message box", async () => {
   mockApi({ "GET /accounts/vorneo/chats/1": () => thread() });
