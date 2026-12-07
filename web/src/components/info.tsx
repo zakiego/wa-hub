@@ -1,7 +1,7 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Timeline, TimelineDescription, TimelineItem, TimelineMarker, TimelineTime, TimelineTitle } from "@ui-sdk/react/timeline";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowLeftIcon, ArrowSquareOutIcon, BellSlashIcon, CheckCircleIcon, CircleDashedIcon, CircleIcon, PlusIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, BellSlashIcon, CheckCircleIcon, CircleDashedIcon, CircleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
 import { useState, type ReactNode } from "react";
 import { api, post } from "../lib/api.ts";
@@ -10,7 +10,7 @@ import type { Chat, ChatEvent, ExternalRef } from "../lib/types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { Field, Input, Textarea } from "../ui/form.tsx";
 import { ChatAvatar } from "../ui/misc.tsx";
-import { Panel, Tip } from "../ui/popups.tsx";
+import { Tip } from "../ui/popups.tsx";
 
 const STATE_TEXT: Record<string, string> = { done: "Ditandai selesai", snoozed: "Ditunda", open: "Dibuka lagi" };
 
@@ -305,27 +305,5 @@ export function InfoBody({ account, chat, events, refs, tz, now, onEvents, onRef
       <Refs account={account} chat={chat} refs={refs} onRefs={onRefs} />
       <Notes account={account} chat={chat} events={events} tz={tz} onEvents={onEvents} />
     </div>
-  );
-}
-
-export function InfoHeader({ chat, onClose }: { chat: Chat; onClose: () => void }) {
-  return (
-    <header className="box-content flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline pt-[env(safe-area-inset-top)] pr-2 pl-4 max-sm:gap-1 max-sm:pl-1.5">
-      <h2 className="flex-1 text-sm font-[590] text-strong max-sm:text-xl">{infoTitle(chat)}</h2>
-      {/* On a phone the panel is a whole page, so it closes with a back arrow on the left. */}
-      <IconButton aria-label="Tutup info" onClick={onClose} className="max-sm:order-first max-sm:size-10 max-sm:[&_svg]:size-5">
-        <ArrowLeftIcon className="sm:hidden" />
-        <XIcon className="max-sm:hidden" />
-      </IconButton>
-    </header>
-  );
-}
-
-export function ChatInfo({ open, onOpenChange, ...props }: InfoProps & { open: boolean; onOpenChange: (o: boolean) => void }) {
-  return (
-    <Panel open={open} onOpenChange={onOpenChange} title={infoTitle(props.chat)} className="sm:w-[min(22rem,100vw)]!">
-      <InfoHeader chat={props.chat} onClose={() => onOpenChange(false)} />
-      <InfoBody {...props} />
-    </Panel>
   );
 }
