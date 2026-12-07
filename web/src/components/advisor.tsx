@@ -266,7 +266,7 @@ function AdvisorChat({ account, path, initial, onUse }: { account: string; path:
     return (
       <ConversationEmptyState title="" description="">
         <LightbulbIcon aria-hidden="true" className="size-6 text-muted-foreground" />
-        <Button onClick={() => ask("")}>Sarankan balasan</Button>
+        <Button variant="strong" onClick={() => ask("")}>Sarankan balasan</Button>
         {problem && (
           <p role="alert" className="max-w-64 text-xs text-destructive text-pretty">
             {problem}
