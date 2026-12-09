@@ -35,6 +35,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     secrets:
+      - lumbung-token-legacy
       - lumbung-token-personal
       - lumbung-token-vorneo
       - wa-hub-tokens
@@ -52,13 +53,37 @@ services:
     mem_limit: 256m
     logging: *logging
 
+  # The WhatsApp socket for legacy. It parks instead of exiting, so
+  # the restart policy only matters after a crash or a reboot. Its volume holds
+  # only whatsmeow.db, the pairing; the archive is in Lumbung.
+  ingest-legacy:
+    build:
+      context: .
+      target: ingest
+    image: wa-hub-ingest:latest
+    restart: unless-stopped
+    environment:
+      ACCOUNT_ID: legacy
+      # Only while pairing, from the shell: WA_PAIR_NUMBER_LEGACY=62... docker compose up -d ingest-legacy
+      WA_PAIR_NUMBER: ${WA_PAIR_NUMBER_LEGACY:-}
+      LOG_LEVEL: ${LOG_LEVEL:-warn}
+      LUMBUNG_URL: http://host.docker.internal:4805
+      GOMEMLIMIT: 400MiB
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    secrets:
+      - lumbung-token-legacy
+    volumes:
+      - legacy:/data
+    stop_grace_period: 20s
+    mem_limit: 512m
+    logging: *logging
+
   # The WhatsApp socket for personal. It parks instead of exiting, so
   # the restart policy only matters after a crash or a reboot. Its volume holds
   # only whatsmeow.db, the pairing; the archive is in Lumbung.
   ingest-personal:
-    build:
-      context: .
-      target: ingest
+    pull_policy: never
     image: wa-hub-ingest:latest
     restart: unless-stopped
     environment:
@@ -104,6 +129,8 @@ services:
 
 # Files on the mini, never in this checkout (docs/deploy.md, runbook 2).
 secrets:
+  lumbung-token-legacy:
+    file: ${HOME}/.secrets/wa-hub/lumbung-token-legacy
   lumbung-token-personal:
     file: ${HOME}/.secrets/wa-hub/lumbung-token-personal
   lumbung-token-vorneo:
@@ -116,5 +143,6 @@ secrets:
 # Docker names these wa-hub_<account>, and the app's wa-hub_app-data.
 volumes:
   app-data:
+  legacy:
   personal:
   vorneo:
