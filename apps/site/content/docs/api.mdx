@@ -1,0 +1,89 @@
+---
+title: API
+description: The REST API under /v1, the bearer tokens and scopes it takes, and the changes feed other apps pull.
+---
+
+Every route takes a bearer token and answers JSON. With the [quickstart](/docs/quickstart) running:
+
+```bash
+curl -s http://127.0.0.1:3000/v1/accounts -H "Authorization: Bearer <token>"
+```
+
+```json
+{
+  "accounts": [
+    {
+      "id": "demo",
+      "label": "Demo",
+      "policy": { "timezone": "Asia/Makassar", "media": "all", "groups": true },
+      "scopes": ["read"]
+    }
+  ]
+}
+```
+
+## Tokens and scopes
+
+A token is scoped to the accounts it may read, and holds up to three scopes:
+
+| Scope | Lets it |
+| --- | --- |
+| `read` | List, read and search chats, open media, read stats. Every token has it. |
+| `triage` | Set a chat's state, add notes and external refs. |
+| `send` | Queue a text message, on accounts with `policy.send`. |
+
+There are two kinds of token, and both work everywhere a token does:
+
+- From the command line, kept in a file the app reads (`WA_HUB_TOKENS`). The app picks up changes without a restart. A token is shown once, when it's minted.
+
+  ```bash
+  wa-hub token mint --name worker --accounts shop,personal [--triage] [--send]
+  wa-hub token list
+  wa-hub token revoke <id>
+  ```
+
+- From the dashboard's Koneksi page, which stores them in the app's own database. **Boleh kirim** gives one the `send` scope.
+
+Without a token file, `/v1` and `/mcp` answer 503.
+
+## Routes
+
+All under `/v1/accounts`, and limited to the accounts the token can read.
+
+| Route | Scope | What |
+| --- | --- | --- |
+| `GET /v1/accounts` | read | The accounts this token can read, with its scopes on each. |
+| `GET /{account}/chats?tab=&cursor=&limit=&sort=&kind=&late=` | read | One page of chats. `tab` is `unanswered`, `snoozed` or `all`. `kind` is `dm` or `group`. `late=1` keeps chats waiting over 2 hours. |
+| `GET /{account}/chats/{id}?before=&around=&limit=` | read | Messages in one chat. |
+| `GET /{account}/search?q=` | read | Full-text search over the account's messages. |
+| `GET /{account}/stats?days=` | read | Messages in and out per day, new chats, response times. |
+| `GET /{account}/status` | read | The link's state, history sync and media progress. |
+| `GET /{account}/media/<key>` | read | One file from the account's bucket. |
+| `POST /{account}/media/{id}/fetch` | read | Download an on-demand file now. |
+| `POST /{account}/chats/{id}/state` | triage | `{ "state": "open" \| "done" \| "snoozed", "until"? }` |
+| `POST /{account}/chats/{id}/notes` | triage | `{ "body" }` |
+| `POST /{account}/chats/{id}/refs` | triage | `{ "system", "ref", "url"? }` |
+| `DELETE /{account}/chats/{id}/refs/{ref}` | triage | Remove a ref. |
+| `POST /{account}/chats/{id}/messages` | send | `{ "body" }`. Queues a text and answers 202. |
+| `GET /{account}/chats/{id}/outbox` | read | Texts on their way out: queued, sending, sent or failed. |
+
+Two routes need no token: `GET /livez` for a container healthcheck, and `GET /health` (or `/health/{account}`) for each link's state and freshness.
+
+## The changes feed
+
+`GET /api/v1/changes?cursor=&limit=&since=` takes the same tokens and lists every message in the accounts the token can read, oldest first. Keep the cursor it returns and pass it back, and you see each message once.
+
+Each item looks like this:
+
+```json
+{
+  "kind": "event",
+  "id": "<account>:<message id>",
+  "updatedAt": 1794549600000,
+  "url": "…",
+  "deleted": false,
+  "data": { "group": "…", "title": "…", "note": "…", "at": 1794549600000, "from": "…", "text": "…" }
+}
+```
+
+A message is in the feed when it's stored, so an edit or a delete made after that isn't sent again. `since` (Unix ms, default 30 days back) sets how far back the feed starts, so old history synced later doesn't flood it.

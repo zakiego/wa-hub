@@ -1,0 +1,50 @@
+---
+title: MCP
+description: Connect Claude and other MCP clients to /mcp, with OAuth or a bearer token, and see what each tool does.
+---
+
+`/mcp` is an MCP server over streamable HTTP. It reads the same archives as the API, limited to the accounts the caller may read.
+
+## Connect Claude
+
+In claude.ai, open Settings, Connectors, **Add custom connector**, and paste your app's URL:
+
+```
+https://wa-hub.example.com/mcp
+```
+
+Leave the client id and secret empty. Claude finds the sign-in on its own (OAuth 2.1 with dynamic client registration). You sign in through the dashboard's sign-in, then a consent page asks which accounts Claude may read.
+
+A connection starts with `read` only. To let it send, turn on **Boleh kirim** for that connection on the dashboard's Koneksi page, where you can also cut it off.
+
+For OAuth to work:
+
+- The dashboard's sign-in must be set up, since the consent page needs someone signed in ([Self-hosting](/docs/self-hosting)).
+- `WA_HUB_PUBLIC_URL` should be the origin clients reach, like `https://wa-hub.example.com`.
+- `/mcp`, `/.well-known` and `/oauth` must stay reachable without the dashboard's sign-in, because Claude calls them from its servers.
+
+`WA_HUB_OAUTH=off` turns OAuth off.
+
+## Connect with a token
+
+Clients that can send a header use the same tokens as the [API](/docs/api):
+
+```
+Authorization: Bearer <token>
+```
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `list_accounts` | The accounts this caller can read, with each one's link state and how many chats wait for a reply. Start here. |
+| `list_chats` | One account's chats, with the same tabs as the dashboard, and a `since` filter on when the wait began. |
+| `get_chat` | Messages in one chat, with notes and refs. A reply line names the message it quotes by id. |
+| `search_messages` | Full-text search over an account's messages. |
+| `get_media` | One message's attachment: an image as an image, a text file as text. |
+| `get_stats` | Messages in and out per day, new chats and median first-response time in business hours. |
+| `send_message` | Send one plain text. Listed only for a caller with `send` on an account with `policy.send`. |
+
+Every tool but `send_message` is marked read-only. A caller without the `send` scope doesn't see `send_message` at all.
+
+`get_media` reads documents as text and voice notes as transcripts when `CF_AI_ACCOUNT_ID` and `CF_AI_TOKEN` are set (Cloudflare Workers AI). Transcripts also need the account's `transcription` language. Without those, it returns images and text files only. On an account with `media: "on-demand"`, the first call asks for the file and says to try again in about a minute.

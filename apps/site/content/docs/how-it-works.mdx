@@ -1,0 +1,51 @@
+---
+title: How it works
+description: One ingest process per number writes into that number's storage, and one app serves every number over REST, MCP and the dashboard.
+---
+
+wa-hub is two programs built from one Dockerfile. The ingest holds one WhatsApp number. The app serves every number.
+
+<HowItWorksDiagram>
+  Each WhatsApp number is linked as one device to its own ingest container (for example ingest-shop, ingest-personal and ingest-help). Each ingest writes into that number's own storage: a database and a bucket. One app container reads every number's storage and serves it over REST at /v1, MCP at /mcp and the dashboard at /app.
+</HowItWorksDiagram>
+
+## The ingest
+
+One container per number, all from the same image and picked by `ACCOUNT_ID`. Each one:
+
+- Holds the link to WhatsApp. The pairing lives in one file in its own volume.
+- Stores every event it receives as it arrived (`raw_events`), then turns it into chats, messages and media rows. A restart applies whatever was left from the last stop.
+- Downloads media per the number's policy.
+- Asks the phone for older history, looks up profile photos and asks the phone to re-upload expired media, all on one slow pace. See [Safety](/docs/safety).
+- Sends texts the app queued for it, on numbers whose policy allows sending.
+- Writes a heartbeat every 10 minutes, which the dashboard's status page reads.
+
+When WhatsApp logs the device out, replaces it or restricts the number, the ingest parks: it closes the connection, records why and idles. It never exits, so a restart policy can't loop it. [Troubleshooting](/docs/troubleshooting) lists the reasons.
+
+## The app
+
+One container for every number. It holds no WhatsApp connection, so restarting it never touches a link. It serves:
+
+- `/v1/...`: the REST API ([API](/docs/api)).
+- `/api/v1/changes`: a feed of new messages for other apps to pull.
+- `/mcp`: the MCP server ([MCP](/docs/mcp)), with OAuth for clients that sign in.
+- `/app`: the dashboard ([Dashboard](/docs/dashboard)).
+- `/livez` and `/health`: liveness, and each number's link state and freshness.
+
+The app and an ingest never talk to each other directly. When you send a text or start a pairing from the dashboard, the app writes a row into that number's database and the ingest picks it up.
+
+## Where data lives
+
+| What | Where |
+| --- | --- |
+| Chats, messages and the raw events | One database per number |
+| Media and profile photos | One bucket per number |
+| The link to WhatsApp | The ingest's volume, one file |
+| API keys, MCP servers, advisor threads | The app's volume, `hub.db` |
+| Signed-in MCP clients | The app's volume, `oauth.db` |
+
+The databases and buckets live in a [Lumbung](https://github.com/zakiego/lumbung) server when `LUMBUNG_URL` is set. Without it, each number is plain files under `DATA_DIR/<account>/`: `inbox.db` and a `media-store` folder.
+
+## Two images, one change at a time
+
+Both binaries build reproducibly, so a change that only touches the app produces a byte-identical ingest binary. The ingest image then doesn't change, and a redeploy leaves every WhatsApp link up.

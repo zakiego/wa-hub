@@ -1,0 +1,50 @@
+---
+title: Changelog
+description: Every wa-hub release, newest first.
+---
+
+wa-hub uses [semantic versioning](https://semver.org). Each release is a git tag `vX.Y.Z` on `main`.
+
+- While the version starts with `0.`, a minor bump (`0.2.0`) adds features or changes behavior. A patch bump (`0.1.1`) only fixes things.
+- From `1.0.0` on, a major bump means you have to do something when you upgrade, and the release notes say what.
+- Each release groups its changes by feature. Changes that need action from you on upgrade come first, under "Breaking".
+- Each entry ends with the PR that made it. The first release, `0.1.0`, sums up what existed before this changelog did, so its entries have no link.
+
+No release yet. The version in `package.json` is `0.0.0` until the first one.
+
+## Unreleased
+
+### Inbox
+
+- Added: An archive per WhatsApp number, with one ingest per number that reads everything and parks instead of looping when WhatsApp logs it out. ([#1](https://github.com/zakiego/wa-hub/pull/1))
+- Added: Profile photos, looked up in the slots the history backfill leaves idle. ([#3](https://github.com/zakiego/wa-hub/pull/3))
+- Changed: History already stored is skipped on arrival, so a history sync finishes sooner. ([#9](https://github.com/zakiego/wa-hub/pull/9))
+- Changed: The backfill rests 2 to 4 hours after each history request, so the phone stops showing sync notifications all day. ([#12](https://github.com/zakiego/wa-hub/pull/12))
+- Fixed: Album photos are stored, and `wa-hub renormalize` repairs the rows stored before the fix. ([#15](https://github.com/zakiego/wa-hub/pull/15))
+- Added: `policy.skip` lists media kinds a number never downloads, like video. ([#21](https://github.com/zakiego/wa-hub/pull/21))
+
+### Dashboard
+
+- Added: A dashboard with the inbox, search, keyboard triage, stats and a status page per number. ([#4](https://github.com/zakiego/wa-hub/pull/4), [#5](https://github.com/zakiego/wa-hub/pull/5))
+- Added: Sort options for the inbox and a sidebar you can resize. ([#7](https://github.com/zakiego/wa-hub/pull/7))
+- Changed: The dashboard works on phones. ([#10](https://github.com/zakiego/wa-hub/pull/10))
+- Added: Link a logged-out number again from its status page with a pairing code. ([#18](https://github.com/zakiego/wa-hub/pull/18))
+- Added: Answer chats from the dashboard, with reply drafts in your voice from the reply advisor. You still press send. ([#22](https://github.com/zakiego/wa-hub/pull/22))
+- Changed: The chat's side panel opens beside the thread instead of over it. ([#23](https://github.com/zakiego/wa-hub/pull/23))
+
+### API and MCP
+
+- Added: A REST API under `/v1/accounts/:account` and MCP tools at `/mcp`, with bearer tokens scoped to accounts. ([#1](https://github.com/zakiego/wa-hub/pull/1))
+- Added: OAuth for `/mcp`, so claude.ai connects with only the URL. ([#11](https://github.com/zakiego/wa-hub/pull/11))
+- Fixed: `get_chat` names the quoted message by id in reply lines. ([#13](https://github.com/zakiego/wa-hub/pull/13))
+- Added: A changes feed at `/api/v1/changes` for other apps to pull new messages. ([#16](https://github.com/zakiego/wa-hub/pull/16), [#17](https://github.com/zakiego/wa-hub/pull/17))
+- Changed: `list_chats` returns structured content and takes a `since` filter. ([#19](https://github.com/zakiego/wa-hub/pull/19))
+- Added: `send_message` for MCP clients holding the `send` scope, on numbers whose policy allows sending. ([#22](https://github.com/zakiego/wa-hub/pull/22))
+
+### Self-hosting
+
+- Added: `wa-hub compose` writes `compose.yaml` from `accounts.json`, with one ingest container per number. ([#1](https://github.com/zakiego/wa-hub/pull/1))
+
+### Site
+
+- Added: A landing page and these docs.

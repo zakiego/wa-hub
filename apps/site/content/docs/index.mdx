@@ -1,0 +1,38 @@
+---
+title: Overview
+description: wa-hub archives the WhatsApp chats of several numbers on your own machine and serves them over REST, MCP and a dashboard.
+---
+
+<Callout type="info" title="Experimental">
+  wa-hub is still early. Things may change between releases. It links to WhatsApp as a companion device, so read [Safety](/docs/safety) before you link a number you can't afford to lose.
+</Callout>
+
+wa-hub keeps every chat from each WhatsApp number you link and serves it to other apps. Each number is linked the way WhatsApp Web is, as a device under Linked devices. wa-hub reads everything that arrives and stores it, media included, in one archive per number.
+
+You read that archive three ways:
+
+- A REST API under `/v1`, with bearer tokens scoped to the numbers they may read.
+- An MCP server at `/mcp`, so Claude and other clients can search and read chats.
+- A dashboard at `/app`, where you triage chats, read them and answer.
+
+The [quickstart](/docs/quickstart) runs it on demo data in a few minutes, with no phone needed.
+
+## What it does
+
+- Archives each number in its own database and media store, so one number's trouble never touches another.
+- Fetches older history from your phone, slowly, the way WhatsApp Web does when you scroll up.
+- Tracks which chats wait on an answer, with notes, snooze and done states for triage.
+- Sends one thing: a plain text message a person wrote, on a number whose policy allows it.
+- Drafts replies in your voice in the dashboard. You pick a draft, edit it and press send yourself.
+
+## What it isn't
+
+- Not a bot. It never answers on its own, and nothing sends without a person asking.
+- Not the WhatsApp Business API. It's a linked device on a normal account, which is why it keeps so quiet. See [Safety](/docs/safety).
+- Not a hosted service. You run it yourself, as two Docker images.
+
+## Where to go next
+
+- [How it works](/docs/how-it-works): the processes and where data lives.
+- [Accounts and policy](/docs/accounts-and-policy): adding a number and choosing what it stores.
+- [Self-hosting](/docs/self-hosting): running it for real, with your own numbers.

@@ -1,0 +1,44 @@
+---
+title: Dashboard
+description: The dashboard at /app is where you triage chats across numbers, read them, answer them and let the reply advisor draft for you.
+---
+
+The dashboard lives at `/app` on the app's host. It shows every number in `accounts.json`, with a switcher down the side. Its own text is in Indonesian.
+
+## Signing in
+
+The dashboard has no password of its own. In production it sits behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/), and the app checks the Access token on every request to `/app/api`. Without the `ACCESS_*` settings, `/app/api` answers 503 and the dashboard shows nothing. [Self-hosting](/docs/self-hosting) has the setup.
+
+On your own machine, `WA_HUB_DEV_IDENTITY=you@example.com` makes the app trust that email instead, as in the [quickstart](/docs/quickstart).
+
+## Triage
+
+The chat list has three tabs:
+
+- Unanswered: chats where the last message is theirs, oldest wait first. A chat that has waited over 2 hours counts as late.
+- Snoozed: chats you put away until a time you picked.
+- All: every chat.
+
+Each chat can be marked done or snoozed, and can carry notes and links to other systems (an order id, a ticket). Reading a chat here never marks it read on the phone.
+
+## Answering
+
+On a number with `policy.send`, the thread has a message box. What you type goes out as a plain text message from that number, the same way a message sent from WhatsApp Web does. Each send is tracked as queued, sending, sent or failed. A failed send is never retried by itself: you send it again if you want to.
+
+## The reply advisor
+
+On a number with `policy.advisor` and a model key configured, the side panel drafts two to four replies to the open chat. It writes in your voice, from three sources, strongest first:
+
+1. The chat's own history.
+2. How you answered similar messages in other chats on the same number.
+3. A style guide the model writes from a sample of up to 4,000 messages you sent, kept until you ask it to learn again.
+
+Pick a draft and it goes into the message box. Edit it and press send yourself. The advisor has no tool that sends.
+
+It can also read other MCP servers for context, like an order system or a calendar. Add them on the Koneksi page by URL and token. A server's tools reach the model only when the server marks them read-only, unless you turn on **Boleh menulis** for that server. Tools that could reach a person (named like send, reply, message, post, email or notify) never reach the model.
+
+The advisor sends chat content to the model provider behind `ADVISOR_BASE_URL`. That's why it's off per number until you set `policy.advisor`.
+
+## Status
+
+The Status page shows each number's link state, the last heartbeat, and how far history and media have come. A number that needs linking again shows **Tautkan ulang** there ([Troubleshooting](/docs/troubleshooting)).

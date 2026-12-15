@@ -1,0 +1,53 @@
+---
+title: Accounts and policy
+description: Each WhatsApp number is an account in accounts.json, with a policy that decides what it stores, when it's quiet and whether it may send.
+---
+
+An account is one WhatsApp number. `accounts.json` at the repo root lists them, and both images read it:
+
+```json title="accounts.json"
+{
+  "accounts": [
+    { "id": "shop", "label": "Shop", "policy": { "media": "all", "send": true, "advisor": true } },
+    { "id": "personal", "label": "Personal", "policy": { "media": "on-demand", "skip": ["video"] } }
+  ]
+}
+```
+
+A new account needs only an `id` and a `label`. Everything else has a default.
+
+## Account fields
+
+| Field | What it does | Default |
+| --- | --- | --- |
+| `id` | Lowercase letters, digits and hyphens, up to 32 characters. Used in URLs and container names. | required |
+| `label` | The name the dashboard shows. | required |
+| `database` | The database that holds this number's archive. | `wa-<id>` |
+| `bucket` | The bucket that holds its media. | `wa-<id>` |
+| `policy` | The rules below. | all defaults |
+
+## Policy
+
+| Field | What it does | Default |
+| --- | --- | --- |
+| `timezone` | IANA zone for days, business hours and quiet hours. | `Asia/Makassar` |
+| `businessHours` | `{ "open", "close" }`, the hours that count toward response time in the stats. | `8` to `21` |
+| `quietHours` | `{ "from", "until" }`, the hours the ingest asks the phone for nothing. | `23` to `6` |
+| `media` | `all` downloads at once, `on-demand` when someone first reads it, `none` never. | `all` |
+| `skip` | Media kinds never downloaded, whatever `media` says: any of `image`, `video`, `audio`, `document`, `sticker`. | none |
+| `groups` | `false` drops group chats at ingest. | `true` |
+| `transcription` | A language code (`"en"`, `"id"`) for voice note transcripts over MCP, or `null` for none. | `null` |
+| `send` | Lets this number send text messages a person asked for. See [Safety](/docs/safety). | `false` |
+| `advisor` | Lets the dashboard's reply advisor read this number and hand messages to the model. | `false` |
+
+A skipped or `none` media row keeps only the facts about the file. The file itself is never fetched, even when someone asks for it.
+
+## After you change it
+
+`compose.yaml` has one ingest service per account, and it's generated from `accounts.json`. Regenerate it and commit both files together:
+
+```bash
+pnpm compose
+```
+
+The test suite fails while `compose.yaml` is stale. Then rebuild, deploy and link the new number ([Self-hosting](/docs/self-hosting)).
