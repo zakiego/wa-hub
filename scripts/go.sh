@@ -7,7 +7,8 @@
 #   scripts/go.sh typecheck   gofmt (lists unformatted files) and go vet
 #   scripts/go.sh test        go test ./...
 #   scripts/go.sh build       go build ./...
-#   scripts/go.sh compose     rewrite compose.yaml at the repo root from accounts.json
+#   scripts/go.sh run <args>  build cmd/wa-hub and run it from the repo root, where
+#                             accounts.json, compose.yaml and data/ live (pnpm cli)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,17 +35,17 @@ case "${1:-}" in
   build)
     go build ./...
     ;;
-  compose)
-    # wa-hub compose reads accounts.json and writes compose.yaml in its working
-    # directory, which is the repo root.
+  run)
+    # wa-hub reads accounts.json and writes compose.yaml and data/ in its
+    # working directory, so it runs from the repo root, not apps/server.
     bin=$(mktemp -d)
     trap 'rm -rf "$bin"' EXIT
     go build -o "$bin/wa-hub" ./cmd/wa-hub
     cd "$root"
-    "$bin/wa-hub" compose "${@:2}"
+    "$bin/wa-hub" "${@:2}"
     ;;
   *)
-    echo "usage: scripts/go.sh typecheck|test|build|compose" >&2
+    echo "usage: scripts/go.sh typecheck|test|build|run <args>" >&2
     exit 2
     ;;
 esac
