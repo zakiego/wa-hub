@@ -109,7 +109,9 @@ func TestMarkBackfill(t *testing.T) {
 	f := fresh(t)
 	f.live(w.Text(w.DMPN(false), "Halo", w.At("2026-11-13T01:00:00Z")))
 	id := db.Int(f.onlyChat(), "id")
-	state := func() db.Row { return f.get("SELECT backfill, backfill_at, backfill_pages, backfill_misses FROM chats") }
+	state := func() db.Row {
+		return f.get("SELECT backfill, backfill_at, backfill_pages, backfill_misses FROM chats")
+	}
 
 	if err := f.store.MarkBackfill(bg, id, BackfillOutcome{Older: true, Now: 10}); err != nil {
 		t.Fatal(err)
