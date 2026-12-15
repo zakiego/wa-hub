@@ -79,7 +79,7 @@ func servePort(getenv func(string) string) int {
 //	WA_HUB_DEV_IDENTITY dev only: an email /app/api trusts without Access
 //	CF_AI_ACCOUNT_ID, CF_AI_TOKEN (or the secret cf-ai-token)
 //	                    Workers AI for MCP get_media's documents and voice notes
-//	WA_HUB_WEB_DIR      the built dashboard (web/dist); served at /app when it holds index.html
+//	WA_HUB_WEB_DIR      the built dashboard (apps/app/dist); served at /app when it holds index.html
 //	PORT                default 3000
 //	HOST                default 0.0.0.0
 //	LUMBUNG_URL         the engine's base URL. Unset: local files under DATA_DIR/<account>/.

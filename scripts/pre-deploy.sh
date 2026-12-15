@@ -29,8 +29,8 @@ accounts=$(jq -r '.accounts[] | "\(.id) \(.database // ("wa-" + .id))"' accounts
 
 # The checkout's migration count: each migration opens with a line that is a lone tab
 # and "{" (internal/schema's TestMigrationLinesForPreDeploy keeps that true).
-migrations=$(grep -c $'^\t{$' internal/schema/schema.go || true)
-[ "$migrations" -gt 0 ] || { echo "pre-deploy: no migrations found in internal/schema/schema.go" >&2; exit 1; }
+migrations=$(grep -c $'^\t{$' apps/server/internal/schema/schema.go || true)
+[ "$migrations" -gt 0 ] || { echo "pre-deploy: no migrations found in apps/server/internal/schema/schema.go" >&2; exit 1; }
 
 # user_version prints the database's PRAGMA user_version, or nothing when it can't
 # be read (then a snapshot is taken anyway).

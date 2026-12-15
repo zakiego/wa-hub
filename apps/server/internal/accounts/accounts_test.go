@@ -152,7 +152,7 @@ func TestLoadFromVariableAndMissingFile(t *testing.T) {
 
 // Node: "ships an accounts.json that parses".
 func TestShippedAccountsJSONParses(t *testing.T) {
-	r, err := Load(func(string) string { return "" }, filepath.Join("..", ".."))
+	r, err := Load(func(string) string { return "" }, filepath.Join("..", "..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -44,16 +44,16 @@ func TestGolden(t *testing.T) {
 }
 
 func TestCommittedComposeIsFresh(t *testing.T) {
-	reg, err := accounts.Load(func(string) string { return "" }, "../..")
+	reg, err := accounts.Load(func(string) string { return "" }, "../../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	have, err := os.ReadFile("../../compose.yaml")
+	have, err := os.ReadFile("../../../../compose.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(have, Generate(reg, Options{})) {
-		t.Fatal("compose.yaml is out of date: run go run ./cmd/wa-hub compose")
+		t.Fatal("compose.yaml is out of date: run pnpm compose")
 	}
 }
 

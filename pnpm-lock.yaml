@@ -164,7 +164,9 @@ settings:
 
 importers:
 
-  .:
+  .: {}
+
+  apps/app:
     dependencies:
       ai:
         specifier: ^7.1.1

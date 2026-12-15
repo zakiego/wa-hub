@@ -10,13 +10,13 @@ import (
 	"time"
 )
 
-// The dashboard's files (web/dist, built by pnpm build:web with base /app/).
+// The dashboard's files (apps/app/dist, built by `pnpm --filter @wa-hub/app build` with base /app/).
 // They need no auth of their own: Cloudflare Access guards /app at the edge,
 // and every byte of data comes from /app/api, which checks Access itself.
 //
 //	GET /app            308 to /app/
 //	GET /app/<file>     the file; assets/ are hashed, so cached for good
-//	GET /app/<route>    index.html, for the client router (web/src/lib/router.ts)
+//	GET /app/<route>    index.html, for the client router (apps/app/src/lib/router.ts)
 //	GET /               302 to /app/
 
 const (

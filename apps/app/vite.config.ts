@@ -3,9 +3,9 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// The dashboard: built into web/dist, served by the Go app under /app
-// (internal/httpapi, WA_HUB_WEB_DIR). In dev, /app/api goes to
-// `go run ./cmd/wa-hub serve` on 127.0.0.1:4829 (README, Develop).
+// The dashboard: built into apps/app/dist, served by the Go app under /app
+// (apps/server/internal/httpapi, WA_HUB_WEB_DIR). In dev, /app/api goes to
+// `pnpm dev:server` on 127.0.0.1:4829 (README, Develop).
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   base: "/app/",
