@@ -46,6 +46,9 @@ type Account struct {
 // Options configures the tools.
 type Options struct {
 	Accounts []Account
+	// List, when set, is called for each request instead of Accounts, so
+	// accounts added from the dashboard show up without a restart (ADR 0010).
+	List func() []Account
 	// Reader reads documents and voice notes for get_media; nil serves
 	// images and text only.
 	Reader reader.Reader
@@ -83,6 +86,9 @@ type server struct {
 }
 
 func newServer(o Options, p *tokens.Principal) *mcp.Server {
+	if o.List != nil {
+		o.Accounts = o.List()
+	}
 	s := &server{o: o, p: p, byID: map[string]*Account{}}
 	for i := range o.Accounts {
 		s.byID[o.Accounts[i].Account.ID] = &o.Accounts[i]

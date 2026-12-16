@@ -1,7 +1,7 @@
 // The shapes /app/api answers with: src/api/queries.ts, stats.ts and app.ts.
 
 export type ChatState = "open" | "snoozed" | "done";
-export type Tab = "unanswered" | "all" | "snoozed";
+export type Tab = "unanswered" | "all";
 export type MediaStatus = "deferred" | "pending" | "expired" | "stored" | "placeholder" | "failed";
 
 export type Preview = {
@@ -87,6 +87,8 @@ export type Account = {
   scopes: string[];
   health: Health;
   counts: Counts | null;
+  /** Added from the dashboard (not accounts.json): it can be removed there too. */
+  added?: boolean;
 };
 
 export type AccountList = { accounts: Account[]; now: number };

@@ -1,6 +1,8 @@
 // Package composegen writes compose.yaml from the account registry (ADR 0003):
-// one app container for every account, and one ingest container per account
-// with its own volume and only its own Lumbung token.
+// one app container for every account, one ingest container per account in
+// accounts.json with its own volume and only its own Lumbung token, and one
+// ingest-added container that runs the accounts added from the dashboard
+// (ADR 0010).
 package composegen
 
 import (
@@ -112,6 +114,30 @@ services:
     mem_limit: 512m
     logging: *logging
 {{end}}
+  # The sockets of the accounts added from the dashboard (ADR 0010): a
+  # supervisor that runs one wa-hub-ingest process per account in
+  # /data/accounts.added.json, and starts and stops them as the file changes.
+  # It shares the app's volume, where those accounts keep their archive, media
+  # and pairing under /data/<account>/, so no Lumbung token is needed.
+  ingest-added:
+{{- if .NoIngests}}
+    build:
+      context: .
+      target: ingest
+{{- else}}
+    pull_policy: never
+{{- end}}
+    image: wa-hub-ingest:latest
+    restart: unless-stopped
+    environment:
+      ACCOUNT_ID: added
+      LOG_LEVEL: ${LOG_LEVEL:-warn}
+    volumes:
+      - app-data:/data
+    stop_grace_period: 30s
+    mem_limit: 1g
+    logging: *logging
+
 # Files on the mini, never in this checkout (docs/deploy.md, runbook 2).
 secrets:
 {{- range .Ingests}}
@@ -131,17 +157,24 @@ volumes:
 {{- end}}
 `))
 
-// Generate is compose.yaml for reg, accounts sorted by id.
+// Generate is compose.yaml for reg, accounts sorted by id. Accounts added
+// from the dashboard get no container of their own: ingest-added runs them.
 func Generate(reg *accounts.Registry, o Options) []byte {
 	if o.Port == 0 {
 		o.Port = DefaultPort
 	}
-	ids := reg.IDs()
+	var ids []string
+	for _, a := range reg.Accounts() {
+		if !a.Added {
+			ids = append(ids, a.ID)
+		}
+	}
 	slices.Sort(ids)
 	data := struct {
-		Port    int
-		Ingests []ingest
-	}{Port: o.Port}
+		Port      int
+		Ingests   []ingest
+		NoIngests bool
+	}{Port: o.Port, NoIngests: len(ids) == 0}
 	for i, id := range ids {
 		data.Ingests = append(data.Ingests, ingest{
 			ID:    id,

@@ -52,12 +52,12 @@ const snapshotLabels = () =>
       return e.label;
     });
 
-test("an agent can switch tabs, open a chat and triage it", async () => {
+test("an agent can open a chat from the list, with no triage controls in the thread", async () => {
   render(<App />);
   await screen.findByText("Bu Rahmah");
 
   const labels = snapshotLabels();
-  for (const label of ["Akun", "Cari chat atau pesan", "Saring chat", "Chat semua", "Inbox", "Statistik", "Status"]) {
+  for (const label of ["Ganti nomor", "Cari chat atau pesan", "Saring chat", "Chat semua", "Inbox", "Statistik", "Status"]) {
     expect(labels, `${label} is missing from the snapshot`).toContain(label);
   }
 
@@ -71,52 +71,20 @@ test("an agent can switch tabs, open a chat and triage it", async () => {
   await screen.findByText("Masih, Bu");
 
   const threadLabels = snapshotLabels();
-  for (const label of ["Tunda", "Selesai", "Info chat", "Kembali ke daftar chat"]) expect(threadLabels).toContain(label);
-
-  const snooze = await agent.act({ steps: [{ ref: "Tunda", action: "press", args: ["Besok pagi"] }] });
-  expect(snooze.ok, snooze.error?.message).toBe(true);
-  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/state"))).toBe(true));
-  const posted = calls.find((c) => c.method === "POST" && c.path.endsWith("/state"))!.body as { state: string; until: number };
-  expect(posted.state).toBe("snoozed");
-  // "Besok pagi" is 08.00 WITA (UTC+8) tomorrow, which is midnight UTC.
-  const DAY = 86_400_000;
-  expect(posted.until).toBe((Math.floor((Date.now() + 8 * 3_600_000) / DAY) + 1) * DAY);
-
-  await screen.findByRole("button", { name: "Buka lagi" });
-  const reopen = await agent.act({ steps: [{ ref: "Buka lagi", action: "press" }] });
-  expect(reopen.ok, reopen.error?.message).toBe(true);
-  await screen.findByRole("button", { name: "Selesai" });
-  const done = await agent.act({ steps: [{ ref: "Selesai", action: "press" }] });
-  expect(done.ok, done.error?.message).toBe(true);
-  await waitFor(() => expect(calls.filter((c) => c.path.endsWith("/state")).map((c) => (c.body as { state: string }).state)).toEqual(["snoozed", "open", "done"]));
+  for (const label of ["Info chat", "Kembali ke daftar chat"]) expect(threadLabels).toContain(label);
+  for (const label of ["Tunda", "Selesai", "Buka lagi"]) expect(threadLabels).not.toContain(label);
 });
 
-test("notes save from the info panel, and removing a ref needs a person", async () => {
+test("the info panel shows who the chat is with, and no notes or refs", async () => {
   history.replaceState(null, "", "/app/vorneo/chat/1");
   render(<App />);
   await screen.findByText("Masih, Bu");
-  expect(screen.getByText(/vorneo D-1024/)).toBeTruthy();
-
+  expect(screen.queryByText(/vorneo D-1024/)).toBeNull();
   const info = await agent.act({ steps: [{ ref: "Info chat", action: "press" }] });
   expect(info.ok, info.error?.message).toBe(true);
-  await screen.findByText("Catatan");
-
-  const note = await agent.act({
-    steps: [
-      { ref: "Catatan baru", action: "setValue", args: ["Survei Sabtu jam 9"] },
-      { ref: "Simpan catatan", action: "press" },
-    ],
-  });
-  expect(note.ok, note.error?.message).toBe(true);
-  await screen.findByText("Survei Sabtu jam 9");
-  expect(calls.find((c) => c.path.endsWith("/notes"))?.body).toEqual({ body: "Survei Sabtu jam 9" });
-
-  const remove = { steps: [{ ref: "Hapus vorneo D-1024", action: "press" }] };
-  expect((await agent.act(remove)).ok).toBe(false);
-  expect(calls.some((c) => c.method === "DELETE")).toBe(false);
-  approve = true;
-  expect((await agent.act(remove)).ok).toBe(true);
-  await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path.endsWith("/refs/7"))).toBe(true));
+  await screen.findByRole("complementary", { name: "Info kontak" });
+  expect(screen.queryByText("Catatan")).toBeNull();
+  expect(screen.queryByText("Referensi")).toBeNull();
 });
 
 test("search shows matching chats", async () => {
@@ -143,7 +111,7 @@ test("status shows the socket, the park reason and sync progress", async () => {
   await act(async () => {
     await agent.act({ steps: [{ ref: "Status", action: "press" }] });
   });
-  await screen.findByText("Berhenti, perlu ditautkan ulang");
+  expect((await screen.findAllByText("Perlu ditautkan")).length).toBeGreaterThan(0);
   expect(screen.getByText("logged out (401)")).toBeTruthy();
   expect(screen.getByText("24 dari 28")).toBeTruthy();
 });
@@ -202,7 +170,7 @@ test("the command palette opens a page", async () => {
   expect(screen.queryByRole("dialog", { name: "Perintah" })).toBeNull();
 });
 
-test("J and K walk the inbox, and E marks done then opens the next chat", async () => {
+test("J and K walk the inbox", async () => {
   const user = userEvent.setup();
   render(<App />);
   await screen.findByText("Bu Rahmah");
@@ -213,22 +181,6 @@ test("J and K walk the inbox, and E marks done then opens the next chat", async 
   await waitFor(() => expect(location.pathname).toBe("/app/vorneo/chat/2"));
   await user.keyboard("k");
   await waitFor(() => expect(location.pathname).toBe("/app/vorneo/chat/1"));
-  await screen.findByRole("button", { name: "Selesai" });
-  await user.keyboard("e");
-  await waitFor(() => expect(calls.find((c) => c.path.endsWith("/chats/1/state"))?.body).toEqual({ state: "done" }));
-  await waitFor(() => expect(location.pathname).toBe("/app/vorneo/chat/2"));
-});
-
-test("after a click on a row, H still opens Tunda even when the chat name starts with H", async () => {
-  const user = userEvent.setup();
-  current = chat({ savedName: "Hendra" });
-  render(<App />);
-  await user.click(await screen.findByText("Hendra"));
-  await screen.findByText("Masih, Bu");
-  await screen.findByRole("button", { name: "Selesai" });
-  await waitFor(() => expect(document.activeElement?.closest('[role="listbox"]')).toBeNull());
-  await user.keyboard("h");
-  await screen.findByRole("menuitem", { name: /Besok pagi/ });
 });
 
 test("with room beside the thread the info panel sits next to the chat and remembers being closed", async () => {

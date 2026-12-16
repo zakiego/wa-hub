@@ -93,6 +93,11 @@ func replayConfig(spec string, getenv func(string) string, a accounts.Account) (
 	if getenv("LUMBUNG_URL") == "" {
 		return db.Config{}, fmt.Errorf("%s needs LUMBUNG_URL", spec)
 	}
+	// An added account has no Lumbung database (ADR 0010): ConfigFor would
+	// hand back its live file for any branch.
+	if a.Added {
+		return db.Config{}, fmt.Errorf("%s: account %s was added from the dashboard and has no Lumbung database; replay between file paths", spec, a.ID)
+	}
 	// ConfigFor reads "" as main.
 	if branch == "" {
 		return db.Config{}, fmt.Errorf("lumbung: needs a branch (lumbung:<branch>)")

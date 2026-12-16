@@ -7,7 +7,8 @@ export type Route =
   | { view: "inbox"; account: string; chatId: number | null }
   | { view: "stats"; account: string }
   | { view: "status"; account: string }
-  | { view: "connections"; account: string };
+  | { view: "connections"; account: string }
+  | { view: "numbers"; account: string };
 
 export function parseRoute(pathname: string): Route {
   const rest = pathname.startsWith(BASE) ? pathname.slice(BASE.length) : pathname.replace(/^\/app\/?/, "");
@@ -16,6 +17,7 @@ export function parseRoute(pathname: string): Route {
   if (view === "stats") return { view: "stats", account };
   if (view === "status") return { view: "status", account };
   if (view === "connections") return { view: "connections", account };
+  if (view === "numbers") return { view: "numbers", account };
   const chatId = view === "chat" ? Number(id) : NaN;
   return { view: "inbox", account, chatId: Number.isInteger(chatId) && chatId > 0 ? chatId : null };
 }

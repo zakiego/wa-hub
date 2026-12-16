@@ -3,14 +3,15 @@ title: Self-hosting
 description: Run wa-hub for real with Docker Compose, a storage server, secrets, a sign-in in front of the dashboard and your own linked numbers.
 ---
 
-A real deploy is the app container plus one ingest container per number, from one `compose.yaml` that wa-hub writes for you.
+A real deploy is the app container plus the ingest containers that hold the WhatsApp links, from one `compose.yaml` that wa-hub writes for you.
 
 ## What runs
 
 | Service | Image | What |
 | --- | --- | --- |
 | `app` | `wa-hub:latest` | REST, MCP and the dashboard for every number. Listens on port 3000 inside the container. |
-| `ingest-<id>` | `wa-hub-ingest:latest` | One WhatsApp link per number. Its volume holds only the pairing. |
+| `ingest-<id>` | `wa-hub-ingest:latest` | One WhatsApp link per number in `accounts.json`. Its volume holds only the pairing. |
+| `ingest-added` | `wa-hub-ingest:latest` | The links of the numbers added from the dashboard, one process each. It shares the app's volume, where those numbers keep their files. |
 
 Both images are built from the repo's `Dockerfile` (`--target app` and `--target ingest`). They're `scratch` images with no shell, so you run a subcommand instead:
 
@@ -20,13 +21,15 @@ docker compose run --rm --no-deps --entrypoint /wa-hub app <subcommand>
 
 ## 1. List your numbers
 
-Write `accounts.json` ([Accounts and policy](/docs/accounts-and-policy)), then generate the compose file:
+The simplest start lists none: set `accounts.json` to `{"accounts": []}` and add every number from the dashboard after the deploy ([Accounts and policy](/docs/accounts-and-policy)). Those keep their data in the app's volume and need no storage server.
+
+A number that should live on a storage server goes in `accounts.json`. After any change to it, generate the compose file:
 
 ```bash
 pnpm compose
 ```
 
-The generated file expects a [Lumbung](https://github.com/zakiego/lumbung) server on the Docker host at port 4805, with one database and one bucket per number. Create those, and one token per number with write access to just its own database and bucket.
+For those numbers the generated file expects a [Lumbung](https://github.com/zakiego/lumbung) server on the Docker host at port 4805, with one database and one bucket per number. Create those, and one token per number with write access to just its own database and bucket.
 
 ## 2. Secrets
 
@@ -95,7 +98,8 @@ Every variable is optional except `ACCOUNT_ID` for the ingest, which compose set
 | Variable | Process | What |
 | --- | --- | --- |
 | `WA_HUB_ACCOUNTS` | both | The accounts file, default `./accounts.json`. |
-| `ACCOUNT_ID` | ingest | Which account this process holds. |
+| `WA_HUB_ADDED_ACCOUNTS` | both | The numbers added from the dashboard, default `DATA_DIR/accounts.added.json`. |
+| `ACCOUNT_ID` | ingest | Which account this process holds. `added` runs one process per number added from the dashboard. |
 | `LUMBUNG_URL` | both | The storage server. Unset: plain files under `DATA_DIR/<account>/`. |
 | `LUMBUNG_TOKEN_<ID>` | both | A number's storage token, else the Docker secret `lumbung-token-<id>`. |
 | `LUMBUNG_MAX_RPS` | both | Requests a second each process sends the storage server. |

@@ -1,6 +1,6 @@
 import { Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandItemIcon, CommandList, CommandSeparator } from "@ui-sdk/react/command";
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import { ChatCircleIcon, CheckIcon, DesktopIcon, MagnifyingGlassIcon, MoonIcon, SunIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { CheckIcon, DesktopIcon, MagnifyingGlassIcon, MoonIcon, PlusIcon, SunIcon, UserIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useResource } from "../lib/api.ts";
 import { chatName, waNumber } from "../lib/format.ts";
@@ -15,10 +15,22 @@ const THEME_ICON: Record<Theme, ReactNode> = { system: <DesktopIcon />, light: <
 
 const GROUP_LABEL = "px-2 pt-2 pb-1 text-xs font-medium text-subtle";
 const ITEM =
-  "flex h-9 cursor-default items-center gap-2.5 rounded-md px-2 text-sm text-text outline-none data-highlighted:bg-tint data-disabled:opacity-50 [&_[data-slot=command-item-icon]]:text-subtle [&_svg]:size-4";
+  "flex h-9 cursor-default items-center gap-2.5 rounded-lg px-2 text-sm text-text outline-none data-highlighted:bg-tint data-disabled:opacity-50 [&_[data-slot=command-item-icon]]:text-subtle [&_svg]:size-4";
 
 /** ⌘K: jump to a page, a chat, an account or a theme. */
-export function Palette({ open, onOpenChange, accounts, current }: { open: boolean; onOpenChange: (open: boolean) => void; accounts: Account[]; current: Account }) {
+export function Palette({
+  open,
+  onOpenChange,
+  accounts,
+  current,
+  onAdd,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  accounts: Account[];
+  current: Account;
+  onAdd?: () => void;
+}) {
   const theme = useTheme();
   const recent = useResource<ChatPage>(chatsPath(current.id, { tab: "all", sort: null, kind: null, late: false }), { maxAge: 30_000 });
   const chats = recent.data?.chats ?? [];
@@ -29,13 +41,14 @@ export function Palette({ open, onOpenChange, accounts, current }: { open: boole
     else if (kind === "chat") navigate(href(current.id, `chat/${arg}`));
     else if (kind === "account") navigate(href(arg));
     else if (kind === "theme") setTheme(arg as Theme);
+    else if (kind === "add") onAdd?.();
     onOpenChange(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={(o) => onOpenChange(o)}>
       <DialogBackdrop className="fixed inset-0 z-40 bg-(--scrim)" />
-      <DialogContent className="fixed top-[12vh] left-1/2 z-50 flex max-h-[min(30rem,76vh)] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-xl bg-control text-text shadow-[0_0_0_1px_var(--line),0_4px_40px_var(--shade),0_3px_12px_var(--shade)] outline-none">
+      <DialogContent className="fixed top-[12vh] left-1/2 z-50 flex max-h-[min(30rem,76vh)] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-control text-text shadow-[0_0_0_1px_var(--line),var(--shadow-lg)] outline-none">
         <DialogTitle className="sr-only">Perintah</DialogTitle>
         <Command onAction={run} className="flex min-h-0 flex-col">
           <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-hairline px-4">
@@ -61,6 +74,14 @@ export function Palette({ open, onOpenChange, accounts, current }: { open: boole
                   </span>
                 </CommandItem>
               ))}
+              {onAdd && (
+                <CommandItem value="add:number" keywords={["tambah", "nomor", "akun", "add", "number"]} className={ITEM}>
+                  <CommandItemIcon>
+                    <PlusIcon />
+                  </CommandItemIcon>
+                  <span className="flex-1">Tambah nomor</span>
+                </CommandItem>
+              )}
             </CommandGroup>
             {chats.length > 0 && (
               <>
@@ -72,7 +93,7 @@ export function Palette({ open, onOpenChange, accounts, current }: { open: boole
                     const number = c.kind === "dm" ? waNumber(c.waId) : null;
                     return (
                       <CommandItem key={c.id} value={`chat:${c.id}`} keywords={[c.waId ?? "", number ?? ""]} className={ITEM}>
-                        <CommandItemIcon>{c.kind === "group" ? <UsersThreeIcon /> : <ChatCircleIcon />}</CommandItemIcon>
+                        <CommandItemIcon>{c.kind === "group" ? <UsersThreeIcon /> : <UserIcon />}</CommandItemIcon>
                         <span className="min-w-0 flex-1 truncate">{name}</span>
                         {number && number !== name && <span className="shrink-0 text-xs text-subtle tabular-nums max-sm:hidden">{number}</span>}
                       </CommandItem>
@@ -85,7 +106,7 @@ export function Palette({ open, onOpenChange, accounts, current }: { open: boole
               <>
                 <CommandSeparator className="mx-2 my-1 h-px bg-hairline" />
                 <CommandGroup>
-                  <CommandGroupLabel className={GROUP_LABEL}>Ganti akun</CommandGroupLabel>
+                  <CommandGroupLabel className={GROUP_LABEL}>Ganti nomor</CommandGroupLabel>
                   {accounts.map((a) => (
                     <CommandItem key={a.id} value={`account:${a.id}`} disabled={a.id === current.id} className={ITEM}>
                       <span aria-hidden="true" className="flex size-4 items-center justify-center rounded-[4px] bg-strong text-2xs font-semibold text-canvas">

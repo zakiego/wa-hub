@@ -4,7 +4,6 @@ import { ArrowCounterClockwiseIcon, CaretDownIcon, CopySimpleIcon, LightbulbIcon
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useEffect, useMemo, useState } from "react";
 import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from "@/components/ai-elements/conversation";
-import { Loader } from "@/components/ai-elements/loader";
 import { Message, MessageAction, MessageActions, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import {
   PromptInput,
@@ -18,10 +17,10 @@ import {
   PromptInputTextarea,
   PromptInputTools,
 } from "@/components/ai-elements/prompt-input";
-import { Shimmer } from "@/components/ai-elements/shimmer";
 import { Source, Sources, SourcesContent, SourcesTrigger } from "@/components/ai-elements/sources";
 import { Suggestion, Suggestions } from "@/components/ai-elements/suggestion";
 import { Button } from "@/components/ui/button";
+import { ShimmeringText } from "@/components/ui/shimmering-text";
 import { API, api, useResource } from "../lib/api.ts";
 import type { AdvisorThread, AdvisorTurn, Draft } from "../lib/types.ts";
 
@@ -106,8 +105,8 @@ function DraftMessage({ draft, index, onUse }: { draft: Draft; index: number; on
   return (
     <Message from="user" className="rise-in max-w-full" style={{ animationDelay: `${index * 40}ms` }}>
       <p className="ml-auto text-xs font-medium text-muted-foreground">{draft.label || `Opsi ${index + 1}`}</p>
-      <MessageContent className="group-[.is-user]:bg-bubble-out group-[.is-user]:text-foreground">
-        <button type="button" onClick={() => onUse(draft.text)} aria-label={`Pakai: ${draft.text}`} className="cursor-pointer text-left whitespace-pre-wrap outline-none focus-visible:underline">
+      <MessageContent className="bubble-shadow group-[.is-user]:bg-bubble-out group-[.is-user]:px-3 group-[.is-user]:py-2 group-[.is-user]:text-base group-[.is-user]:leading-[1.45] group-[.is-user]:text-foreground">
+        <button type="button" onClick={() => onUse(draft.text)} aria-label={`Pakai: ${draft.text}`} className="min-w-0 cursor-pointer text-left break-words whitespace-pre-wrap outline-none [overflow-wrap:anywhere] focus-visible:underline">
           {draft.text}
         </button>
       </MessageContent>
@@ -175,9 +174,9 @@ export function AdvisorBody({ account, chatId, onUse }: { account: string; chatI
     return stored.error ? (
       <ConversationEmptyState title={stored.error.message} description="" icon={<LightbulbIcon />} />
     ) : (
-      <div className="flex flex-1 items-center justify-center">
-        <Loader />
-      </div>
+      <p role="status" className="flex flex-1 items-center justify-center text-sm">
+        <ShimmeringText text="Memuat saran" />
+      </p>
     );
   }
   return <AdvisorChat key={path} account={account} path={path} initial={stored.data.turns} onUse={onUse} />;
@@ -266,7 +265,7 @@ function AdvisorChat({ account, path, initial, onUse }: { account: string; path:
     return (
       <ConversationEmptyState title="" description="">
         <LightbulbIcon aria-hidden="true" className="size-6 text-muted-foreground" />
-        <Button variant="strong" onClick={() => ask("")}>Sarankan balasan</Button>
+        <Button onClick={() => ask("")}>Sarankan balasan</Button>
         {problem && (
           <p role="alert" className="max-w-64 text-xs text-destructive text-pretty">
             {problem}
@@ -283,16 +282,16 @@ function AdvisorChat({ account, path, initial, onUse }: { account: string; path:
           {shown.map((m) =>
             m.role === "user" ? (
               <Message key={m.id} from="user">
-                <MessageContent>{textOf(m)}</MessageContent>
+                <MessageContent className="group-[.is-user]:rounded-2xl group-[.is-user]:px-3.5 group-[.is-user]:py-2.5 break-words whitespace-pre-wrap [overflow-wrap:anywhere]">{textOf(m)}</MessageContent>
               </Message>
             ) : (
               <AdvisorReply key={m.id} m={m} latest={busy || m.id === messages[lastAssistant]?.id} onUse={onUse} />
             ),
           )}
           {now && (
-            <Shimmer as="p" className="text-sm">
-              {`${now}…`}
-            </Shimmer>
+            <p role="status" className="text-sm">
+              <ShimmeringText key={now} text={`${now}…`} />
+            </p>
           )}
           {problem && !busy && (
             <p role="alert" className="text-xs text-destructive">

@@ -1,5 +1,6 @@
 import { toast } from "@ui-sdk/react/toast";
 import { HardDrivesIcon, KeyIcon, PlugsConnectedIcon, PlugsIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { clsx } from "clsx";
 import { useState, type ComponentType, type ReactNode } from "react";
 import {
   AlertDialog,
@@ -12,13 +13,13 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardAction, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemSeparator, ItemTitle } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -33,22 +34,28 @@ export const CONNECTIONS = "/connections";
 
 type SectionId = "apps" | "keys" | "sources";
 
-const SECTIONS: Array<{ id: SectionId; label: string; Icon: ComponentType<{ weight?: "regular" | "fill" }> }> = [
+const SECTIONS: Array<{
+  id: SectionId;
+  label: string;
+  Icon: ComponentType<{ weight?: "regular" | "fill" }>;
+}> = [
   { id: "apps", label: "Aplikasi", Icon: PlugsIcon },
   { id: "keys", label: "API key", Icon: KeyIcon },
   { id: "sources", label: "MCP", Icon: HardDrivesIcon },
 ];
 
-/** One section: a card with its title and action on top, its rows inside. */
-function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+/** One section: a card with its title, one short line and the primary action on top, its rows inside. */
+function Section({ title, line, action, children }: { title: string; line?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="w-full max-w-[760px] px-4 py-6 md:px-8 md:py-7">
-      <Card>
-        <CardHeader>
-          <CardTitle>{title}</CardTitle>
-          {action && <CardAction>{action}</CardAction>}
+    <div className="w-full max-w-[760px] px-4 pt-4 pb-6 md:px-8 md:py-7">
+      <Card className="gap-0 py-0">
+        <CardHeader className="gap-0.5 px-5 pt-5 pb-4">
+          <CardTitle className={clsx(action && line && "max-sm:row-span-2 max-sm:self-center")}>{title}</CardTitle>
+          {/* Beside an action on a phone the line has no room; the title and the button say enough. */}
+          {line && <CardDescription className={clsx("text-sm text-subtle", action && "max-sm:hidden")}>{line}</CardDescription>}
+          {action && <CardAction className="self-center">{action}</CardAction>}
         </CardHeader>
-        <CardContent>{children}</CardContent>
+        {children}
       </Card>
     </div>
   );
@@ -57,23 +64,83 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 /** The rows of a section, a hairline between two. */
 function Rows({ label, children }: { label: string; children: ReactNode[] }) {
   return (
-    <ItemGroup aria-label={label} className="gap-0">
+    <div role="list" aria-label={label} className="divide-y divide-hairline border-t border-hairline px-5">
       {children.map((row, i) => (
-        <div role="listitem" key={i} className="flex flex-col">
-          {i > 0 && <ItemSeparator className="my-0" />}
+        <div role="listitem" key={i}>
           {row}
         </div>
       ))}
-    </ItemGroup>
+    </div>
   );
 }
 
-function None({ icon, children, action }: { icon: ReactNode; children: ReactNode; action?: ReactNode }) {
+/** One row: the name with a mono id or url under it, tags below, actions on the right (under it on a phone). */
+function Row({ title, meta, tags, children }: { title: ReactNode; meta: ReactNode; tags?: ReactNode; children: ReactNode }) {
   return (
-    <Empty className="py-10">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">{icon}</EmptyMedia>
-        <EmptyTitle className="text-sm font-normal text-muted-foreground">{children}</EmptyTitle>
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 py-4">
+      <div className="flex min-w-[min(100%,14rem)] flex-1 flex-col gap-1">
+        <div className="line-clamp-2 text-sm font-medium text-strong [overflow-wrap:anywhere]">{title}</div>
+        <div className="flex min-w-0 items-baseline gap-1 text-xs text-subtle tabular-nums">{meta}</div>
+        {tags && <div className="mt-1 flex flex-wrap gap-1">{tags}</div>}
+      </div>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-x-5 gap-y-2">{children}</div>
+    </div>
+  );
+}
+
+/** The accounts a key or app reaches, as small neutral tags. */
+function AccountTags({ ids, labels }: { ids: string[]; labels: Map<string, string> }) {
+  const names = ids.includes("*") ? ["Semua nomor"] : ids.map((id) => labels.get(id) ?? id);
+  return names.map((n) => (
+    <Badge key={n} variant="secondary" className="h-[22px] max-w-full rounded-md px-1.5 font-normal text-label ring-1 ring-hairline" title={n}>
+      <span className="truncate">{n}</span>
+    </Badge>
+  ));
+}
+
+/** A mono id or url, cut to fit, then when it was last used. */
+function Meta({ mono, used }: { mono: string; used: string }) {
+  return (
+    <>
+      <span translate="no" className="min-w-0 truncate font-mono">
+        {mono}
+      </span>
+      <span className="shrink-0 whitespace-nowrap">· {used}</span>
+    </>
+  );
+}
+
+/** A read-only value with a copy button: the MCP URL, a new key. */
+function CopyField({ id, label, value, copyLabel, done, wrap }: { id: string; label?: string; value: string; copyLabel: string; done: string; wrap?: boolean }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      {label && (
+        <span id={id} className="text-xs font-medium text-label">
+          {label}
+        </span>
+      )}
+      <div aria-labelledby={label ? id : undefined} role="group" className="flex min-h-9 items-center gap-1 rounded-xl bg-tint py-1 pr-1 pl-3 shadow-[inset_0_0_0_1px_var(--line)]">
+        <code
+          translate="no"
+          className={wrap ? "min-w-0 flex-1 py-1 font-mono text-xs break-all text-text select-all" : "min-w-0 flex-1 truncate font-mono text-xs text-text select-all"}
+        >
+          {value}
+        </code>
+        <CopyButton text={value} label={copyLabel} done={done} />
+      </div>
+    </div>
+  );
+}
+
+/** An empty state: one icon tile, one line, the primary action. `bare` when it stands outside a card. */
+function None({ icon, children, action, bare }: { icon: ReactNode; children: ReactNode; action?: ReactNode; bare?: boolean }) {
+  return (
+    <Empty className={bare ? "gap-4 px-5 py-16" : "gap-4 rounded-none border-t border-solid border-hairline px-5 py-12"}>
+      <EmptyHeader className="gap-3">
+        <EmptyMedia variant="icon" className="mb-0 size-10 rounded-xl bg-tint text-label shadow-[inset_0_0_0_1px_var(--hairline)] [&_svg:not([class*='size-'])]:size-5">
+          {icon}
+        </EmptyMedia>
+        <EmptyTitle className="text-sm font-normal text-subtle">{children}</EmptyTitle>
       </EmptyHeader>
       {action && <EmptyContent>{action}</EmptyContent>}
     </Empty>
@@ -91,7 +158,21 @@ function Toggle({ label, checked, onChange, name }: { label: string; checked: bo
 }
 
 /** A step that's hard to undo asks once before it happens. */
-function Confirm({ triggerLabel, trigger, title, body, action, onConfirm }: { triggerLabel: string; trigger: string; title: string; body: string; action: string; onConfirm: () => void }) {
+function Confirm({
+  triggerLabel,
+  trigger,
+  title,
+  body,
+  action,
+  onConfirm,
+}: {
+  triggerLabel: string;
+  trigger: string;
+  title: string;
+  body: string;
+  action: string;
+  onConfirm: () => void;
+}) {
   return (
     <AlertDialog>
       <AlertDialogTrigger render={<Button variant="outline" size="sm" aria-label={triggerLabel} />}>{trigger}</AlertDialogTrigger>
@@ -112,7 +193,23 @@ function Confirm({ triggerLabel, trigger, title, body, action, onConfirm }: { tr
 }
 
 /** A switch whose "on" reaches outside wa-hub: turning it on asks first, turning it off doesn't. */
-function GuardedToggle({ label, name, on, title, body, agent, onChange }: { label: string; name: string; on: boolean; title: string; body: string; agent: string; onChange: (next: boolean) => void }) {
+function GuardedToggle({
+  label,
+  name,
+  on,
+  title,
+  body,
+  agent,
+  onChange,
+}: {
+  label: string;
+  name: string;
+  on: boolean;
+  title: string;
+  body: string;
+  agent: string;
+  onChange: (next: boolean) => void;
+}) {
   const [asking, setAsking] = useState(false);
   return (
     <>
@@ -142,8 +239,6 @@ function GuardedToggle({ label, name, on, title, body, agent, onChange }: { labe
     </>
   );
 }
-
-const accountsLine = (ids: string[], labels: Map<string, string>) => (ids.includes("*") ? "Semua akun" : ids.map((id) => labels.get(id) ?? id).join(", "));
 
 function useActions(reload: () => Promise<void>) {
   return async (run: () => Promise<unknown>, done?: string) => {
@@ -177,27 +272,17 @@ function AppRow({ c, labels, tz, now, act }: { c: Connection; labels: Map<string
   const used = c.lastUsedAt ? `dipakai ${stamp(c.lastUsedAt, now, tz)}` : "belum dipakai";
   const path = `${CONNECTIONS}/${encodeURIComponent(c.id)}`;
   return (
-    <Item size="sm" className="px-0">
-      <ItemContent className="min-w-[min(100%,13rem)]">
-        <ItemTitle className="line-clamp-2 block [overflow-wrap:anywhere]">
-          {c.client} <span className="text-xs font-normal text-muted-foreground">{c.host}</span>
-        </ItemTitle>
-        <ItemDescription className="text-xs tabular-nums [overflow-wrap:anywhere]">
-          {accountsLine(c.accounts, labels)} <span className="whitespace-nowrap">· {used}</span>
-        </ItemDescription>
-      </ItemContent>
-      <ItemActions className="ml-auto flex-wrap justify-end gap-4">
-        <SendToggle name={c.client} on={c.scopes.includes("send")} path={path} act={act} />
-        <Confirm
-          trigger="Cabut"
-          triggerLabel={`Cabut ${c.client}`}
-          title={`Cabut akses ${c.client}?`}
-          body="Aplikasi ini harus dihubungkan ulang."
-          action="Cabut"
-          onConfirm={() => void act(() => api(path, { method: "DELETE" }), `Akses ${c.client} dicabut`)}
-        />
-      </ItemActions>
-    </Item>
+    <Row title={c.client} meta={<Meta mono={c.host} used={used} />} tags={<AccountTags ids={c.accounts} labels={labels} />}>
+      <SendToggle name={c.client} on={c.scopes.includes("send")} path={path} act={act} />
+      <Confirm
+        trigger="Cabut"
+        triggerLabel={`Cabut ${c.client}`}
+        title={`Cabut akses ${c.client}?`}
+        body="Aplikasi ini harus dihubungkan ulang."
+        action="Cabut"
+        onConfirm={() => void act(() => api(path, { method: "DELETE" }), `Akses ${c.client} dicabut`)}
+      />
+    </Row>
   );
 }
 
@@ -205,25 +290,17 @@ function KeyRow({ k, labels, tz, now, act }: { k: ApiKey; labels: Map<string, st
   const used = k.lastUsedAt ? `dipakai ${stamp(k.lastUsedAt, now, tz)}` : "belum dipakai";
   const path = `/keys/${encodeURIComponent(k.id)}`;
   return (
-    <Item size="sm" className="px-0">
-      <ItemContent className="min-w-[min(100%,13rem)]">
-        <ItemTitle className="line-clamp-2 block [overflow-wrap:anywhere]">{k.name}</ItemTitle>
-        <ItemDescription className="text-xs tabular-nums [overflow-wrap:anywhere]">
-          {accountsLine(k.accounts, labels)} <span className="whitespace-nowrap">· {used}</span>
-        </ItemDescription>
-      </ItemContent>
-      <ItemActions className="ml-auto flex-wrap justify-end gap-4">
-        <SendToggle name={k.name} on={k.scopes.includes("send")} path={path} act={act} />
-        <Confirm
-          trigger="Cabut"
-          triggerLabel={`Cabut ${k.name}`}
-          title={`Cabut key ${k.name}?`}
-          body="Key ini langsung berhenti berfungsi."
-          action="Cabut"
-          onConfirm={() => void act(() => api(path, { method: "DELETE" }), `Key ${k.name} dicabut`)}
-        />
-      </ItemActions>
-    </Item>
+    <Row title={k.name} meta={<Meta mono={k.id} used={used} />} tags={<AccountTags ids={k.accounts} labels={labels} />}>
+      <SendToggle name={k.name} on={k.scopes.includes("send")} path={path} act={act} />
+      <Confirm
+        trigger="Cabut"
+        triggerLabel={`Cabut ${k.name}`}
+        title={`Cabut key ${k.name}?`}
+        body="Key ini langsung berhenti berfungsi."
+        action="Cabut"
+        onConfirm={() => void act(() => api(path, { method: "DELETE" }), `Key ${k.name} dicabut`)}
+      />
+    </Row>
   );
 }
 
@@ -231,34 +308,33 @@ function ServerRow({ s, act }: { s: McpServer; act: Act }) {
   const path = `/servers/${encodeURIComponent(s.name)}`;
   const patch = (body: Partial<Pick<McpServer, "enabled" | "allowWrite">>) => void act(() => api(path, { method: "PATCH", body: JSON.stringify(body) }));
   return (
-    <Item size="sm" className="px-0">
-      <ItemContent className="min-w-[min(100%,13rem)]">
-        <ItemTitle className="block truncate">{s.name}</ItemTitle>
-        <ItemDescription translate="no" className="truncate font-mono text-xs">
+    <Row
+      title={s.name}
+      meta={
+        <span translate="no" className="min-w-0 truncate font-mono" title={s.url}>
           {s.url}
-        </ItemDescription>
-      </ItemContent>
-      <ItemActions className="ml-auto flex-wrap justify-end gap-4">
-        <GuardedToggle
-          label="Boleh menulis"
-          name={s.name}
-          on={s.allowWrite}
-          title={`Izinkan penasihat menulis ke ${s.name}?`}
-          body="Ia bisa mengubah data di sana saat kamu memintanya."
-          agent={`Mengizinkan penasihat menulis ke ${s.name}`}
-          onChange={(allowWrite) => patch({ allowWrite })}
-        />
-        <Toggle label="Aktif" name={s.name} checked={s.enabled} onChange={(enabled) => patch({ enabled })} />
-        <Confirm
-          trigger="Hapus"
-          triggerLabel={`Hapus ${s.name}`}
-          title={`Hapus ${s.name}?`}
-          body="Penasihat berhenti membaca MCP ini."
-          action="Hapus"
-          onConfirm={() => void act(() => api(path, { method: "DELETE" }), `${s.name} dihapus`)}
-        />
-      </ItemActions>
-    </Item>
+        </span>
+      }
+    >
+      <GuardedToggle
+        label="Boleh menulis"
+        name={s.name}
+        on={s.allowWrite}
+        title={`Izinkan penasihat menulis ke ${s.name}?`}
+        body="Ia bisa mengubah data di sana saat kamu memintanya."
+        agent={`Mengizinkan penasihat menulis ke ${s.name}`}
+        onChange={(allowWrite) => patch({ allowWrite })}
+      />
+      <Toggle label="Aktif" name={s.name} checked={s.enabled} onChange={(enabled) => patch({ enabled })} />
+      <Confirm
+        trigger="Hapus"
+        triggerLabel={`Hapus ${s.name}`}
+        title={`Hapus ${s.name}?`}
+        body="Penasihat berhenti membaca MCP ini."
+        action="Hapus"
+        onConfirm={() => void act(() => api(path, { method: "DELETE" }), `${s.name} dihapus`)}
+      />
+    </Row>
   );
 }
 
@@ -287,7 +363,11 @@ function NewKey({ accounts, onDone, primary }: { accounts: Account[]; onDone: ()
     setSaving(true);
     setError(null);
     try {
-      const out = await post<{ token: string }>("/keys", { name: name.trim(), accounts: picked, send });
+      const out = await post<{ token: string }>("/keys", {
+        name: name.trim(),
+        accounts: picked,
+        send,
+      });
       setToken(out.token);
       await onDone();
     } catch (e) {
@@ -308,17 +388,12 @@ function NewKey({ accounts, onDone, primary }: { accounts: Account[]; onDone: ()
             <>
               <DialogHeader>
                 <DialogTitle>Simpan key ini sekarang</DialogTitle>
-                <DialogDescription className="flex items-center gap-1.5 text-warn-text">
-                  <WarningCircleIcon aria-hidden="true" />
-                  Tidak bisa dilihat lagi setelah ditutup
-                </DialogDescription>
               </DialogHeader>
-              <div className="flex items-center gap-2 rounded-lg bg-muted py-2 pr-1.5 pl-3">
-                <code translate="no" className="min-w-0 flex-1 font-mono text-xs break-all select-all">
-                  {token}
-                </code>
-                <CopyButton text={token} label="Salin key" done="Key tersalin" />
-              </div>
+              <CopyField id="new-key" value={token} copyLabel="Salin key" done="Key tersalin" wrap />
+              <p className="flex items-center gap-1.5 text-sm text-warn-text">
+                <WarningCircleIcon aria-hidden="true" className="size-4 shrink-0" />
+                Hanya tampil sekali, salin sebelum menutup
+              </p>
               <DialogFooter>
                 <Button onClick={() => close(false)}>Selesai</Button>
               </DialogFooter>
@@ -337,14 +412,27 @@ function NewKey({ accounts, onDone, primary }: { accounts: Account[]; onDone: ()
               <FieldGroup>
                 <Field data-invalid={error ? true : undefined}>
                   <FieldLabel htmlFor="key-name">Nama</FieldLabel>
-                  <Input id="key-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="palui" autoComplete="off" required aria-invalid={error ? true : undefined} />
+                  <Input
+                    id="key-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    maxLength={60}
+                    placeholder="palui"
+                    autoComplete="off"
+                    required
+                    aria-invalid={error ? true : undefined}
+                  />
                   {error && <FieldError>{error}</FieldError>}
                 </Field>
                 <FieldSet>
-                  <FieldLegend variant="label">Akun</FieldLegend>
+                  <FieldLegend variant="label">Nomor</FieldLegend>
                   {accounts.map((a) => (
                     <Field key={a.id} orientation="horizontal">
-                      <Checkbox id={`key-acc-${a.id}`} checked={picked.includes(a.id)} onCheckedChange={(c) => setPicked((p) => (c === true ? [...p, a.id] : p.filter((x) => x !== a.id)))} />
+                      <Checkbox
+                        id={`key-acc-${a.id}`}
+                        checked={picked.includes(a.id)}
+                        onCheckedChange={(c) => setPicked((p) => (c === true ? [...p, a.id] : p.filter((x) => x !== a.id)))}
+                      />
                       <FieldLabel htmlFor={`key-acc-${a.id}`} className="font-normal">
                         {a.label}
                       </FieldLabel>
@@ -397,7 +485,15 @@ function NewServer({ onDone, primary }: { onDone: () => Promise<void>; primary?:
     setSaving(true);
     setError(null);
     try {
-      const out = await post<{ tools?: number; readOnly?: number; error?: string }>("/servers", { name: name.trim().toLowerCase(), url: url.trim(), auth: auth.trim() });
+      const out = await post<{
+        tools?: number;
+        readOnly?: number;
+        error?: string;
+      }>("/servers", {
+        name: name.trim().toLowerCase(),
+        url: url.trim(),
+        auth: auth.trim(),
+      });
       await onDone();
       close(false);
       if (out.error) toast.error("Tersimpan, tapi belum bisa dihubungi");
@@ -429,12 +525,32 @@ function NewServer({ onDone, primary }: { onDone: () => Promise<void>; primary?:
             <FieldGroup>
               <Field data-invalid={error ? true : undefined}>
                 <FieldLabel htmlFor="src-name">Nama</FieldLabel>
-                <Input id="src-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={31} pattern="[a-zA-Z0-9][a-zA-Z0-9-]*" placeholder="mcp-hub" autoComplete="off" autoCapitalize="none" required aria-invalid={error ? true : undefined} />
+                <Input
+                  id="src-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={31}
+                  pattern="[a-zA-Z0-9][a-zA-Z0-9-]*"
+                  placeholder="mcp-hub"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  required
+                  aria-invalid={error ? true : undefined}
+                />
                 {error && <FieldError>{error}</FieldError>}
               </Field>
               <Field>
                 <FieldLabel htmlFor="src-url">URL MCP</FieldLabel>
-                <Input id="src-url" value={url} onChange={(e) => setUrl(e.target.value)} type="url" inputMode="url" placeholder="https://mcp-hub.zakiego.com/mcp" autoComplete="off" required />
+                <Input
+                  id="src-url"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  type="url"
+                  inputMode="url"
+                  placeholder="https://mcp-hub.zakiego.com/mcp"
+                  autoComplete="off"
+                  required
+                />
               </Field>
               <Field>
                 <FieldLabel htmlFor="src-auth">Token</FieldLabel>
@@ -470,28 +586,27 @@ export function ConnectionsView({ account, params }: { account: Account; params:
       <>
         <PageHeader title="Koneksi" icon={<PlugsConnectedIcon />} />
         {res.error ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <WarningCircleIcon />
-              </EmptyMedia>
-              <EmptyTitle className="text-sm font-normal">{res.error.status === 503 ? "Koneksi belum diaktifkan di server ini" : res.error.message}</EmptyTitle>
-            </EmptyHeader>
-            <EmptyContent>
+          <None
+            icon={<WarningCircleIcon />}
+            bare
+            action={
               <Button variant="outline" onClick={() => res.reload()}>
                 Coba lagi
               </Button>
-            </EmptyContent>
-          </Empty>
+            }
+          >
+            {res.error.status === 503 ? "Koneksi belum diaktifkan di server ini" : res.error.message}
+          </None>
         ) : (
           <div aria-busy="true" aria-label="Memuat koneksi" className="flex min-h-0 flex-1 max-md:flex-col">
-            <div className="flex shrink-0 gap-3 p-3 md:w-[220px] md:flex-col md:border-r md:border-hairline">
+            <div className="flex shrink-0 flex-col gap-1 p-3 max-md:px-4 max-md:pt-4 max-md:pb-0 md:w-[220px]">
+              <Skeleton className="h-9 w-full rounded-full md:hidden" />
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-4 w-28" />
+                <Skeleton key={i} className="h-8 w-full rounded-lg max-md:hidden" />
               ))}
             </div>
-            <div className="flex w-full max-w-[760px] flex-col gap-4 px-4 py-7 md:px-8">
-              <Skeleton className="h-36 w-full rounded-xl" />
+            <div className="flex w-full max-w-[760px] flex-col gap-4 px-4 pt-4 pb-6 md:px-8 md:py-7">
+              <Skeleton className="h-44 w-full rounded-2xl" />
             </div>
           </div>
         )}
@@ -499,7 +614,11 @@ export function ConnectionsView({ account, params }: { account: Account; params:
     );
   }
 
-  const counts: Record<SectionId, number> = { apps: d.connections.length, keys: d.keys?.length ?? 0, sources: d.servers?.length ?? 0 };
+  const counts: Record<SectionId, number> = {
+    apps: d.connections.length,
+    keys: d.keys?.length ?? 0,
+    sources: d.servers?.length ?? 0,
+  };
   const shown = SECTIONS.filter((x) => (x.id === "apps" ? d.mcpUrl != null : x.id === "keys" ? d.keys != null : d.servers != null));
   const asked = params.get("tab");
   const tab = shown.find((x) => x.id === asked)?.id ?? shown[0]?.id ?? "apps";
@@ -509,26 +628,43 @@ export function ConnectionsView({ account, params }: { account: Account; params:
       <PageHeader title="Koneksi" icon={<PlugsConnectedIcon />} />
       <Tabs
         value={tab}
-        onValueChange={(v) => v && navigate(href(account.id, "connections", { tab: v === shown[0]?.id ? null : (v as string) }), { replace: true })}
+        onValueChange={(v) =>
+          v &&
+          navigate(
+            href(account.id, "connections", {
+              tab: v === shown[0]?.id ? null : (v as string),
+            }),
+            { replace: true },
+          )
+        }
         orientation="vertical"
         className="min-h-0 flex-1 gap-0 max-md:flex-col"
       >
         <TabsList
-          variant="line"
           aria-label="Bagian koneksi"
-          className="shrink-0 items-stretch gap-1 max-md:w-full max-md:flex-row max-md:justify-start max-md:gap-5 max-md:overflow-x-auto max-md:border-b max-md:border-hairline max-md:px-4 md:w-[220px] md:border-r md:border-hairline md:p-3"
+          className={clsx(
+            "shrink-0",
+            // Phones: a pill segmented control across the top.
+            "max-md:mx-4 max-md:mt-4 max-md:h-9! max-md:w-[calc(100%-2rem)] max-md:flex-row! max-md:rounded-full max-md:bg-tint max-md:p-[3px] max-md:shadow-[inset_0_0_0_1px_var(--hairline)]",
+            // Wider: the section sidebar, 32px rows, the active one a raised chip.
+            "md:w-[220px] md:items-stretch md:justify-start md:gap-0.5 md:rounded-none md:bg-transparent md:p-3",
+          )}
         >
           {shown.map(({ id, label, Icon }) => (
             <TabsTrigger
               key={id}
               value={id}
-              className="justify-start gap-2.5 max-md:h-11 max-md:w-auto! max-md:flex-none max-md:rounded-none max-md:after:hidden! max-md:data-[selected]:shadow-[inset_0_-2px_0_var(--strong)]! md:min-h-9 md:rounded-lg! md:px-2.5! md:text-label! md:after:hidden! md:hover:bg-tint! md:hover:text-text! md:data-[selected]:bg-recessed! md:data-[selected]:text-strong!"
+              className={clsx(
+                "gap-2 text-label! transition-[background-color,box-shadow,color] duration-150 ease-out after:hidden! hover:text-text! focus-visible:ring-0! focus-visible:outline-2! focus-visible:outline-brand! data-[selected]:border-transparent! data-[selected]:bg-surface! data-[selected]:text-strong! data-[selected]:shadow-[0_0_0_1px_var(--line),var(--shadow-xs)]! motion-reduce:transition-none",
+                "max-md:h-full! max-md:rounded-full! max-md:px-3",
+                "md:h-8! md:flex-none md:justify-start md:rounded-lg! md:px-2.5! md:hover:bg-tint! md:data-[selected]:hover:bg-surface!",
+              )}
             >
               <span className="max-md:hidden">
                 <Icon weight={tab === id ? "fill" : "regular"} />
               </span>
-              <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-              {counts[id] > 0 && <span className="text-xs font-normal text-muted-foreground tabular-nums">{compact(counts[id])}</span>}
+              <span className="min-w-0 truncate md:flex-1 md:text-left">{label}</span>
+              {counts[id] > 0 && <span className="text-xs font-normal text-subtle tabular-nums">{compact(counts[id])}</span>}
             </TabsTrigger>
           ))}
         </TabsList>
@@ -536,18 +672,10 @@ export function ConnectionsView({ account, params }: { account: Account; params:
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           {d.mcpUrl != null && (
             <TabsContent value="apps">
-              <Section title="Aplikasi">
-                <Item variant="muted" size="sm" className="mb-2">
-                  <ItemContent>
-                    <ItemTitle className="text-xs font-normal text-muted-foreground">URL MCP</ItemTitle>
-                  </ItemContent>
-                  <ItemActions className="min-w-0">
-                    <code translate="no" className="truncate font-mono text-xs">
-                      {d.mcpUrl}
-                    </code>
-                    <CopyButton text={d.mcpUrl} label="Salin URL MCP" done="URL tersalin" />
-                  </ItemActions>
-                </Item>
+              <Section title="Aplikasi" line="Hubungkan Claude atau klien MCP lain lewat URL ini">
+                <div className="px-5 pb-5">
+                  <CopyField id="mcp-url" label="URL MCP" value={d.mcpUrl} copyLabel="Salin URL MCP" done="URL tersalin" />
+                </div>
                 {d.connections.length === 0 ? (
                   <None icon={<PlugsIcon />}>Belum ada aplikasi terhubung</None>
                 ) : (
@@ -563,7 +691,7 @@ export function ConnectionsView({ account, params }: { account: Account; params:
 
           {d.keys && (
             <TabsContent value="keys">
-              <Section title="API key" action={d.keys.length > 0 && <NewKey accounts={accounts} onDone={res.reload} />}>
+              <Section title="API key" line="Untuk skrip dan layanan yang memanggil REST" action={d.keys.length > 0 && <NewKey accounts={accounts} onDone={res.reload} primary />}>
                 {d.keys.length === 0 ? (
                   <None icon={<KeyIcon />} action={<NewKey accounts={accounts} onDone={res.reload} primary />}>
                     Belum ada key
@@ -581,7 +709,7 @@ export function ConnectionsView({ account, params }: { account: Account; params:
 
           {d.servers && (
             <TabsContent value="sources">
-              <Section title="MCP" action={d.servers.length > 0 && <NewServer onDone={res.reload} />}>
+              <Section title="MCP" line="Server yang dibaca penasihat balasan" action={d.servers.length > 0 && <NewServer onDone={res.reload} primary />}>
                 {d.servers.length === 0 ? (
                   <None icon={<HardDrivesIcon />} action={<NewServer onDone={res.reload} primary />}>
                     {d.advisor?.on ? "Belum ada MCP" : "Penasihat belum aktif di server ini"}

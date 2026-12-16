@@ -128,7 +128,12 @@ const WORST_REFS: ExternalRef[] = [
   { id: 3, system: "x", ref: "1", url: "https://example.com/" + "a/".repeat(80), actor: "J", createdAt: NOW },
 ];
 
+// "fresh": a wa-hub with no number, until the add flow makes one; its socket is ready to link 3 s later.
+let devAdded: Account[] = [];
+let devAddedAt = 0;
+
 function accounts(mode: DevData): { accounts: Account[]; now: number } {
+  if (mode === "fresh") return { accounts: devAdded, now: Date.now() };
   const base: Account = {
     id: "vorneo",
     label: "Vorneo",
@@ -180,7 +185,7 @@ function parkedStatus(): Status {
 
 function status(mode: DevData): Status {
   if (mode === "parked") return parkedStatus();
-  const empty = mode === "empty";
+  const empty = mode === "empty" || mode === "fresh";
   return {
     health: { ok: false, socket: empty ? "disconnected" : "parked", socketAt: empty ? null : NOW - 3 * DAY, stale: !empty, heartbeatAt: empty ? null : NOW - 3 * DAY, lastEventAt: null, detail: empty ? null : "Stream Errored (conflict): replaced by another device (440). Re-pair with a new pairing code from the ingest log after checking linked devices on the phone.", now: NOW },
     account: { label: "Vorneo", meWaId: empty ? null : "628000000000001", status: empty ? "disconnected" : "parked", statusReason: null, statusAt: null, historySync: empty ? "pending" : "running", historySyncAt: null, historyMessages: empty ? 0 : 1_234_567 },
@@ -268,14 +273,41 @@ function pair(mode: DevData, method: string, url: URL, init?: RequestInit): Pair
     if (devPair.status === "requested" && age > 1_200) devPair = { ...devPair, status: "taken", updatedAt: now };
     if (devPair.status === "taken" && age > 2_500) devPair = { ...devPair, status: "code", code: "WZ7K-3QPA", codeAt: now, codeExpiresAt: now + 60_000, updatedAt: now };
   }
-  return { pair: devPair, relinkable: mode === "parked" && !(devPair && ["requested", "taken", "code"].includes(devPair.status)), socket: mode === "empty" ? "disconnected" : "parked", previous: mode === "empty" ? null : "6285123456789", now };
+  if (devPair?.status === "code" && mode === "fresh" && now - (devPair.codeAt ?? now) > 8_000) {
+    devPair = { ...devPair, status: "paired", updatedAt: now };
+    devAdded = devAdded.map((a) => ({ ...a, health: { ...a.health, ok: true, socket: "open" } }));
+  }
+  const busy = devPair != null && ["requested", "taken", "code"].includes(devPair.status);
+  if (mode === "fresh") return { pair: devPair, relinkable: !busy && now - devAddedAt > 3_000 && devPair?.status !== "paired", socket: now - devAddedAt > 3_000 ? "parked" : "connecting", previous: null, now };
+  return { pair: devPair, relinkable: mode === "parked" && !busy, socket: mode === "empty" ? "disconnected" : "parked", previous: mode === "empty" ? null : "6285123456789", now };
 }
 
 export function answer(mode: DevData, path: string, init?: RequestInit): unknown {
   const url = new URL(path, "http://x");
   const p = url.pathname;
   const method = init?.method ?? "GET";
-  const empty = mode === "empty";
+  const empty = mode === "empty" || mode === "fresh";
+  if (p === "/accounts" && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { label: string; policy?: { send?: boolean; advisor?: boolean } };
+    const id = body.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "nomor";
+    const a: Account = {
+      id,
+      label: body.label,
+      added: true,
+      policy: { timezone: "Asia/Makassar", media: "on-demand", groups: true, send: body.policy?.send ?? true, advisor: body.policy?.advisor ?? false },
+      scopes: ["read", "triage", "send"],
+      health: { ok: false, socket: "parked", socketAt: Date.now(), stale: false, heartbeatAt: Date.now(), lastEventAt: null },
+      counts: { unanswered: 0, snoozed: 0, all: 0 },
+    };
+    devAdded = [...devAdded, a];
+    devAddedAt = Date.now();
+    return { account: a };
+  }
+  const removeMatch = /^\/accounts\/([^/]+)$/.exec(p);
+  if (removeMatch && method === "DELETE") {
+    devAdded = devAdded.filter((a) => a.id !== removeMatch[1]);
+    return { ok: true };
+  }
   if (p === "/accounts") return accounts(mode);
   if (p === "/connections") return connections(mode);
   if (p.startsWith("/connections/") || p.startsWith("/keys/") || p.startsWith("/servers/")) return { ok: true };

@@ -14,15 +14,15 @@ export class ApiError extends Error {
 
 const MESSAGES: Record<number, string> = {
   401: "Sesi habis. Muat ulang halaman",
-  403: "Tidak punya akses ke akun ini",
+  403: "Tidak punya akses ke nomor ini",
   404: "Tidak ditemukan",
   503: "Server belum siap",
 };
 
-export type DevData = "demo" | "worst" | "empty" | "parked";
-const DEV_MODES: readonly string[] = ["worst", "empty", "parked"];
+export type DevData = "demo" | "worst" | "empty" | "parked" | "fresh";
+const DEV_MODES: readonly string[] = ["worst", "empty", "parked", "fresh"];
 
-/** break-ui's data switch (dev builds only): `?data=worst`, `empty` or `parked`, kept for the tab. */
+/** break-ui's data switch (dev builds only): `?data=worst`, `empty`, `parked` or `fresh` (no number yet), kept for the tab. */
 export function readDevData(): DevData {
   if (!import.meta.env.DEV || import.meta.env.VITEST || typeof window === "undefined") return "demo";
   try {
@@ -111,16 +111,20 @@ export async function load<T>(path: string): Promise<T> {
   return e!.data as T;
 }
 
-/** Fetch into the cache; a request already on its way is shared. */
-export function revalidate(path: string): Promise<void> {
+/** Fetch into the cache; a request already on its way is shared, unless `fresh` asks for one sent after a change. */
+export function revalidate(path: string, { fresh = false } = {}): Promise<void> {
   const have = cache.get(path);
-  if (have?.inflight) return have.inflight;
-  const inflight = api<unknown>(path).then(
+  if (have?.inflight && !fresh) return have.inflight;
+  // Only the latest request may write: an older answer landing after a fresh one would bring back the old list.
+  const latest = () => cache.get(path)?.inflight === inflight;
+  const inflight: Promise<void> = api<unknown>(path).then(
     (data) => {
+      if (!latest()) return;
       cache.set(path, { data, at: Date.now() });
       notify(path);
     },
     (e: unknown) => {
+      if (!latest()) return;
       const cur = cache.get(path);
       cache.set(path, { data: cur?.data, error: e as ApiError, at: cur?.at ?? 0 });
       notify(path);

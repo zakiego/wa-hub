@@ -1,17 +1,15 @@
 import { curveMonotoneX } from "@visx/curve";
-import { LinearGradient } from "@visx/gradient";
 import { useParentSize } from "@visx/responsive";
 import { scaleBand, scaleLinear } from "@visx/scale";
 import { AreaClosed, BarRounded, LinePath } from "@visx/shape";
 import { clsx } from "clsx";
-import { useId, useState, type PointerEvent, type ReactNode } from "react";
+import { useState, type PointerEvent, type ReactNode } from "react";
 
 export type Series = { key: string; label: string; color: string };
 export type Row = { day: string } & Record<string, number | null | string>;
 
 const M = { top: 12, right: 8, bottom: 26, left: 40 };
 const value = (r: Row, key: string) => (typeof r[key] === "number" ? (r[key] as number) : null);
-const svgId = (raw: string) => raw.replace(/[^a-zA-Z0-9_-]/g, "");
 
 /**
  * A daily time series as areas or grouped bars, drawn with visx. The last day is still
@@ -43,7 +41,6 @@ export function TimeChart({
 }) {
   const { parentRef, width } = useParentSize({ debounceTime: 30, initialSize: { width: 0, height } });
   const [hover, setHover] = useState<number | null>(null);
-  const uid = svgId(useId());
   const w = Math.max(0, width - M.left - M.right);
   const h = height - M.top - M.bottom;
   const n = data.length;
@@ -76,15 +73,10 @@ export function TimeChart({
     <div ref={parentRef} className="relative w-full select-none" style={{ height }}>
       {width > 0 && (
         <svg role="img" aria-label={label} width={width} height={height} className="block overflow-visible">
-          <defs>
-            {series.map((s) => (
-              <LinearGradient key={s.key} id={`${uid}-${s.key}`} from={s.color} to={s.color} fromOpacity={0.16} toOpacity={0} />
-            ))}
-          </defs>
           <g transform={`translate(${M.left},${M.top})`}>
             {yTicks.map((t) => (
               <g key={t} transform={`translate(0,${y(t)})`}>
-                <line x1={0} x2={w} stroke="var(--hairline)" strokeDasharray={t === 0 ? undefined : "2 4"} />
+                <line x1={0} x2={w} stroke={t === 0 ? "var(--line)" : "var(--hairline)"} shapeRendering="crispEdges" />
                 <text x={-10} dy="0.32em" textAnchor="end" className="fill-subtle text-2xs tabular-nums">
                   {tick(t)}
                 </text>
@@ -96,9 +88,9 @@ export function TimeChart({
               </text>
             ))}
 
-            {hover != null && kind === "area" && <line x1={cx(hover)} x2={cx(hover)} y1={0} y2={h} stroke="var(--inactive)" />}
+            {hover != null && kind === "area" && <line x1={cx(hover)} x2={cx(hover)} y1={0} y2={h} stroke="var(--inactive)" shapeRendering="crispEdges" />}
             {hover != null && kind === "bar" && (
-              <rect x={(band(data[hover]!.day) ?? 0) - band.step() * band.paddingInner() * 0.5} width={band.step()} y={0} height={h} rx={4} fill="var(--tint)" />
+              <rect x={(band(data[hover]!.day) ?? 0) - band.step() * band.paddingInner() * 0.5} width={band.step()} y={0} height={h} rx={6} fill="var(--tint)" />
             )}
 
             {kind === "area" &&
@@ -109,7 +101,7 @@ export function TimeChart({
                 const tail = n > 1 ? pts.slice(-2) : [];
                 return (
                   <g key={s.key}>
-                    <AreaClosed data={pts} x={(p) => cx(p.i)} y={(p) => y(p.v ?? 0)} yScale={y} defined={defined} curve={curveMonotoneX} fill={`url(#${uid}-${s.key})`} />
+                    <AreaClosed data={pts} x={(p) => cx(p.i)} y={(p) => y(p.v ?? 0)} yScale={y} defined={defined} curve={curveMonotoneX} fill={s.color} fillOpacity={0.06} />
                     <LinePath data={solid} x={(p) => cx(p.i)} y={(p) => y(p.v ?? 0)} defined={defined} curve={curveMonotoneX} stroke={s.color} strokeWidth={2} strokeLinecap="round" fill="none" />
                     {tail.length === 2 && (
                       <LinePath data={tail} x={(p) => cx(p.i)} y={(p) => y(p.v ?? 0)} defined={defined} curve={curveMonotoneX} stroke={s.color} strokeWidth={2} strokeDasharray="3 4" strokeLinecap="round" fill="none" />
@@ -143,15 +135,15 @@ export function TimeChart({
         <div
           aria-hidden="true"
           data-flip={flip || undefined}
-          className="pointer-events-none absolute top-1 z-10 min-w-40 translate-x-3 rounded-lg bg-control p-2.5 text-xs shadow-[0_0_0_1px_var(--line),var(--shadow-lg)] data-flip:-translate-x-[calc(100%+12px)]"
+          className="pointer-events-none absolute top-1 z-10 min-w-44 translate-x-3 rounded-xl bg-control px-3 py-2.5 text-xs shadow-[0_0_0_1px_var(--line),var(--shadow-lg)] data-flip:-translate-x-[calc(100%+12px)]"
           style={{ left: M.left + cx(hover) }}
         >
-          <p className="mb-1.5 font-[590] text-strong">{longDayLabel(hovered.day)}</p>
+          <p className="mb-1.5 font-semibold text-strong">{longDayLabel(hovered.day)}</p>
           {series.map((s) => (
             <p key={s.key} className="flex items-center gap-2 py-0.5 text-label">
-              <span className="size-2 rounded-full" style={{ background: s.color }} />
+              <span className="size-2 shrink-0 rounded-full" style={{ background: s.color }} />
               <span className="flex-1">{s.label}</span>
-              <span className="font-[590] text-text tabular-nums">{format(value(hovered, s.key))}</span>
+              <span className="font-semibold text-text tabular-nums">{format(value(hovered, s.key))}</span>
             </p>
           ))}
         </div>
@@ -162,7 +154,6 @@ export function TimeChart({
 
 /** A small trend under a number: no axes, no grid, it stretches to its box. */
 export function Sparkline({ values, color, className }: { values: Array<number | null>; color: string; className?: string }) {
-  const uid = svgId(useId());
   if (values.length < 2 || values.every((v) => v == null || v === 0)) return <div aria-hidden="true" className={className} />;
   const W = 100;
   const H = 32;
@@ -172,18 +163,18 @@ export function Sparkline({ values, color, className }: { values: Array<number |
   const pts = values.map((v, i) => ({ i, v: v ?? 0 }));
   return (
     <svg aria-hidden="true" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className={clsx("block", className)}>
-      <LinearGradient id={uid} from={color} to={color} fromOpacity={0.14} toOpacity={0} />
-      <AreaClosed data={pts} x={(p) => x(p.i)} y={(p) => y(p.v)} yScale={y} curve={curveMonotoneX} fill={`url(#${uid})`} />
+      <AreaClosed data={pts} x={(p) => x(p.i)} y={(p) => y(p.v)} yScale={y} curve={curveMonotoneX} fill={color} fillOpacity={0.07} />
       <LinePath data={pts} x={(p) => x(p.i)} y={(p) => y(p.v)} curve={curveMonotoneX} stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" fill="none" />
     </svg>
   );
 }
 
+/** A raised card around one chart: the title on the left, its legend or a note on the right. */
 export function ChartCard({ title, aside, children, className }: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={clsx("flex min-w-0 flex-col gap-4 rounded-lg bg-surface p-4 ring-edge md:p-5", className)}>
-      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 className="text-sm font-[590] text-strong">{title}</h2>
+    <section className={clsx("flex min-w-0 flex-col gap-5 rounded-2xl bg-control p-5 card-edge", className)}>
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h2 className="text-sm font-semibold text-strong">{title}</h2>
         {aside}
       </div>
       {children}

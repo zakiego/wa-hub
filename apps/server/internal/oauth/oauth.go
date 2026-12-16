@@ -65,6 +65,9 @@ type Options struct {
 	// Empty: taken from each request (Host, X-Forwarded-Proto), for dev.
 	PublicURL string
 	Accounts  []Account
+	// List, when set, is read for each consent instead of Accounts, so
+	// accounts added from the dashboard are offered without a restart.
+	List func() []Account
 	// Identity is the signed-in person on the consent page: an email, or ""
 	// with the status and message to answer.
 	Identity func(r *http.Request) (email string, status int, msg string)
@@ -82,6 +85,13 @@ func New(o Options) *Server {
 		o.Log = func(string) {}
 	}
 	return &Server{o: o}
+}
+
+func (s *Server) accounts() []Account {
+	if s.o.List != nil {
+		return s.o.List()
+	}
+	return s.o.Accounts
 }
 
 // Base is the origin clients see.
@@ -373,7 +383,7 @@ var knownHosts = []string{"claude.ai", "claude.com"}
 
 func (s *Server) consentData(c *Client, p pending, email string, picked []string, errMsg string) pageData {
 	d := pageData{Client: c.Name, Host: hostOf(p.RedirectURI), Email: email, Request: p.ID, Error: errMsg, Unknown: !knownRedirect(p.RedirectURI)}
-	for _, a := range s.o.Accounts {
+	for _, a := range s.accounts() {
 		label := a.Label
 		if label == "" {
 			label = a.ID
@@ -475,7 +485,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) error {
 		return redirectWith(w, r, p.RedirectURI, params, http.StatusSeeOther)
 	}
 	known := map[string]bool{}
-	for _, a := range s.o.Accounts {
+	for _, a := range s.accounts() {
 		known[a.ID] = true
 	}
 	var picked []string

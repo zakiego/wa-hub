@@ -57,11 +57,11 @@ test("an agent relinks a parked account: number, code, then connected", async ()
   expect((screen.getByLabelText("Nomor WhatsApp") as HTMLInputElement).value).toBe("+62 800-0000-0001");
   await act({ ref: "Nomor WhatsApp", action: "setValue", args: ["0800-0000-0001"] }, { ref: "Minta kode", action: "press" });
   await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ phone: "6280000000001", newNumber: false }));
-  await screen.findByText("Meminta kode…", { selector: "p" });
+  await screen.findByText("Meminta kode…", { selector: "p, p *" });
   expect(screen.queryByRole("button", { name: "Minta kode baru" })).toBeNull();
 
   pair = request({ status: "code", code: "WZ7K-3QPA", codeAt: Date.now(), codeExpiresAt: Date.now() + 60_000 });
-  await screen.findByText("WZ7K-3QPA", undefined, { timeout: 4_000 });
+  await screen.findByText("Kode penautan WZ7K-3QPA", undefined, { timeout: 4_000 });
   expect(screen.getByText(/^Berlaku (1:00|0:5\d)$/)).toBeTruthy();
   expect(screen.getByText("Tautkan dengan nomor telepon")).toBeTruthy();
   await act({ ref: "Salin kode", action: "press" });
@@ -82,7 +82,7 @@ test("a different number needs saying so, and the server's refusal shows on the 
   await act({ ref: "Nomor WhatsApp", action: "setValue", args: ["+62 851 2345 6789"] });
   await screen.findByText("Beda dengan nomor arsip ini, +62 800-0000-0001");
   await act({ ref: "Tautkan nomor baru", action: "press" });
-  await screen.findByText("Nomor ini dipakai akun lain");
+  await screen.findByText("Nomor ini sudah ditambahkan");
   expect(calls.find((c) => c.method === "POST")?.body).toEqual({ phone: "6285123456789", newNumber: true });
 
   await act({ ref: "Nomor WhatsApp", action: "setValue", args: ["halo"] }, { ref: "Minta kode", action: "press" });
@@ -93,7 +93,7 @@ test("a different number needs saying so, and the server's refusal shows on the 
 test("a new code and cancel act on the request in flight", async () => {
   pair = request({ status: "code", code: "WZ7K-3QPA", codeAt: Date.now() - 61_000, codeExpiresAt: Date.now() - 1_000 });
   setup();
-  await screen.findByText("Mungkin sudah kedaluwarsa");
+  await screen.findByText("Kode kedaluwarsa");
   await act({ ref: "Minta kode baru", action: "press" });
   await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ phone: "6280000000001", newNumber: true }));
   await act({ ref: "Batal", action: "press" });
@@ -104,14 +104,14 @@ test("a new code and cancel act on the request in flight", async () => {
 test("an ingest that doesn't take the request says so", async () => {
   pair = request({ createdAt: Date.now() - 21_000 });
   setup();
-  await screen.findByText("Ingest belum menjawab. Cek container-nya.");
+  await screen.findByText("Server belum menjawab. Coba lagi sebentar");
 });
 
 test("no relink offer for a park a pairing doesn't fix, and no request at all while open", async () => {
   relinkable = false;
   setup();
   await waitFor(() => expect(calls.some((c) => c.path === "/accounts/vorneo/pair")).toBe(true));
-  await screen.findByText("Berhenti, perlu ditautkan ulang");
+  expect((await screen.findAllByText("Perlu ditautkan")).length).toBeGreaterThan(0);
   expect(screen.queryByRole("button", { name: "Tautkan ulang" })).toBeNull();
 });
 

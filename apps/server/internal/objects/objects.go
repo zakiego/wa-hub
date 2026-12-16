@@ -49,7 +49,8 @@ type Store interface {
 // For is the account's Lumbung bucket when LUMBUNG_URL is set, local files
 // under DATA_DIR/<id>/media-store otherwise.
 func For(getenv func(string) string, a accounts.Account) Store {
-	if u := getenv("LUMBUNG_URL"); u != "" {
+	// An added account has no bucket or token (ADR 0010): local media.
+	if u := getenv("LUMBUNG_URL"); u != "" && !a.Added {
 		return NewLumbung(u, a.Bucket, db.LumbungToken(getenv, a.ID), nil)
 	}
 	dir := getenv("DATA_DIR")

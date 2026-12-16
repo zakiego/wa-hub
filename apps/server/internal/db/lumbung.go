@@ -66,7 +66,9 @@ func LumbungToken(getenv func(string) string, id string) string {
 // replay and live tests, which must never touch main; "" means main.
 func ConfigFor(getenv func(string) string, a accounts.Account, branch string) Config {
 	base := getenv("LUMBUNG_URL")
-	if base == "" {
+	// An account added from the dashboard has no Lumbung database or token
+	// (ADR 0010), so it stays a local file whatever LUMBUNG_URL says.
+	if base == "" || a.Added {
 		dir := getenv("DATA_DIR")
 		if dir == "" {
 			dir = "/data"

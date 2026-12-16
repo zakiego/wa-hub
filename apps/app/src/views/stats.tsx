@@ -1,7 +1,7 @@
 import { Button as BaseButton } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { ArrowDownIcon, ArrowUpIcon, ChartBarIcon, ChartLineUpIcon, DownloadSimpleIcon, HourglassMediumIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChartBarIcon, ChartLineUpIcon, DownloadSimpleIcon, HourglassMediumIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import NumberFlow from "@number-flow/react";
 import { clsx } from "clsx";
 import { useState, type ReactNode } from "react";
@@ -43,11 +43,11 @@ type Good = "up" | "down" | null;
 function Delta({ change, good }: { change: { now: number; before: number } | null; good: Good }) {
   if (change == null || change.before === 0) return <span className="h-4" />;
   const pct = ((change.now - change.before) / change.before) * 100;
-  if (Math.abs(pct) < 0.5) return <span className="text-xs text-subtle">Sama seperti sebelumnya</span>;
+  if (Math.abs(pct) < 0.5) return <span className="text-xs text-subtle">Sama</span>;
   const up = pct > 0;
   const tone = good == null ? "text-subtle" : up === (good === "up") ? "text-ok-text" : "text-bad-text";
   return (
-    <span className={clsx("flex items-center gap-0.5 text-xs font-[510] tabular-nums", tone)}>
+    <span className={clsx("flex items-center gap-0.5 text-xs font-medium tabular-nums", tone)}>
       {up ? <ArrowUpIcon aria-hidden="true" weight="bold" className="size-3 rotate-45" /> : <ArrowDownIcon aria-hidden="true" weight="bold" className="size-3 -rotate-45" />}
       <span className="sr-only">{up ? "naik" : "turun"} </span>
       {Math.abs(pct).toLocaleString("id-ID", { maximumFractionDigits: Math.abs(pct) < 10 ? 1 : 0 })}%
@@ -56,13 +56,16 @@ function Delta({ change, good }: { change: { now: number; before: number } | nul
   );
 }
 
+const CARD = "rounded-2xl bg-control card-edge";
+
+/** One headline number: its label, the value with its change, and a small trend under it. */
 function Kpi({ label, children, delta, spark, color }: { label: string; children: ReactNode; delta: ReactNode; spark: Array<number | null>; color: string }) {
   return (
-    <div className="relative flex min-w-0 flex-col gap-1 overflow-hidden bg-surface px-4 pt-3.5 pb-12 md:px-5">
-      <span className="truncate text-xs font-[510] text-subtle">{label}</span>
-      <span className="truncate text-2xl leading-[30px] font-[590] tracking-[-0.012em] text-strong tabular-nums">{children}</span>
-      {delta}
-      <Sparkline values={spark} color={color} className="absolute inset-x-0 bottom-0 h-10 w-full" />
+    <div className={clsx("flex min-w-0 flex-col gap-1 p-4 sm:p-5", CARD)}>
+      <span className="truncate text-xs font-medium text-subtle">{label}</span>
+      <span className="truncate text-2xl leading-[30px] font-semibold tracking-[-0.02em] text-strong tabular-nums">{children}</span>
+      <span className="flex min-h-4 min-w-0 items-center">{delta}</span>
+      <Sparkline values={spark} color={color} className="mt-2 h-8 w-full" />
     </div>
   );
 }
@@ -83,17 +86,17 @@ function Duration({ ms }: { ms: number | null }) {
 
 function Legend({ series, hidden, onToggle, totals }: { series: Series[]; hidden: Set<string>; onToggle: (key: string) => void; totals: Record<string, number> }) {
   return (
-    <div role="group" aria-label="Tampilkan seri" className="flex gap-1">
+    <div role="group" aria-label="Tampilkan seri" className="-mr-2 flex flex-wrap gap-0.5">
       {series.map((s) => (
         <Toggle
           key={s.key}
           pressed={!hidden.has(s.key)}
           onPressedChange={() => onToggle(s.key)}
-          className="flex h-7 cursor-default items-center gap-1.5 rounded-md px-2 text-xs text-label outline-none hover:bg-tint focus-visible:outline-2 focus-visible:outline-brand data-[pressed]:text-text [&:not([data-pressed])]:opacity-50"
+          className="flex h-7 cursor-default items-center gap-1.5 rounded-full px-2.5 text-xs text-subtle outline-none transition-opacity duration-150 ease-out hover:bg-tint focus-visible:outline-2 focus-visible:outline-brand data-[pressed]:text-label motion-reduce:transition-none [&:not([data-pressed])_[data-dot]]:opacity-40 [&:not([data-pressed])]:line-through"
         >
-          <span aria-hidden="true" className="size-2 rounded-full" style={{ background: s.color }} />
+          <span aria-hidden="true" data-dot className="size-2 rounded-full" style={{ background: s.color }} />
           {s.label}
-          <span className="font-[590] text-text tabular-nums">{num(totals[s.key] ?? 0)}</span>
+          <span className="font-semibold text-strong tabular-nums">{num(totals[s.key] ?? 0)}</span>
         </Toggle>
       ))}
     </div>
@@ -118,23 +121,23 @@ function DayTable({ series }: { series: DaySeries[] }) {
     return sort.desc ? -c : c;
   });
   return (
-    <section aria-labelledby="per-hari" className="overflow-hidden rounded-lg bg-surface ring-edge">
-      <h2 id="per-hari" className="border-b border-hairline px-4 py-3 text-sm font-[590] text-strong md:px-5">
+    <section aria-labelledby="per-hari" className={clsx("overflow-hidden", CARD)}>
+      <h2 id="per-hari" className="px-4 pt-4 pb-3 text-sm font-semibold text-strong md:px-5 md:pt-5">
         Per hari
       </h2>
       <div className="overflow-x-auto md:max-h-[26rem] md:overflow-y-auto">
         <table className="w-full text-sm tabular-nums">
-          <thead className="z-[1] md:sticky md:top-0 bg-elevated text-left text-xs text-subtle shadow-[0_1px_0_var(--hairline)]">
+          <thead className="z-[1] bg-surface text-left text-xs text-subtle shadow-[0_1px_0_var(--hairline)] md:sticky md:top-0">
             <tr>
               {COLUMNS.map((c, i) => {
                 const active = sort.key === c.key;
                 const Icon = active && !sort.desc ? ArrowUpIcon : ArrowDownIcon;
                 return (
-                  <th key={c.key} aria-sort={active ? (sort.desc ? "descending" : "ascending") : "none"} className={clsx("px-2 py-1.5 font-[510] md:px-3", i > 0 && "text-right")}>
+                  <th key={c.key} aria-sort={active ? (sort.desc ? "descending" : "ascending") : "none"} className={clsx("px-2 py-1.5 font-medium md:px-3", i > 0 && "text-right")}>
                     <BaseButton
                       onClick={() => setSort((s) => ({ key: c.key, desc: s.key === c.key ? !s.desc : true }))}
                       className={clsx(
-                        "inline-flex h-7 cursor-default items-center gap-1 rounded-md px-2 whitespace-nowrap outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand",
+                        "inline-flex h-7 cursor-default items-center gap-1 rounded-full px-2 whitespace-nowrap outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand",
                         active && "text-text",
                         i > 0 && "flex-row-reverse",
                       )}
@@ -149,12 +152,12 @@ function DayTable({ series }: { series: DaySeries[] }) {
           </thead>
           <tbody>
             {rows.map((d) => (
-              <tr key={d.day} className="border-t border-hairline first:border-t-0 hover:bg-tint">
-                <td className="px-3 py-2 whitespace-nowrap text-text md:px-5">{shortDay(d.day)}</td>
-                <td className="px-3 py-2 text-right text-text md:px-5">{num(d.in)}</td>
-                <td className="px-3 py-2 text-right text-text md:px-5">{num(d.out)}</td>
-                <td className="px-3 py-2 text-right text-text md:px-5">{num(d.newChats)}</td>
-                <td className="px-3 py-2 text-right whitespace-nowrap text-text md:px-5">{duration(d.medianResponseMs)}</td>
+              <tr key={d.day} className="border-t border-hairline first:border-t-0 hover:bg-elevated">
+                <td className="px-3 py-2.5 whitespace-nowrap text-label md:px-5">{shortDay(d.day)}</td>
+                <td className="px-3 py-2.5 text-right text-text md:px-5">{num(d.in)}</td>
+                <td className="px-3 py-2.5 text-right text-text md:px-5">{num(d.out)}</td>
+                <td className="px-3 py-2.5 text-right text-text md:px-5">{num(d.newChats)}</td>
+                <td className="px-3 py-2.5 text-right whitespace-nowrap text-text md:px-5">{duration(d.medianResponseMs)}</td>
               </tr>
             ))}
           </tbody>
@@ -215,14 +218,14 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
       aria-label="Rentang"
       value={String(days)}
       onValueChange={(v) => v && navigate(href(account.id, "stats", { days: v === "30" ? null : v }), { replace: true })}
-      className="relative isolate flex h-8 rounded-md bg-recessed p-0.5 max-md:h-9 max-md:w-full max-md:rounded-lg"
+      className="relative isolate flex h-8 rounded-full bg-tint p-[3px] max-md:h-9 max-md:w-full"
     >
-      <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-0 -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) translate-x-(--segmented-control-indicator-left) rounded-[5px] bg-control shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] transition-[translate,width] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none" />
+      <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-0 -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) translate-x-(--segmented-control-indicator-left) rounded-full bg-control shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] transition-[translate,width] duration-200 ease-out motion-reduce:transition-none" />
       {STAT_RANGES.map((d) => (
         <SegmentedControlItem
           key={d}
           value={String(d)}
-          className="h-7 cursor-default rounded-[5px] px-2 text-xs font-[510] whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-checked:text-strong max-md:h-8 max-md:flex-1 max-md:rounded-md max-md:text-sm sm:px-2.5"
+          className="h-[26px] cursor-default rounded-full px-3 text-xs font-medium whitespace-nowrap text-subtle outline-none transition-colors duration-150 hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-checked:text-strong motion-reduce:transition-none max-md:h-[30px] max-md:flex-1 max-md:px-1 max-md:text-sm"
         >
           {rangeLabel(d)}
         </SegmentedControlItem>
@@ -239,9 +242,9 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
         </IconButton>
       </PageHeader>
 
-      {!wideHeader && <div className="shrink-0 border-b border-hairline px-4 py-2.5">{range}</div>}
+      {!wideHeader && <div className="shrink-0 border-b border-hairline px-4 py-3">{range}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[1100px] flex-col gap-4 px-4 pt-4 pb-8 md:px-8 md:py-6">
+        <div className="mx-auto flex max-w-[1100px] flex-col gap-5 px-4 pt-4 pb-8 md:px-8 md:py-8">
           {res.error && !stats && (
             <Empty icon={<WarningCircleIcon />} action={<Button onClick={() => res.reload()}>Coba lagi</Button>}>
               {res.error.message}
@@ -249,22 +252,22 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
           )}
 
           {!stats && !res.error && (
-            <div aria-busy="true" aria-label="Memuat statistik" className="flex flex-col gap-4">
-              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-hairline ring-edge lg:grid-cols-4">
+            <div aria-busy="true" aria-label="Memuat statistik" className="flex flex-col gap-5">
+              <div className="grid grid-cols-2 gap-4 sm:gap-5 lg:grid-cols-4">
                 {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="flex h-[124px] flex-col gap-3 bg-surface px-5 pt-4">
+                  <div key={i} className={clsx("flex h-[136px] flex-col gap-3 p-5", CARD)}>
                     <Skeleton className="w-16" />
                     <Skeleton className="h-5 w-20" />
                   </div>
                 ))}
               </div>
-              <div className="h-[316px] rounded-lg bg-surface ring-edge" />
+              <div className={clsx("h-[316px]", CARD)} />
             </div>
           )}
 
           {stats && t && (
-            <div aria-busy={stale} className={clsx("flex flex-col gap-4 transition-opacity duration-150", stale && "opacity-60")}>
-              <section aria-label="Ringkasan" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-hairline ring-edge lg:grid-cols-4">
+            <div aria-busy={stale} className={clsx("flex flex-col gap-5 transition-opacity duration-150", stale && "opacity-60")}>
+              <section aria-label="Ringkasan" className="grid grid-cols-2 gap-4 sm:gap-5 lg:grid-cols-4">
                 <Kpi label="Pesan masuk" delta={<Delta change={change("in")} good={null} />} spark={series.map((d) => d.in)} color="var(--chart-in)">
                   <Count value={t.in} />
                 </Kpi>
@@ -293,15 +296,13 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
                 <BaseButton
                   render={<a href={href(account.id, "", { tab: "unanswered", late: 1 })} />}
                   onClick={linkClick}
-                  className="flex w-fit cursor-default items-center gap-2 rounded-md px-1 text-sm text-label outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
+                  className="group flex cursor-default items-center gap-3 rounded-xl bg-warn-tint px-4 py-3 text-sm text-label outline-none focus-visible:outline-2 focus-visible:outline-brand"
                 >
-                  <HourglassMediumIcon aria-hidden="true" weight="fill" className="size-4 text-warn" />
-                  <span>
-                    <span className="font-[590] text-text tabular-nums">{num(t.waitingOver2h)}</span> chat menunggu lebih dari 2 jam
+                  <HourglassMediumIcon aria-hidden="true" weight="fill" className="size-4 shrink-0 text-warn" />
+                  <span className="min-w-0 flex-1">
+                    <span className="font-semibold text-strong tabular-nums">{num(t.waitingOver2h)}</span> chat menunggu lebih dari 2 jam
                   </span>
-                  <span aria-hidden="true" className="text-subtle">
-                    →
-                  </span>
+                  <ArrowRightIcon aria-hidden="true" className="size-4 shrink-0 text-warn-text transition-transform duration-150 ease-out group-hover:translate-x-0.5 motion-reduce:transition-none" />
                 </BaseButton>
               )}
 
@@ -322,7 +323,7 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
                 )}
               </ChartCard>
 
-              <div className="grid gap-4 lg:grid-cols-2">
+              <div className="grid gap-5 lg:grid-cols-2">
                 <ChartCard
                   title="Median waktu balas"
                   aside={

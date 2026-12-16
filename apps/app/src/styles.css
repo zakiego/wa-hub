@@ -5,6 +5,13 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/inter";
 
+/* shadcn's data-selected: only matches "true", but ui-sdk marks a selected item with a bare data-selected. */
+@custom-variant data-selected {
+  &:where([data-selected]:not([data-selected="false"])) {
+    @slot;
+  }
+}
+
 /* Tailwind's dark: follows the theme the app picked (data-theme), and the system's when it picked none. */
 @custom-variant dark {
   @media (prefers-color-scheme: dark) {
@@ -17,39 +24,43 @@
   }
 }
 
-/* Linear's palette: neutrals do the work, one indigo for focus and selection, status hues in small marks. */
+/* ElevenLabs-style neutrals: one achromatic ramp, black (white in dark) for the one primary action, status hues in small marks. */
 :root {
   color-scheme: light dark;
-  --canvas: light-dark(#f5f5f6, #08090a);
-  --base: light-dark(#fff, #0f1011);
-  --control: light-dark(#fff, #141516);
-  --elevated: light-dark(#fafafb, #121314);
-  --recessed: light-dark(#ececee, #1c1d1f);
-  --tint: light-dark(#f0f0f2, #18191b);
-  --fill: light-dark(#e4e4e7, #28282c);
-  --line: light-dark(#e2e2e5, #23252a);
-  --hairline: light-dark(#ececef, #1b1c1e);
-  --strong: light-dark(#1b1c1f, #f7f8f8);
-  --text: light-dark(#282a30, #e2e4e7);
-  --label: light-dark(#3c4149, #b4b9c1);
-  --subtle: light-dark(#6b6a73, #8a8f98);
-  --placeholder: light-dark(#9b9aa3, #62666d);
-  --inactive: light-dark(#d4d4d8, #3e3e44);
-  --brand: #5e6ad2;
-  --brand-hover: light-dark(#4f5bc4, #535fc6);
-  --link: light-dark(#4f5bc4, #828fff);
-  --ok: light-dark(#1f9a3c, #27a644);
-  --ok-text: light-dark(#167a2f, #4cb782);
-  --bad: #eb5757;
-  --bad-text: light-dark(#c42b2b, #f28b8b);
-  --warn: light-dark(#e8730c, #fc7840);
-  --warn-text: light-dark(#a8530a, #f2a368);
+  --canvas: light-dark(#f6f6f5, #0a0a0a);
+  --base: light-dark(#fff, #111111);
+  --control: light-dark(#fff, #181818);
+  --elevated: light-dark(#fbfbfa, #141414);
+  --recessed: light-dark(#efefee, #1d1d1d);
+  --tint: light-dark(#f3f3f2, #1a1a1a);
+  --fill: light-dark(#e6e6e4, #2a2a2a);
+  --line: light-dark(#e7e7e5, #262626);
+  --hairline: light-dark(#efefed, #1f1f1f);
+  --strong: light-dark(#0a0a0a, #fafafa);
+  --text: light-dark(#1c1c1c, #e8e8e8);
+  --label: light-dark(#404040, #b8b8b8);
+  --subtle: light-dark(#6b6b6b, #8f8f8f);
+  --placeholder: light-dark(#8a8a8a, #6e6e6e);
+  --inactive: light-dark(#d6d6d4, #3a3a3a);
+  --brand: light-dark(#0a0a0a, #fafafa);
+  --brand-hover: light-dark(#2b2b2b, #d9d9d9);
+  --on-brand: light-dark(#fff, #0a0a0a);
+  --link: light-dark(#1c1c1c, #f0f0f0);
+  --ok: light-dark(#16a34a, #22c55e);
+  --ok-text: light-dark(#15803d, #4ade80);
+  --ok-tint: light-dark(#ecfdf3, rgb(34 197 94 / 0.12));
+  --bad: #ef4444;
+  --bad-text: light-dark(#c62828, #f87171);
+  --bad-tint: light-dark(#fef2f2, rgb(239 68 68 / 0.12));
+  --warn: light-dark(#ea7a0c, #fb923c);
+  --warn-text: light-dark(#a8530a, #fdba74);
+  --warn-tint: light-dark(#fff7ed, rgb(251 146 60 / 0.12));
   --mark: light-dark(oklch(85% 0.15 75 / 0.5), oklch(70% 0.15 75 / 0.4));
   /* The thread wears WhatsApp's look: a quiet wallpaper, green for what you sent and for Send. */
-  --thread: light-dark(#f1ede7, #0b0c0d);
+  --thread: light-dark(#f3f0ea, #0c0c0c);
   --thread-dot: light-dark(rgb(60 45 20 / 0.07), rgb(255 255 255 / 0.035));
   --bubble-out: light-dark(#d9fdd3, #134d37);
-  --bubble-in: light-dark(#fff, #1f2123);
+  --bubble-in: light-dark(#fff, #1f1f1f);
   --bubble-meta: light-dark(#5f6b66, #9fb3aa);
   --send: light-dark(#178a4f, #21c063);
   --send-hover: light-dark(#127a45, #2bd06f);
@@ -57,18 +68,19 @@
   --scrim: light-dark(rgb(245 245 246 / 0.8), rgb(0 0 0 / 0.75));
   /* Sheets and side panels cover most of a phone screen, so the page behind dims instead of washing out. */
   --sheet-scrim: light-dark(rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.6));
-  --shade: light-dark(#0000000f, #00000066);
+  --shade: light-dark(#0000000d, #00000066);
   --shadow-xs: 0 1px 2px var(--shade);
-  --shadow-lg: 0 4px 24px var(--shade), 0 1px 2px var(--shade);
-  --chart-in: light-dark(#5e6ad2, #7b83eb);
-  --chart-out: light-dark(#b8890f, #deb949);
-  --chart-new: light-dark(#26a69a, #26b5ce);
+  --shadow-card: 0 1px 2px light-dark(#0000000a, #0000004d), 0 1px 1px light-dark(#00000005, #00000033);
+  --shadow-lg: 0 12px 32px -8px light-dark(#0000001f, #000000b3), 0 2px 6px light-dark(#0000000d, #00000066);
+  --chart-in: light-dark(#1c1c1c, #e8e8e8);
+  --chart-out: light-dark(#16a34a, #22c55e);
+  --chart-new: light-dark(#d97706, #f5a524);
   /* The few raw names shadcn's components read beside their color utilities. */
   --primary: var(--brand);
   --secondary: var(--tint);
   --muted: var(--tint);
   --foreground: var(--text);
-  --radius: 0.5rem;
+  --radius: 0.75rem;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -116,9 +128,13 @@
   --color-inactive: var(--inactive);
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
+  --color-on-brand: var(--on-brand);
   --color-link: var(--link);
   --color-ok: var(--ok);
   --color-ok-text: var(--ok-text);
+  --color-ok-tint: var(--ok-tint);
+  --color-bad-tint: var(--bad-tint);
+  --color-warn-tint: var(--warn-tint);
   --color-bad: var(--bad);
   --color-bad-text: var(--bad-text);
   --color-warn: var(--warn);
@@ -136,12 +152,12 @@
   /* shadcn's roles, pointed at the tokens above, so its components wear this app's palette. */
   --color-background: var(--base);
   --color-foreground: var(--text);
-  --color-card: var(--elevated);
+  --color-card: var(--control);
   --color-card-foreground: var(--text);
   --color-popover: var(--control);
   --color-popover-foreground: var(--text);
   --color-primary: var(--brand);
-  --color-primary-foreground: #fff;
+  --color-primary-foreground: var(--on-brand);
   --color-secondary: var(--tint);
   --color-secondary-foreground: var(--text);
   --color-muted: var(--tint);
@@ -150,10 +166,11 @@
   --color-accent-foreground: var(--strong);
   --color-destructive: var(--bad);
   --color-border: var(--line);
-  --color-input: var(--inactive);
-  --color-ring: var(--brand);
+  --color-input: var(--line);
+  --color-ring: var(--subtle);
   --shadow-xs: var(--shadow-xs);
   --shadow-lg: var(--shadow-lg);
+  --shadow-card: var(--shadow-card);
   --ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
   --ease-structure: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
@@ -185,7 +202,7 @@
   }
   :focus-visible {
     outline: 2px solid var(--brand);
-    outline-offset: 0;
+    outline-offset: 1px;
   }
   ::selection {
     background: color-mix(in lch, var(--brand), transparent 70%);
@@ -294,6 +311,12 @@
     box-shadow:
       0 0 0 1px var(--line),
       var(--shadow-xs);
+  }
+  /* A raised card: white on the canvas, a hairline ring and a soft two-layer shadow. */
+  .card-edge {
+    box-shadow:
+      0 0 0 1px var(--line),
+      var(--shadow-card);
   }
   .skeleton {
     background: linear-gradient(90deg, var(--recessed) 0%, var(--tint) 50%, var(--recessed) 100%);

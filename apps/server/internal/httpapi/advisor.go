@@ -28,7 +28,7 @@ func (a *app) advise(w http.ResponseWriter, r *http.Request, segs []string) erro
 		return fail(w, http.StatusServiceUnavailable, "the advisor is not configured")
 	}
 	id := segs[1]
-	c := a.byID[id]
+	c := a.set.Get(id)
 	p := stateOf(r).principal
 	if id == "" || !p.CanRead(id) {
 		return fail(w, http.StatusForbidden, "forbidden")

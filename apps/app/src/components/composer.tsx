@@ -112,7 +112,7 @@ export function Composer({
           className="max-h-40 min-h-10 py-2.5 text-base leading-[22px] md:text-base"
         />
         <InputGroupAddon align="inline-end" className="self-end">
-          <InputGroupButton type="submit" variant="send" size="icon-sm" aria-label="Kirim" disabled={!ready} className="rounded-full">
+          <InputGroupButton type="submit" variant="send" size="icon-sm" aria-label="Kirim" disabled={!ready} className="size-8 rounded-full disabled:bg-send disabled:text-on-send disabled:opacity-40">
             <PaperPlaneRightIcon weight="fill" />
           </InputGroupButton>
         </InputGroupAddon>

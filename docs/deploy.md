@@ -141,6 +141,8 @@ builds both images, waits for `app` to be healthy (`/wa-hub healthcheck`, which 
 
 The first `up` also starts one ingest per account. Each one parks at once with
 `PARKED: not paired` and dials nothing until step 5 (the dashboard's Tautkan ulang, or the shell).
+It starts `ingest-added` too, which runs nothing until an account is added from the
+dashboard (runbook 10).
 
 Then:
 
@@ -311,7 +313,10 @@ Baileys' files, owned by another uid.
 ## 8. Backups and replay
 
 The archive is in Lumbung, so Lumbung's nightly backup covers it, and every deploy takes a
-snapshot per account first when it brings a new migration. Take one by hand before a risky change:
+snapshot per account in `accounts.json` first when it brings a new migration. Accounts added
+from the dashboard are files in the `wa-hub_app-data` volume (`/data/<id>/`), so neither
+covers them: back that volume up, and copy `/data/<id>/inbox.db` before a deploy that brings
+a migration. Take a Lumbung snapshot by hand before a risky change:
 
 ```bash
 lumbung --url http://127.0.0.1:4805 snapshot create --db vorneo-wa --label before-<what>
@@ -366,11 +371,35 @@ before you promote it.
 
 ## 10. Adding an account
 
+### From the dashboard (default)
+
+1. Press **Tambah nomor**, give it a label, and save. The account exists at once, with media
+   on demand (video skipped), groups on, sending on and the advisor off.
+2. Pair it on its Status page (step 5). `ingest-added` starts its socket within about 5
+   seconds of the save, and takes the pairing request when it parks.
+
+Nothing to commit, no secret and no deploy. The account goes in
+`/data/accounts.added.json` in the `wa-hub_app-data` volume, and its archive, media and
+pairing in `/data/<id>/` beside it, not in Lumbung (ADR 0010). Its socket runs as a child
+process of `ingest-added`, so its log lines carry `[<id>]`:
+
+```bash
+docker compose logs --tail 100 ingest-added
+```
+
+Removing it from the dashboard stops its socket within about 5 seconds and keeps
+`/data/<id>/`. Adding the same id again brings it back, pairing included. Accounts in
+`accounts.json` can't be removed from the dashboard.
+
+### In accounts.json, for an account that needs Lumbung
+
 1. Add it to `accounts.json` (id, label, and `database`/`bucket` if not `wa-<id>`).
 2. `pnpm compose` and commit `accounts.json` and `compose.yaml` together.
    `pnpm test` fails if `compose.yaml` is stale.
 3. On the mini: step 1 (database, bucket, token) and step 2 (its `lumbung-token-<id>`).
 4. Deploy, then pair it (step 5).
+
+An id can't be in both files: the app and every ingest refuse to start.
 
 ## Everyday
 

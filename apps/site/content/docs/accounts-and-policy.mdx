@@ -1,9 +1,19 @@
 ---
 title: Accounts and policy
-description: Each WhatsApp number is an account in accounts.json, with a policy that decides what it stores, when it's quiet and whether it may send.
+description: Each WhatsApp number is an account, added from the dashboard or listed in accounts.json, with a policy that decides what it stores, when it's quiet and whether it may send.
 ---
 
-An account is one WhatsApp number. `accounts.json` at the repo root lists them, and both images read it:
+An account is one WhatsApp number. There are two ways to add one.
+
+## From the dashboard
+
+Press **Tambah nomor**, give the number a label and save, then pair it on its Status page. No file to edit and no redeploy. The id comes from the label (`Toko Banjar` becomes `toko-banjar`), and the account starts with media on demand (video skipped), groups on, sending on and the advisor off.
+
+These accounts are kept in `DATA_DIR/accounts.added.json`, and each one's archive, media and pairing in plain files under `DATA_DIR/<id>/`, even when a storage server is set. One `ingest-added` container runs a WhatsApp link for each of them, one process per number. Removing one from the dashboard stops its link and keeps its files, so adding the same id again brings it back.
+
+## In accounts.json
+
+A number that needs its own database and bucket on the storage server goes in `accounts.json` at the repo root, which both images read:
 
 ```json title="accounts.json"
 {
@@ -14,7 +24,7 @@ An account is one WhatsApp number. `accounts.json` at the repo root lists them, 
 }
 ```
 
-A new account needs only an `id` and a `label`. Everything else has a default.
+A new account needs only an `id` and a `label`. Everything else has a default. The list may be empty when every number comes from the dashboard. An id can't be in both places.
 
 ## Account fields
 
@@ -42,9 +52,9 @@ A new account needs only an `id` and a `label`. Everything else has a default.
 
 A skipped or `none` media row keeps only the facts about the file. The file itself is never fetched, even when someone asks for it.
 
-## After you change it
+## After you change accounts.json
 
-`compose.yaml` has one ingest service per account, and it's generated from `accounts.json`. Regenerate it and commit both files together:
+`compose.yaml` has one ingest service per account in `accounts.json`, and it's generated from that file. Regenerate it and commit both files together:
 
 ```bash
 pnpm compose

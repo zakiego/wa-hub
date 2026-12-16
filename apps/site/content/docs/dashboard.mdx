@@ -1,9 +1,9 @@
 ---
 title: Dashboard
-description: The dashboard at /app is where you triage chats across numbers, read them, answer them and let the reply advisor draft for you.
+description: The dashboard at /app works like WhatsApp Web for every number, where you read chats, answer them and let the reply advisor draft for you.
 ---
 
-The dashboard lives at `/app` on the app's host. It shows every number in `accounts.json`, with a switcher down the side. Its own text is in Indonesian.
+The dashboard lives at `/app` on the app's host. It shows every number, with a switcher down the side, and **Tambah nomor** there adds one ([Accounts and policy](/docs/accounts-and-policy)). Its own text is in Indonesian.
 
 ## Signing in
 
@@ -11,15 +11,14 @@ The dashboard has no password of its own. In production it sits behind [Cloudfla
 
 On your own machine, `WA_HUB_DEV_IDENTITY=you@example.com` makes the app trust that email instead, as in the [quickstart](/docs/quickstart).
 
-## Triage
+## Chats
 
-The chat list has three tabs:
+The chat list works like WhatsApp Web's, with two tabs:
 
-- Unanswered: chats where the last message is theirs, oldest wait first. A chat that has waited over 2 hours counts as late.
-- Snoozed: chats you put away until a time you picked.
-- All: every chat.
+- All: every chat, newest first.
+- Unanswered: chats where the last message is theirs.
 
-Each chat can be marked done or snoozed, and can carry notes and links to other systems (an order id, a ticket). Reading a chat here never marks it read on the phone.
+Reading a chat here never marks it read on the phone. Notes and links to other systems are API only (`/notes`, `/refs`).
 
 ## Answering
 

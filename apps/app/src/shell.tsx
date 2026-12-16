@@ -2,11 +2,11 @@ import { Button as BaseButton } from "@ui-sdk/react/button";
 import { Menu, MenuGroupLabel, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { createResizableController, Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
-import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { CaretUpDownIcon, ChartLineUpIcon, CheckIcon, DesktopIcon, MagnifyingGlassIcon, MoonIcon, PlugsConnectedIcon, PulseIcon, SidebarSimpleIcon, SunIcon, TrayIcon } from "@phosphor-icons/react";
+import { CaretUpDownIcon, ChartLineUpIcon, CheckIcon, DesktopIcon, DeviceMobileIcon, GearSixIcon, MagnifyingGlassIcon, MoonIcon, PlugsConnectedIcon, PlusIcon, PulseIcon, SidebarSimpleIcon, SunIcon, TrayIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { compact, num } from "./lib/format.ts";
+import { healthOf, healthTone } from "./lib/health.ts";
 import { useFixedWidth, useMediaQuery } from "./lib/hooks.ts";
 import { warm } from "./lib/paths.ts";
 import { href, linkClick, navigate, type Route } from "./lib/router.ts";
@@ -15,62 +15,84 @@ import type { Account } from "./lib/types.ts";
 import { buttonClass, IconButton } from "./ui/button.tsx";
 import { Dot, Toasts } from "./ui/misc.tsx";
 import { Kbd, Monogram, ShellContext } from "./ui/page.tsx";
-import { MenuPopup, Sheet, Tip } from "./ui/popups.tsx";
+import { MenuLine, MenuPopup, MenuRow, Sheet, Tip } from "./ui/popups.tsx";
 
 const Palette = lazy(() => import("./components/palette.tsx").then((m) => ({ default: m.Palette })));
+const AddNumberDialog = lazy(() => import("./components/add-number.tsx").then((m) => ({ default: m.AddNumberDialog })));
 
-export const healthTone = (a: Account) => (a.health.ok ? "ok" : a.health.socket === "parked" || a.health.error ? "bad" : "warn");
+export { healthTone } from "./lib/health.ts";
 
 export const PAGES = [
-  { view: "inbox", path: "", label: "Inbox", key: "i", icon: <TrayIcon />, Icon: TrayIcon },
-  { view: "stats", path: "stats", label: "Statistik", key: "s", icon: <ChartLineUpIcon />, Icon: ChartLineUpIcon },
-  { view: "status", path: "status", label: "Status", key: "t", icon: <PulseIcon />, Icon: PulseIcon },
-  { view: "connections", path: "connections", label: "Koneksi", key: "c", icon: <PlugsConnectedIcon />, Icon: PlugsConnectedIcon },
+  { view: "inbox", path: "", label: "Inbox", key: "i", group: "number", icon: <TrayIcon />, Icon: TrayIcon },
+  { view: "stats", path: "stats", label: "Statistik", key: "s", group: "number", icon: <ChartLineUpIcon />, Icon: ChartLineUpIcon },
+  { view: "status", path: "status", label: "Status", key: "t", group: "number", icon: <PulseIcon />, Icon: PulseIcon },
+  { view: "numbers", path: "numbers", label: "Nomor", key: "n", group: "settings", icon: <DeviceMobileIcon />, Icon: DeviceMobileIcon },
+  { view: "connections", path: "connections", label: "Koneksi", key: "c", group: "settings", icon: <PlugsConnectedIcon />, Icon: PlugsConnectedIcon },
 ] as const;
 
 /** The page to stay on when the account changes. A chat belongs to its account, so the inbox opens on its list. */
-const pagePath = (route: Route) => (route.view === "stats" || route.view === "status" || route.view === "connections" ? route.view : "");
+const pagePath = (route: Route) => (route.view === "home" || route.view === "inbox" ? "" : route.view);
 
-function AccountSwitcher({ accounts, current, route, collapsed }: { accounts: Account[]; current: Account; route: Route; collapsed?: boolean }) {
-  const go = (id: string | null) => {
-    if (!id || id === current.id) return;
-    navigate(href(id, pagePath(route)));
-  };
+function AccountSwitcher({ accounts, current, route, collapsed, onAdd }: { accounts: Account[]; current: Account; route: Route; collapsed?: boolean; onAdd: () => void }) {
+  const { tone, label } = healthOf(current);
   return (
-    <Select value={current.id} onValueChange={(v) => go(v as string | null)} items={accounts.map((a) => ({ value: a.id, label: a.label }))}>
-      <SelectLabel className="sr-only">Akun</SelectLabel>
-      <SelectTrigger
+    <Menu>
+      <MenuTrigger
+        aria-label={`Nomor: ${current.label}, ${label}`}
         className={clsx(
-          "flex h-8 min-w-0 cursor-default items-center gap-2 rounded-md text-left outline-none hover:bg-tint focus-visible:outline-2 focus-visible:outline-brand data-open:bg-tint",
-          collapsed ? "w-8 shrink-0 justify-center" : "flex-1 px-1.5",
+          "group flex min-w-0 cursor-default items-center gap-2.5 rounded-xl text-left outline-none hover:bg-tint focus-visible:outline-2 focus-visible:outline-brand data-open:bg-tint",
+          collapsed ? "size-9 shrink-0 justify-center" : "h-12 w-full shrink-0 px-2",
         )}
       >
-        <Monogram label={current.label} />
-        <span className={clsx("min-w-0 truncate text-sm font-[590] text-strong", collapsed && "sr-only")}>
-          <SelectValue />
+        <span className="relative">
+          <Monogram label={current.label} size={collapsed ? 24 : 32} />
+          <span className="absolute -right-0.5 -bottom-0.5 flex rounded-full ring-2 ring-canvas">
+            <Dot tone={tone} />
+          </span>
         </span>
-        {!collapsed && <CaretUpDownIcon aria-hidden="true" className="size-3 shrink-0 text-subtle" />}
-      </SelectTrigger>
-      <SelectContent
-        sideOffset={6}
-        className="popup switcher z-50 w-60 rounded-lg bg-control p-1 shadow-[0_0_0_1px_var(--line),var(--shadow-lg)] outline-none"
-      >
-        {accounts.map((a) => (
-          <SelectItem
-            key={a.id}
-            value={a.id}
-            label={a.label}
-            className="flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-sm outline-none data-highlighted:bg-tint"
-          >
-            <Monogram label={a.label} />
-            <span className="min-w-0 flex-1 truncate">{a.label}</span>
-            {a.counts && a.counts.unanswered > 0 && <span className="text-xs text-subtle tabular-nums">{compact(a.counts.unanswered)}</span>}
-            <Dot tone={healthTone(a)} />
-            <CheckIcon aria-hidden="true" className={clsx("size-3.5 shrink-0", a.id === current.id ? "text-text" : "invisible")} />
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+        {!collapsed && (
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-sm leading-5 font-semibold text-strong">{current.label}</span>
+            <span className="truncate text-xs leading-4 text-subtle">{label}</span>
+          </span>
+        )}
+        {!collapsed && <CaretUpDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />}
+      </MenuTrigger>
+      <MenuPopup side="bottom" align="start" className="switcher w-64">
+        <MenuRadioGroup value={current.id} onValueChange={(v) => v !== current.id && navigate(href(v as string, pagePath(route)))}>
+          <MenuGroupLabel className="px-2 pt-1 pb-1.5 text-xs font-medium text-subtle">Nomor</MenuGroupLabel>
+          {accounts.map((a) => (
+            <MenuRadioItem
+              key={a.id}
+              value={a.id}
+              closeOnSelect
+              className="flex h-9 cursor-default items-center gap-2.5 rounded-lg px-2 text-sm outline-none data-highlighted:bg-tint"
+            >
+              <span className="relative">
+                <Monogram label={a.label} size={24} />
+                <span className="absolute -right-0.5 -bottom-0.5 flex rounded-full ring-2 ring-control">
+                  <Dot tone={healthTone(a)} />
+                </span>
+              </span>
+              <span className="min-w-0 flex-1 truncate">{a.label}</span>
+              {a.counts && a.counts.unanswered > 0 && <span className="text-xs text-subtle tabular-nums">{compact(a.counts.unanswered)}</span>}
+              <MenuItemIndicator>
+                <CheckIcon aria-hidden="true" className="size-3.5 text-strong" />
+              </MenuItemIndicator>
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+        <MenuLine />
+        <MenuRow onClick={onAdd}>
+          <PlusIcon />
+          Tambah nomor
+        </MenuRow>
+        <MenuRow onClick={() => navigate(href(current.id, "numbers"))}>
+          <GearSixIcon />
+          Kelola nomor
+        </MenuRow>
+      </MenuPopup>
+    </Menu>
   );
 }
 
@@ -91,7 +113,7 @@ function NavLink({
 }) {
   const link = (
     <BaseButton
-      render={<a href={href(account, page.path)} aria-current={active ? "page" : undefined} />}
+      render={<a href={href(account, page.path)} aria-current={active ? "page" : undefined} aria-description={count ? `${num(count)} belum dibalas` : undefined} />}
       onPointerEnter={() => warm(account, page.view)}
       onFocus={() => warm(account, page.view)}
       onClick={(e) => {
@@ -99,9 +121,9 @@ function NavLink({
         onNavigate?.();
       }}
       className={clsx(
-        "group relative flex h-[30px] cursor-default items-center gap-2 rounded-md px-2 text-sm font-[510] outline-none focus-visible:outline-2 focus-visible:outline-brand",
-        active ? "bg-recessed text-strong" : "text-label hover:bg-tint hover:text-text",
-        collapsed && "w-8 justify-center px-0",
+        "group relative flex h-8 cursor-default items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-brand",
+        active ? "bg-base text-strong shadow-[0_0_0_1px_var(--line),var(--shadow-xs)]" : "text-label hover:bg-tint hover:text-text",
+        collapsed && "w-9 justify-center px-0",
         "[&_svg]:size-4 [&_svg]:shrink-0",
       )}
     >
@@ -109,9 +131,9 @@ function NavLink({
       <span className={collapsed ? "sr-only" : "flex-1 whitespace-nowrap"}>{page.label}</span>
       {count != null && count > 0 &&
         (collapsed ? (
-          <span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-brand" />
+          <span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-send" />
         ) : (
-          <span aria-hidden="true" className="text-xs text-subtle tabular-nums">
+          <span aria-hidden="true" className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-send px-1.5 text-2xs font-semibold text-on-send tabular-nums">
             {num(count)}
           </span>
         ))}
@@ -144,7 +166,7 @@ function ThemeMenu() {
   const theme = useTheme();
   return (
     <Menu>
-      <MenuTrigger aria-label="Tema" className={buttonClass("ghost", "md", "w-8 px-0")}>
+      <MenuTrigger aria-label="Tema" className={buttonClass("ghost", "md", "w-8 rounded-lg px-0")}>
         {THEME_ICON[theme]}
       </MenuTrigger>
       <MenuPopup side="top" align="start" className="w-44">
@@ -170,7 +192,6 @@ function ThemeMenu() {
   );
 }
 
-const HEALTH: Record<string, string> = { ok: "Tersambung", warn: "Menyambung", bad: "Terputus" };
 
 function Sidebar({
   accounts,
@@ -180,6 +201,7 @@ function Sidebar({
   onToggle,
   onNavigate,
   onSearch,
+  onAdd,
 }: {
   accounts: Account[];
   current: Account;
@@ -188,8 +210,8 @@ function Sidebar({
   onToggle?: () => void;
   onNavigate?: () => void;
   onSearch: () => void;
+  onAdd: () => void;
 }) {
-  const tone = healthTone(current);
   const search = (
     <Tip side={collapsed ? "right" : "bottom"} label={<KeyHint label="Cari atau lompat" keys={[MOD, "K"]} />}>
       <IconButton aria-label="Cari atau lompat" aria-keyshortcuts="Meta+K Control+K" onClick={onSearch}>
@@ -204,47 +226,57 @@ function Sidebar({
       </IconButton>
     </Tip>
   );
+  const nav = (group: "number" | "settings") =>
+    PAGES.filter((p) => p.group === group).map((p) => (
+      <NavLink
+        key={p.view}
+        account={current.id}
+        page={p}
+        active={route.view === p.view}
+        count={p.view === "inbox" ? current.counts?.unanswered : undefined}
+        collapsed={collapsed}
+        onNavigate={onNavigate}
+      />
+    ));
   return (
-    <div className={clsx("flex h-full flex-col gap-2 py-2", collapsed ? "items-center px-0" : "px-2.5")}>
-      <div className={clsx("flex items-center gap-1", collapsed ? "flex-col" : "h-9")}>
-        <AccountSwitcher accounts={accounts} current={current} route={route} collapsed={collapsed} />
-        {search}
-      </div>
-      <nav aria-label="Menu" className="flex flex-col gap-px">
-        {PAGES.map((p) => (
-          <NavLink
-            key={p.view}
-            account={current.id}
-            page={p}
-            active={route.view === p.view}
-            count={p.view === "inbox" ? current.counts?.unanswered : undefined}
-            collapsed={collapsed}
-            onNavigate={onNavigate}
-          />
-        ))}
+    <div className={clsx("flex h-full flex-col gap-3 py-3", collapsed ? "items-center px-0" : "px-3")}>
+      <AccountSwitcher accounts={accounts} current={current} route={route} collapsed={collapsed} onAdd={onAdd} />
+      {collapsed ? (
+        search
+      ) : (
+        <BaseButton
+          aria-label="Cari atau lompat"
+          aria-keyshortcuts="Meta+K Control+K"
+          onClick={onSearch}
+          className="flex h-8 cursor-default items-center gap-2 rounded-lg bg-base px-2.5 text-sm text-subtle shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] outline-none hover:text-subtle focus-visible:outline-2 focus-visible:outline-brand"
+        >
+          <MagnifyingGlassIcon aria-hidden="true" className="size-4 shrink-0" />
+          <span className="flex-1 text-left">Cari</span>
+          <span aria-hidden="true" className="flex gap-0.5">
+            <Kbd>{MOD}</Kbd>
+            <Kbd>K</Kbd>
+          </span>
+        </BaseButton>
+      )}
+      <nav aria-label="Menu" className={clsx("flex flex-col gap-1", collapsed && "items-center")}>
+        {nav("number")}
+        {collapsed ? <span aria-hidden="true" className="my-2 h-px w-5 bg-line" /> : <span className="px-2.5 pt-4 pb-1 text-xs font-medium text-subtle">Pengaturan</span>}
+        {nav("settings")}
       </nav>
       <div className={clsx("mt-auto flex items-center gap-1", collapsed && "flex-col")}>
         {collapsed ? (
-          <Tip side="right" label={HEALTH[tone]}>
-            <BaseButton
-              render={<a href={href(current.id, "status")} aria-label={HEALTH[tone]} />}
-              onClick={linkClick}
-              className="flex size-8 cursor-default items-center justify-center rounded-md outline-none hover:bg-tint focus-visible:outline-2 focus-visible:outline-brand"
-            >
-              <Dot tone={tone} />
-            </BaseButton>
+          <Tip side="right" label="Tambah nomor">
+            <IconButton aria-label="Tambah nomor" onClick={onAdd}>
+              <PlusIcon />
+            </IconButton>
           </Tip>
         ) : (
           <BaseButton
-            render={<a href={href(current.id, "status")} />}
-            onClick={(e) => {
-              linkClick(e);
-              onNavigate?.();
-            }}
-            className="flex h-8 min-w-0 flex-1 cursor-default items-center gap-2 rounded-md px-2 text-xs text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
+            onClick={onAdd}
+            className="flex h-8 min-w-0 flex-1 cursor-default items-center gap-2 rounded-lg px-2.5 text-sm font-medium text-label outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
           >
-            <Dot tone={tone} />
-            <span className="truncate">{HEALTH[tone]}</span>
+            <PlusIcon aria-hidden="true" className="size-4 shrink-0 text-subtle" />
+            <span className="truncate">Tambah nomor</span>
           </BaseButton>
         )}
         <ThemeMenu />
@@ -264,14 +296,14 @@ function BottomNav({ current, route, hidden }: { current: Account; route: Route;
       // Only one set of page links is on screen at a time, so agents see one "Status", not two.
       data-agent-hidden={hidden || undefined}
       className={clsx(
-        "grid shrink-0 grid-cols-4 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden",
+        "grid shrink-0 grid-cols-5 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden",
         route.view === "inbox" && route.chatId != null && "max-md:hidden",
       )}
     >
       {PAGES.map((p) => {
         const active = route.view === p.view;
         // The badge and dot are read as a description, so the link's name stays the page's name.
-        const note = p.view === "inbox" && unanswered > 0 ? `${compact(unanswered)} belum dibalas` : p.view === "status" && tone !== "ok" ? HEALTH[tone] : undefined;
+        const note = p.view === "inbox" && unanswered > 0 ? `${compact(unanswered)} belum dibalas` : p.view === "status" && tone !== "ok" ? healthOf(current).label : undefined;
         return (
           <BaseButton
             key={p.view}
@@ -288,7 +320,7 @@ function BottomNav({ current, route, hidden }: { current: Account; route: Route;
               {p.view === "inbox" && unanswered > 0 && (
                 <>
                   {/* A dot, not a number: the inbox opens on Semua, and the count lives on the Belum dibalas tab. */}
-                  <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-brand ring-2 ring-surface" />
+                  <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-send ring-2 ring-surface" />
                 </>
               )}
               {p.view === "status" && tone !== "ok" && (
@@ -310,11 +342,25 @@ function BottomNav({ current, route, hidden }: { current: Account; route: Route;
 const THEME_SHORT: Record<Theme, string> = { system: "Sistem", light: "Terang", dark: "Gelap" };
 
 /** Accounts and theme on a phone or tablet, where the sidebar that holds them is gone. */
-function AccountSheet({ open, onOpenChange, accounts, current, route }: { open: boolean; onOpenChange: (o: boolean) => void; accounts: Account[]; current: Account; route: Route }) {
+function AccountSheet({
+  open,
+  onOpenChange,
+  accounts,
+  current,
+  route,
+  onAdd,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  accounts: Account[];
+  current: Account;
+  route: Route;
+  onAdd: () => void;
+}) {
   const theme = useTheme();
   const view = pagePath(route);
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="Akun">
+    <Sheet open={open} onOpenChange={onOpenChange} title="Nomor">
       <ul className="flex flex-col gap-1 px-2">
         {accounts.map((a) => {
           const active = a.id === current.id;
@@ -336,7 +382,7 @@ function AccountSheet({ open, onOpenChange, accounts, current, route }: { open: 
                   <span className="line-clamp-2 text-lg leading-5 font-[510] break-words text-strong">{a.label}</span>
                   <span className="flex items-center gap-1.5 text-sm leading-[18px] text-subtle">
                     <Dot tone={healthTone(a)} />
-                    {HEALTH[healthTone(a)]}
+                    {healthOf(a).label}
                     {a.counts && a.counts.unanswered > 0 && <span className="tabular-nums"> · {compact(a.counts.unanswered)} belum dibalas</span>}
                   </span>
                 </span>
@@ -345,6 +391,20 @@ function AccountSheet({ open, onOpenChange, accounts, current, route }: { open: 
             </li>
           );
         })}
+        <li>
+          <BaseButton
+            onClick={() => {
+              onOpenChange(false);
+              onAdd();
+            }}
+            className="flex min-h-13 w-full cursor-default items-center gap-3 rounded-xl px-3 text-left outline-none active:bg-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+          >
+            <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-[7px] bg-recessed text-label">
+              <PlusIcon className="size-4" />
+            </span>
+            <span className="text-lg font-[510] text-text">Tambah nomor</span>
+          </BaseButton>
+        </li>
       </ul>
       <div className="mx-5 my-3 h-px bg-hairline" />
       <div className="flex items-center justify-between gap-4 px-5 pb-2">
@@ -379,7 +439,9 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closes
 export function Shell({ accounts, current, route, children }: { accounts: Account[]; current: Account; route: Route; children: ReactNode }) {
   const [menu, setMenu] = useState(false);
   const [palette, setPalette] = useState(false);
-  const shell = useMemo(() => ({ openMenu: () => setMenu(true), openPalette: () => setPalette(true), account: current.label }), [current.label]);
+  const [adding, setAdding] = useState<{ start?: Account } | null>(null);
+  const addNumber = useCallback((start?: Account) => setAdding({ start }), []);
+  const shell = useMemo(() => ({ openMenu: () => setMenu(true), openPalette: () => setPalette(true), addNumber, account: current.label }), [current.label, addNumber]);
   const wide = useMediaQuery("(min-width: 1024px)");
   const [frame] = useState(createResizableController);
   const sidebarWidth = useFixedWidth(frame, "shell-sidebar", wide);
@@ -400,7 +462,7 @@ export function Shell({ accounts, current, route, children }: { accounts: Accoun
   const wideRef = useRef(wide);
   wideRef.current = wide;
 
-  // ⌘K opens the palette; G then I, S or T jumps between pages, as in Linear.
+  // ⌘K opens the palette; G then I, S, T, N or C jumps between pages, as in Linear.
   useEffect(() => {
     let leader = 0;
     const onKey = (e: KeyboardEvent) => {
@@ -433,7 +495,7 @@ export function Shell({ accounts, current, route, children }: { accounts: Accoun
 
   const main = (
     <div className="flex h-full min-w-0 flex-1 flex-col lg:py-2 lg:pr-2">
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface lg:rounded-[10px] lg:shadow-[0_0_0_1px_var(--line),var(--shadow-xs)]">{children}</main>
+      <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface lg:rounded-2xl lg:shadow-[0_0_0_1px_var(--line),var(--shadow-card)]">{children}</main>
     </div>
   );
 
@@ -449,10 +511,10 @@ export function Shell({ accounts, current, route, children }: { accounts: Accoun
           onLayoutCommit={sidebarWidth.remember}
           className={clsx("min-h-0 min-w-0 flex-1", easing && "frame-easing")}
         >
-          <ResizablePanel id="shell-sidebar" defaultSize="232px" minSize="200px" maxSize="320px" collapsible collapsedSize="48px" className="min-w-0 overflow-hidden max-lg:hidden">
+          <ResizablePanel id="shell-sidebar" defaultSize="248px" minSize="216px" maxSize="320px" collapsible collapsedSize="56px" className="min-w-0 overflow-hidden max-lg:hidden">
             {(s) => (
               <aside aria-label="Sidebar" data-agent-hidden={!wide || undefined} className="h-full">
-                <Sidebar accounts={accounts} current={current} route={route} collapsed={wide && s.collapsed} onToggle={toggleSidebar} onSearch={() => setPalette(true)} />
+                <Sidebar accounts={accounts} current={current} route={route} collapsed={wide && s.collapsed} onToggle={toggleSidebar} onSearch={() => setPalette(true)} onAdd={() => addNumber()} />
               </aside>
             )}
           </ResizablePanel>
@@ -462,11 +524,16 @@ export function Shell({ accounts, current, route, children }: { accounts: Accoun
           </ResizablePanel>
         </Resizable>
         <BottomNav current={current} route={route} hidden={wide} />
-        <AccountSheet open={menu} onOpenChange={setMenu} accounts={accounts} current={current} route={route} />
+        <AccountSheet open={menu} onOpenChange={setMenu} accounts={accounts} current={current} route={route} onAdd={() => addNumber()} />
         <Toasts />
         {palette && (
           <Suspense>
-            <Palette open={palette} onOpenChange={setPalette} accounts={accounts} current={current} />
+            <Palette open={palette} onOpenChange={setPalette} accounts={accounts} current={current} onAdd={() => addNumber()} />
+          </Suspense>
+        )}
+        {adding && (
+          <Suspense>
+            <AddNumberDialog open onOpenChange={(o) => !o && setAdding(null)} start={adding.start} />
           </Suspense>
         )}
       </div>

@@ -19,7 +19,7 @@ The dashboard's reply advisor drafts replies in your voice, learned from what yo
 - The full archive: messages, edits, reactions, polls, media, contacts and profile photos, with history backfilled from your phone over days.
 - REST under `/v1/accounts/:account/...` and a changes feed, with bearer tokens scoped to accounts and to `read`, `triage` or `send`.
 - MCP at `/mcp` over streamable HTTP, with the same tokens or OAuth, so Claude can read and search your chats.
-- A dashboard at `/app`: the inbox (all, unanswered, snoozed), the thread, stats, account health and pairing, API keys and MCP connections.
+- A dashboard at `/app` that works like WhatsApp Web for every number: the chat list, the thread, stats, number health, adding and linking numbers, API keys and MCP connections.
 - Reply drafts from the advisor, shown beside the thread, sent only when you send them.
 - Per-account policy: which media to download, which kinds to skip, whether groups are kept, whether sending and the advisor are allowed.
 
@@ -47,7 +47,9 @@ The demo data is synthetic, in the `62800000xxxx` test range. [The docs](https:/
 
 ## Configuration
 
-Accounts live in `accounts.json`:
+The dashboard adds a number: **Tambah nomor** makes the account, then the Status page pairs it. Nothing to edit and no redeploy. Those accounts go in `DATA_DIR/accounts.added.json` and keep their archive and media under `DATA_DIR/<account>/`, even with `LUMBUNG_URL` set ([ADR 0010](docs/adr/0010-accounts-added-from-the-dashboard.md)). One `ingest-added` container runs a socket for each, one process per account.
+
+Accounts that need their own Lumbung database and bucket live in `accounts.json`:
 
 ```json
 {
@@ -61,18 +63,19 @@ Accounts live in `accounts.json`:
 }
 ```
 
-`policy.send` and `policy.advisor` are off unless set. After changing the file, run `pnpm compose` to regenerate `compose.yaml` and commit both.
+`policy.send` and `policy.advisor` are off unless set. After changing the file, run `pnpm compose` to regenerate `compose.yaml` and commit both. The list may be empty (`{"accounts": []}`) when every number comes from the dashboard.
 
 Every variable is optional except `ACCOUNT_ID` for the ingest.
 
 | Variable | Process | What |
 |---|---|---|
 | `WA_HUB_ACCOUNTS` | both | the registry file, default `./accounts.json` |
-| `ACCOUNT_ID` | ingest | which account this process holds |
+| `WA_HUB_ADDED_ACCOUNTS` | both | the accounts added from the dashboard, default `DATA_DIR/accounts.added.json` |
+| `ACCOUNT_ID` | ingest | which account this process holds. `added` runs the supervisor for the accounts added from the dashboard |
 | `LUMBUNG_URL` | both | the storage engine's base URL. Unset: local files under `DATA_DIR/<account>/` (`inbox.db`, `media-store/`) |
 | `LUMBUNG_TOKEN_<ID>` | both | an account's Lumbung token, else the Docker secret `/run/secrets/lumbung-token-<id>` |
 | `LUMBUNG_MAX_RPS` | both | requests a second each process sends Lumbung |
-| `DATA_DIR` | both | default `/data`. The ingest keeps `whatsmeow.db` (the pairing) here, the app `oauth.db` and `hub.db` (API keys, MCP servers, advisor state) |
+| `DATA_DIR` | both | default `/data`. The ingest keeps `whatsmeow.db` (the pairing) here, or in `DATA_DIR/<account>/` for an added account, and the app `oauth.db` and `hub.db` (API keys, MCP servers, advisor state) |
 | `WA_PAIR_NUMBER` | ingest | digits, only while pairing. The dashboard's Status page pairs without it |
 | `WA_PAIR_POLL` | ingest | `off` stops looking for pair requests from the dashboard |
 | `WA_BACKFILL`, `WA_AVATARS`, `WA_REUPLOAD` | ingest | `off` stops that background loop |
@@ -104,7 +107,7 @@ MCP lists `send_message` only for a caller that may send. `POST /v1/accounts/:ac
 
 ## Deployment
 
-One `Dockerfile` builds two images: `--target app` and `--target ingest`. Both are `scratch` images with no shell. `compose.yaml` is generated from `accounts.json` (`pnpm compose`): one `app` service and one `ingest-<account>` service per account, each with its own volume for the pairing.
+One `Dockerfile` builds two images: `--target app` and `--target ingest`. Both are `scratch` images with no shell. `compose.yaml` is generated from `accounts.json` (`pnpm compose`): one `app` service, one `ingest-<account>` service per account in the file, each with its own volume for the pairing, and one `ingest-added` service that runs the accounts added from the dashboard on the app's volume.
 
 [`docs/deploy.md`](docs/deploy.md) is the runbook for the reference deploy: storage and tokens, secrets, the hostname and Access, the first deploy, pairing and re-pairing, backups and replay, rollback, and adding an account. [Self-hosting](https://wa-hub.zakiego.com/docs/self-hosting) in the docs has the same in general terms.
 

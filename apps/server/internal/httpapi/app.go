@@ -58,6 +58,8 @@ import (
 	"regexp"
 	"runtime/debug"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/zakiego/wa-hub/internal/access"
 	"github.com/zakiego/wa-hub/internal/accounts"
@@ -86,8 +88,26 @@ type AccountCtx struct {
 
 // Options configures the app.
 type Options struct {
+	// Accounts are served when Set is nil.
 	Accounts []AccountCtx
-	Tokens   tokens.Source
+	// Set is the live account set, which the dashboard can add to (ADR 0010).
+	// Nil: one is made from Accounts. serve passes its own so its loops see
+	// the accounts added while it runs.
+	Set *AccountSet
+	// Added is the file the dashboard adds accounts to. With OpenAccount it
+	// turns on POST /app/api/accounts and DELETE /app/api/accounts/{id};
+	// without them those answer 503.
+	Added *accounts.AddedFile
+	// OpenAccount opens a new account's archive and media, as serve does for
+	// each account at boot.
+	OpenAccount func(ctx context.Context, a accounts.Account) (AccountCtx, error)
+	// HasData reports whether an account id still has data on disk from an
+	// account removed earlier; an id made from a label skips those. Nil: none.
+	HasData func(id string) bool
+	// CloseDelay is how long a removed account's database stays open for the
+	// requests still reading it. Zero means 30 s.
+	CloseDelay time.Duration
+	Tokens     tokens.Source
 	// Access guards /app/api. Nil turns /app/api off, unless DevIdentity is set.
 	Access access.Verifier
 	// DevIdentity is dev only: /app/api treats its callers as this email,
@@ -127,9 +147,11 @@ var (
 )
 
 type app struct {
-	o    Options
-	byID map[string]*AccountCtx
-	mcp  http.Handler
+	o   Options
+	set *AccountSet
+	// addMu makes adding and removing accounts one at a time.
+	addMu sync.Mutex
+	mcp   http.Handler
 	// oauth is nil unless Options.OAuth is set.
 	oauth *oauth.Server
 	// tokens is the token file plus the dashboard's API keys, for /v1.
@@ -149,24 +171,18 @@ func New(o Options) (http.Handler, error) {
 	if o.Log == nil {
 		o.Log = func(l string) { log.Println(l) }
 	}
-	a := &app{o: o, byID: map[string]*AccountCtx{}}
-	mo := mcpserver.Options{Reader: o.Reader, Now: o.Now}
-	for i := range o.Accounts {
-		c := &o.Accounts[i]
-		a.byID[c.Account.ID] = c
-		mo.Accounts = append(mo.Accounts, mcpserver.Account{Account: c.Account, DB: c.DB, Objects: c.Objects})
+	if o.Set == nil {
+		o.Set = NewAccountSet(o.Accounts)
 	}
-	a.mcp = mcpserver.Handler(mo)
+	a := &app{o: o, set: o.Set}
+	a.mcp = mcpserver.Handler(mcpserver.Options{List: a.set.mcpAccounts, Reader: o.Reader, Now: o.Now})
 	a.tokens = o.Tokens
 	if o.Hub != nil {
 		a.tokens = tokens.Multi(o.Tokens, o.Hub)
 	}
 	a.mcpTokens = a.tokens
 	if o.OAuth != nil {
-		oo := oauth.Options{Store: o.OAuth, PublicURL: o.PublicURL, Identity: a.identity, Now: o.Now, Log: o.Log}
-		for _, c := range o.Accounts {
-			oo.Accounts = append(oo.Accounts, oauth.Account{ID: c.Account.ID, Label: c.Account.Label})
-		}
+		oo := oauth.Options{Store: o.OAuth, PublicURL: o.PublicURL, List: a.set.oauthAccounts, Identity: a.identity, Now: o.Now, Log: o.Log}
 		a.oauth = oauth.New(oo)
 		a.mcpTokens = tokens.Multi(a.tokens, a.oauth)
 	}
@@ -484,8 +500,7 @@ type healthFail struct {
 func (a *app) health(w http.ResponseWriter, r *http.Request) error {
 	all := &ordered{}
 	ok := true
-	for i := range a.o.Accounts {
-		c := &a.o.Accounts[i]
+	for _, c := range a.set.List() {
 		h, err := a.healthOf(r.Context(), c)
 		if err != nil {
 			return writeJSON(w, http.StatusServiceUnavailable, healthFail{false, err.Error()})
@@ -501,7 +516,7 @@ func (a *app) health(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (a *app) healthOne(w http.ResponseWriter, r *http.Request, id string) error {
-	c := a.byID[id]
+	c := a.set.Get(id)
 	if c == nil {
 		return fail(w, http.StatusNotFound, "not found")
 	}
@@ -525,17 +540,23 @@ func (a *app) api(w http.ResponseWriter, r *http.Request, rest string) error {
 	}
 	p := stateOf(r).principal
 	if len(segs) == 1 {
-		if r.Method != http.MethodGet {
-			return notFound(w)
+		switch r.Method {
+		case http.MethodGet:
+			return a.listAccounts(w, r, p)
+		case http.MethodPost:
+			return a.accountsWrite(w, r, "")
 		}
-		return a.listAccounts(w, r, p)
+		return notFound(w)
+	}
+	if len(segs) == 2 && segs[1] != "" && r.Method == http.MethodDelete {
+		return a.accountsWrite(w, r, segs[1])
 	}
 	// Every account route: the caller must hold the account, then it must exist.
 	id := segs[1]
 	if id == "" || !p.CanRead(id) {
 		return fail(w, http.StatusForbidden, "forbidden")
 	}
-	c := a.byID[id]
+	c := a.set.Get(id)
 	if c == nil {
 		return fail(w, http.StatusNotFound, "not found")
 	}
@@ -661,8 +682,11 @@ func (a *app) outbox(w http.ResponseWriter, r *http.Request, c *AccountCtx, id s
 }
 
 type accountView struct {
-	ID     string `json:"id"`
-	Label  string `json:"label"`
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	// Added marks an account made from the dashboard (ADR 0010), the only
+	// kind it can remove. Left out otherwise, so the answer reads as before.
+	Added  bool `json:"added,omitempty"`
 	Policy struct {
 		Timezone string `json:"timezone"`
 		Media    string `json:"media"`
@@ -678,28 +702,11 @@ type accountView struct {
 
 func (a *app) listAccounts(w http.ResponseWriter, r *http.Request, p *tokens.Principal) error {
 	list := []accountView{}
-	for i := range a.o.Accounts {
-		c := &a.o.Accounts[i]
+	for _, c := range a.set.List() {
 		if !p.CanRead(c.Account.ID) {
 			continue
 		}
-		v := accountView{ID: c.Account.ID, Label: c.Account.Label, Scopes: p.Scopes}
-		if v.Scopes == nil {
-			v.Scopes = []string{}
-		}
-		v.Policy.Timezone, v.Policy.Media, v.Policy.Groups = c.Account.Policy.Timezone, c.Account.Policy.Media, c.Account.Policy.Groups
-		v.Policy.Send = c.Account.Policy.Send
-		// The advisor is the dashboard's: a token never sees it as on.
-		v.Policy.Advisor = c.Account.Policy.Advisor && a.o.Advisor != nil && p.Kind == "access"
-		if h, err := a.healthOf(r.Context(), c); err != nil {
-			v.Health = healthFail{false, err.Error()}
-		} else {
-			v.Health = h
-		}
-		if n, err := queries.CountsOf(r.Context(), c.DB, c.Account.ID, a.now()); err == nil {
-			v.Counts = &n
-		}
-		list = append(list, v)
+		list = append(list, a.viewOf(r.Context(), c, p))
 	}
 	return writeJSON(w, http.StatusOK, struct {
 		Accounts []accountView `json:"accounts"`
