@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Go server
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/server/go.mod
+          cache-dependency-path: apps/server/go.sum
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build ./...
+      # An app-only change must leave the ingest binary byte-identical, so a
+      # deploy doesn't restart the WhatsApp sockets.
+      - name: Reproducible binaries
+        run: bash ../../scripts/repro.sh
+
+  workspace:
+    name: TypeScript workspace
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Reads the pnpm version from packageManager in package.json.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r typecheck
+      - run: pnpm -r test
+      - run: pnpm -r --workspace-concurrency=2 build
+
+  style:
+    name: Style
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: bash scripts/check-style.test.sh
+      - name: Writing rules
+        env:
+          STYLE_COMMITS: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
+          PR_TITLE: ${{ github.event.pull_request.user.login != 'dependabot[bot]' && github.event.pull_request.title || '' }}
+          PR_BODY: ${{ github.event.pull_request.user.login != 'dependabot[bot]' && github.event.pull_request.body || '' }}
+        run: bash scripts/check-style.sh
+      - run: node scripts/release.ts check

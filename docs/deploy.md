@@ -155,7 +155,7 @@ Then:
    ```json
    "zakiego/wa-hub": {
      "app": "wa-hub",
-     "paths": ["cmd/", "internal/", "web/", "go.mod", "go.sum", "Dockerfile", "compose.yaml", "accounts.json", "package.json", "pnpm-lock.yaml"],
+     "paths": ["apps/server/", "apps/app/", "Dockerfile", "compose.yaml", "accounts.json", "package.json", "pnpm-lock.yaml"],
      "quietHours": { "tz": "Asia/Makassar", "from": 23, "to": 6 },
      "minGapMinutes": 30
    }
@@ -268,7 +268,7 @@ it back, in a commit to `main` that deploys:
 { "id": "vorneo", "label": "Vorneo", "database": "vorneo-wa", "bucket": "vorneo-wa" }
 ```
 
-Then `go run ./cmd/wa-hub compose`, and in `internal/accounts/accounts_test.go` turn
+Then `pnpm compose`, and in `apps/server/internal/accounts/accounts_test.go` turn
 `TestShippedAccountsJSONParses` back to expecting vorneo.
 
 The Vorneo site reads the inbox from the old app (`vorneo-wa-api.zakiego.com`), and that
@@ -325,7 +325,7 @@ dev checkout of wa-hub. Replay refuses `lumbung:main`, where ingest writes:
 ```bash
 lumbung --url http://127.0.0.1:4805 snapshot restore <snapshot id> --db vorneo-wa --into snap-check
 lumbung --url http://127.0.0.1:4805 export --db vorneo-wa --branch snap-check -o /tmp/snap-check.db
-ACCOUNT_ID=vorneo go run ./cmd/wa-hub replay /tmp/snap-check.db /tmp/replay-check.db
+ACCOUNT_ID=vorneo go -C apps/server run ./cmd/wa-hub replay /tmp/snap-check.db /tmp/replay-check.db
 ```
 
 Replay only knows the `wm.*` events the Go ingest writes. Rows Baileys wrote stay in the
@@ -367,8 +367,8 @@ before you promote it.
 ## 10. Adding an account
 
 1. Add it to `accounts.json` (id, label, and `database`/`bucket` if not `wa-<id>`).
-2. `go run ./cmd/wa-hub compose` and commit `accounts.json` and `compose.yaml` together.
-   `go test ./...` fails if `compose.yaml` is stale.
+2. `pnpm compose` and commit `accounts.json` and `compose.yaml` together.
+   `pnpm test` fails if `compose.yaml` is stale.
 3. On the mini: step 1 (database, bucket, token) and step 2 (its `lumbung-token-<id>`).
 4. Deploy, then pair it (step 5).
 

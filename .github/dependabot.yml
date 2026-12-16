@@ -1,0 +1,38 @@
+# Dependency updates, grouped so each ecosystem opens at most one PR for
+# minor and patch bumps. Majors still come one PR each.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /apps/server
+    schedule:
+      interval: weekly
+    groups:
+      go-minor-and-patch:
+        update-types: [minor, patch]
+
+  # One pnpm workspace at the root covers every app.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # Prerelease bumps aren't minor or patch, so without this group each
+      # @ui-sdk package got its own PR.
+      ui-sdk:
+        patterns: ["@ui-sdk/*"]
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly

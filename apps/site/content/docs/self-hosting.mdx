@@ -1,0 +1,122 @@
+---
+title: Self-hosting
+description: Run wa-hub for real with Docker Compose, a storage server, secrets, a sign-in in front of the dashboard and your own linked numbers.
+---
+
+A real deploy is the app container plus one ingest container per number, from one `compose.yaml` that wa-hub writes for you.
+
+## What runs
+
+| Service | Image | What |
+| --- | --- | --- |
+| `app` | `wa-hub:latest` | REST, MCP and the dashboard for every number. Listens on port 3000 inside the container. |
+| `ingest-<id>` | `wa-hub-ingest:latest` | One WhatsApp link per number. Its volume holds only the pairing. |
+
+Both images are built from the repo's `Dockerfile` (`--target app` and `--target ingest`). They're `scratch` images with no shell, so you run a subcommand instead:
+
+```bash
+docker compose run --rm --no-deps --entrypoint /wa-hub app <subcommand>
+```
+
+## 1. List your numbers
+
+Write `accounts.json` ([Accounts and policy](/docs/accounts-and-policy)), then generate the compose file:
+
+```bash
+pnpm compose
+```
+
+The generated file expects a [Lumbung](https://github.com/zakiego/lumbung) server on the Docker host at port 4805, with one database and one bucket per number. Create those, and one token per number with write access to just its own database and bucket.
+
+## 2. Secrets
+
+`compose.yaml` mounts secrets as Docker secrets from `~/.secrets/wa-hub/` on the Docker host, so they're never in the checkout:
+
+| File | Used by | What |
+| --- | --- | --- |
+| `lumbung-token-<id>` | `app`, `ingest-<id>` | That number's storage token. |
+| `tokens.json` | `app` | wa-hub's own bearer tokens, hashed. Start it as `{"tokens":[]}`. |
+| `advisor-key` | `app` | The model key for the reply advisor. An empty file keeps the advisor off. |
+
+```bash
+mkdir -p ~/.secrets/wa-hub && chmod 700 ~/.secrets/wa-hub
+umask 077
+echo '{"tokens":[]}' > ~/.secrets/wa-hub/tokens.json
+: > ~/.secrets/wa-hub/advisor-key
+```
+
+Settings go in a `.env` file next to `compose.yaml`, which compose reads. Give it mode 600 and never commit it.
+
+## 3. Put a sign-in in front of the dashboard
+
+The app trusts [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) for the dashboard. Make an Access application on your host with the path `app`, so it covers `/app` and everything under it, and an Allow policy with your email. Then set:
+
+```bash
+ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
+ACCESS_AUD=<the Access application's AUD tag>
+ACCESS_EMAILS=you@example.com
+WA_HUB_PUBLIC_URL=https://wa-hub.example.com
+```
+
+Keep `/v1`, `/mcp`, `/api/v1`, `/livez`, `/health`, `/.well-known` and `/oauth` outside Access. They check wa-hub's own tokens or need none, and MCP clients call some of them from their own servers.
+
+## 4. Build and start
+
+```bash
+docker compose build
+docker compose up -d
+docker compose ps
+```
+
+The app's healthcheck is `/wa-hub healthcheck`, which asks `/livez`. Each ingest starts parked, because nothing is linked yet.
+
+## 5. Link a number
+
+From the dashboard:
+
+1. Open `/app/<id>/status` and press **Tautkan ulang**.
+2. Type the number. `0812...`, `+62 812...` and `62812...` all work, and the form shows what it will use.
+3. Within about 5 seconds the page shows a code. On the phone, open WhatsApp, Linked devices, Link a device, Link with phone number instead, and type it.
+4. The device shows up as "Chrome (Mac OS)", and the page switches to connected.
+
+A code that runs out is replaced by itself, up to 5 times. From the shell instead, start that number's ingest with the number set, and read the code from its log:
+
+```bash
+WA_PAIR_NUMBER_<ID>=62xxxxxxxxxx docker compose up -d ingest-<id>
+docker compose logs --tail 20 ingest-<id>
+```
+
+Once linked, WhatsApp sends the first history in one go, which can take minutes to hours. Don't restart the ingest during it. If you paired from the shell, recreate the ingest without `WA_PAIR_NUMBER_<ID>` once the Status page shows history done.
+
+## Configuration
+
+Every variable is optional except `ACCOUNT_ID` for the ingest, which compose sets.
+
+| Variable | Process | What |
+| --- | --- | --- |
+| `WA_HUB_ACCOUNTS` | both | The accounts file, default `./accounts.json`. |
+| `ACCOUNT_ID` | ingest | Which account this process holds. |
+| `LUMBUNG_URL` | both | The storage server. Unset: plain files under `DATA_DIR/<account>/`. |
+| `LUMBUNG_TOKEN_<ID>` | both | A number's storage token, else the Docker secret `lumbung-token-<id>`. |
+| `LUMBUNG_MAX_RPS` | both | Requests a second each process sends the storage server. |
+| `DATA_DIR` | both | Default `/data`. The ingest keeps its pairing here, the app `oauth.db` and `hub.db`. |
+| `WA_PAIR_NUMBER` | ingest | Digits, only while pairing from the shell. |
+| `WA_PAIR_POLL` | ingest | `off` stops looking for pairing requests from the dashboard. |
+| `WA_BACKFILL`, `WA_AVATARS`, `WA_REUPLOAD` | ingest | `off` stops asking for older history, profile photos or expired media. |
+| `WA_SEND` | ingest | `off` stops sending, whatever the policy says. |
+| `LOG_LEVEL` | ingest | The protocol log level, default `warn`. |
+| `WA_HUB_TOKENS` | app | The token file, else the Docker secret `wa-hub-tokens`. |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ACCESS_EMAILS` | app | Cloudflare Access for the dashboard. Unset: `/app/api` answers 503. |
+| `WA_HUB_DEV_IDENTITY` | app | On your own machine only: an email the dashboard trusts without Access. |
+| `WA_HUB_PUBLIC_URL` | app | The origin MCP clients reach, for OAuth. Unset: taken from each request. |
+| `WA_HUB_OAUTH` | app | `off` turns OAuth for `/mcp` off. |
+| `CF_AI_ACCOUNT_ID`, `CF_AI_TOKEN` | app | Cloudflare Workers AI, so MCP can read documents and voice notes. |
+| `ADVISOR_API_KEY` | app | The model key for the reply advisor, else the Docker secret `advisor-key`. Unset: no advisor. |
+| `ADVISOR_BASE_URL`, `ADVISOR_MODEL` | app | An Anthropic-compatible endpoint and the model to ask. Set both to your own. |
+| `PORT`, `HOST` | app | Default `3000` and `0.0.0.0`. |
+
+## Upgrades
+
+Pull, then `docker compose build` and `docker compose up -d`. A change that only touches the app leaves the ingest image byte for byte the same, so the WhatsApp links stay up.
+
+The app migrates each number's database on its first open after an upgrade. Take a snapshot of every database before you deploy a version with a migration: once it has run, older code refuses the newer schema, and rolling back means restoring the snapshot.

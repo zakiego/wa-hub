@@ -1,7 +1,10 @@
 .git
 node_modules
-web/node_modules
-web/dist
+**/node_modules
+apps/app/dist
+# The site never enters the image, only its package.json for the shared lockfile.
+apps/site/*
+!apps/site/package.json
 data
 bin
 .impeccable

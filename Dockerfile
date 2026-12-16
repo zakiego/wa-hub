@@ -11,18 +11,21 @@ FROM node:24-alpine AS web
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /src
+# Every workspace manifest, so the shared lockfile matches. Only the dashboard's
+# own dependencies are installed.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts
-COPY web ./web
-RUN pnpm build:web
+COPY apps/app/package.json ./apps/app/
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts --filter @wa-hub/app
+COPY apps/app ./apps/app
+RUN pnpm --filter @wa-hub/app build
 
-# Both binaries. The tag is the go line in go.mod, so no toolchain download.
+# Both binaries. The tag is the go line in apps/server/go.mod, so no toolchain download.
 FROM golang:1.27.4-alpine AS build
 WORKDIR /src
-COPY go.mod go.sum ./
+COPY apps/server/go.mod apps/server/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY cmd ./cmd
-COPY internal ./internal
+COPY apps/server/cmd ./cmd
+COPY apps/server/internal ./internal
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o /out/ ./cmd/wa-hub ./cmd/wa-hub-ingest \
  && touch -t 197001010000.00 /out/wa-hub /out/wa-hub-ingest \
@@ -33,7 +36,7 @@ FROM scratch AS app
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /out/wa-hub /wa-hub
 COPY accounts.json /accounts.json
-COPY --from=web /src/web/dist /web
+COPY --from=web /src/apps/app/dist /web
 COPY --from=build --chown=65532:65532 /out/data /data
 ENV WA_HUB_ACCOUNTS=/accounts.json WA_HUB_WEB_DIR=/web DATA_DIR=/data PORT=3000 HOST=0.0.0.0
 USER 65532:65532

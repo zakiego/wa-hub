@@ -1,0 +1,94 @@
+---
+title: Quickstart
+description: Run wa-hub on demo data with Docker, open the dashboard and read the API, with no phone needed.
+---
+
+This runs the app on a made-up inbox: 28 chats and about 2,000 messages, all in the `62800000xxxx` test range. It needs Docker and nothing else. Linking a real number comes after, in [Self-hosting](/docs/self-hosting).
+
+<Steps>
+<Step>
+
+### Get the code
+
+```bash
+git clone https://github.com/zakiego/wa-hub
+cd wa-hub
+```
+
+</Step>
+<Step>
+
+### Name one demo account
+
+`accounts.json` at the repo root lists the numbers wa-hub holds. The image copies it in, so set it before you build:
+
+```json title="accounts.json"
+{ "accounts": [{ "id": "demo", "label": "Demo" }] }
+```
+
+An id is lowercase letters, digits and hyphens. Everything else about an account has a default ([Accounts and policy](/docs/accounts-and-policy)).
+
+</Step>
+<Step>
+
+### Build the app image
+
+```bash
+docker build --target app -t wa-hub .
+```
+
+</Step>
+<Step>
+
+### Seed the demo inbox
+
+```bash
+docker volume create wa-hub-demo
+docker run --rm -v wa-hub-demo:/data -w /data --entrypoint /wa-hub wa-hub \
+  seed --worst --account demo demo/inbox.db
+```
+
+`--worst` adds the hard cases: a 2,000 message thread, a chat of voice notes only, names in other scripts, no name at all and very long text. Without a storage server configured, each account lives in plain files under `/data/<account>/`, which is where this writes.
+
+</Step>
+<Step>
+
+### Mint an API token
+
+```bash
+docker run --rm -v wa-hub-demo:/data --entrypoint /wa-hub wa-hub \
+  token mint --file /data/tokens.json --name demo --accounts demo
+```
+
+It prints the token once. Copy it.
+
+</Step>
+<Step>
+
+### Start the app
+
+```bash
+docker run --rm -p 127.0.0.1:3000:3000 -v wa-hub-demo:/data \
+  -e WA_HUB_TOKENS=/data/tokens.json \
+  -e WA_HUB_DEV_IDENTITY=you@example.com \
+  wa-hub
+```
+
+`WA_HUB_DEV_IDENTITY` stands in for the sign-in a real deploy puts in front of the dashboard. It's for trying things out on your own machine only.
+
+</Step>
+<Step>
+
+### Look around
+
+Open [http://127.0.0.1:3000/app/](http://127.0.0.1:3000/app/) for the dashboard, and read the same data over REST:
+
+```bash
+curl -s http://127.0.0.1:3000/v1/accounts -H "Authorization: Bearer <token>"
+curl -s "http://127.0.0.1:3000/v1/accounts/demo/chats?tab=unanswered&limit=5" -H "Authorization: Bearer <token>"
+```
+
+</Step>
+</Steps>
+
+Next, [How it works](/docs/how-it-works) explains the parts, and [Self-hosting](/docs/self-hosting) links a real number.

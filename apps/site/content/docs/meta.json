@@ -1,0 +1,10 @@
+{
+  "title": "wa-hub",
+  "pages": [
+    "---Start---", "index", "quickstart", "how-it-works",
+    "---Guides---", "accounts-and-policy", "dashboard", "safety",
+    "---Reference---", "api", "mcp",
+    "---Running it---", "self-hosting", "troubleshooting",
+    "---Project---", "changelog"
+  ]
+}

@@ -4,7 +4,7 @@
 # unchanged image layer, so an app-only deploy leaves the WhatsApp socket up.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../apps/server"
 a=$(mktemp -d)
 b=$(mktemp -d)
 trap 'rm -rf "$a" "$b"' EXIT

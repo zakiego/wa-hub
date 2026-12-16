@@ -1,0 +1,47 @@
+---
+title: Safety
+description: What wa-hub does and never does on WhatsApp, and the limits that keep a linked number looking like a quiet browser tab.
+---
+
+WhatsApp bans automation on normal accounts. wa-hub is built so each linked number looks like a quiet WhatsApp Web tab: it reads, it sends only what a person asked for, and it paces everything else like a person would.
+
+## What it sends
+
+One kind of message: a plain text that a person wrote in the dashboard, or that a client holding the `send` scope queued, on a number with `policy.send`.
+
+<SendDiagram>
+  A text comes from the dashboard, an API key with the send scope or an MCP client with the send scope. The app checks the number's policy.send, the caller's send scope and the rate caps, then queues it in that number's outbox. The number's own ingest takes one at a time and sends it to WhatsApp at most once, as a plain text message.
+</SendDiagram>
+
+- At most once. A send that might have been cut off is marked failed, never retried.
+- Never late. A text that waited 2 minutes for the link is failed unsent, so a reply written while the link was down doesn't go out hours later.
+- One at a time, with a short pause between two, and at most 20 a minute and 200 an hour per number.
+- Text only, up to 4,096 characters. No media, edits, deletes or reactions.
+
+`WA_SEND=off` on an ingest stops all sending on that number, whatever its policy says.
+
+## What it never sends
+
+- No read receipts. A chat you read in the dashboard stays unread on the phone, and the other person's ticks stay grey.
+- No presence. Nobody sees the number online.
+- No typing indicator.
+
+The protocol library still sends a few things by itself that can't be turned off: delivery acks, retry receipts when a message fails to decrypt, and sync messages to the number's own phone. WhatsApp Web sends the same.
+
+## What it asks for on its own
+
+Three kinds of background request, all to the number's own phone or read-only:
+
+- Older history, 50 messages at a time per chat, the way WhatsApp Web does when you scroll up.
+- Profile photos in the preview size, which nobody is notified of.
+- A re-upload of old media whose download link expired, the way WhatsApp Web does when you open an old photo.
+
+All three share one pace per number: 40 to 100 seconds between requests, a 10 to 20 minute break after every 15 to 25, at most 40 an hour and 400 a day, and nothing in the number's quiet hours.
+
+History asks less often still. The phone shows a "Finished syncing" notification for every history answer, so after each history request the backfill rests a random 2 to 4 hours, and profile photos use the slots in between. A full history backfill takes a long time. That's on purpose.
+
+## How it links
+
+Each number pairs with a code, never a QR, and shows up under Linked devices as "Chrome (Mac OS)". Reconnects back off from 5 seconds to 10 minutes, at most 6 an hour. The phone must open WhatsApp at least every 14 days, or the linked device drops.
+
+Never link one number to two tools at once. Each number gets its own pairing.
