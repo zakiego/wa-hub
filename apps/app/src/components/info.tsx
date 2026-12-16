@@ -1,36 +1,24 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { Timeline, TimelineDescription, TimelineItem, TimelineMarker, TimelineTime, TimelineTitle } from "@ui-sdk/react/timeline";
+import { Timeline, TimelineDescription, TimelineItem, TimelineTime, TimelineTitle } from "@ui-sdk/react/timeline";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowSquareOutIcon, BellSlashIcon, CheckCircleIcon, CircleDashedIcon, CircleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
-import { clsx } from "clsx";
+import { ArrowSquareOutIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import { api, post } from "../lib/api.ts";
-import { chatName, isSnoozed, LATE_MS, stamp, waitingFor, waNumber } from "../lib/format.ts";
+import { chatName, stamp, waNumber } from "../lib/format.ts";
 import type { Chat, ChatEvent, ExternalRef } from "../lib/types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { Field, Input, Textarea } from "../ui/form.tsx";
 import { ChatAvatar } from "../ui/misc.tsx";
 import { Tip } from "../ui/popups.tsx";
 
-const STATE_TEXT: Record<string, string> = { done: "Ditandai selesai", snoozed: "Ditunda", open: "Dibuka lagi" };
-
-function eventTitle(e: ChatEvent, now: number, tz: string): string {
-  if (e.kind !== "state") return e.body ?? "";
-  try {
-    const b = JSON.parse(e.body ?? "{}") as { to?: string; until?: number | null };
-    const label = STATE_TEXT[b.to ?? ""] ?? b.to ?? "";
-    return b.to === "snoozed" && b.until ? `${label} sampai ${stamp(b.until, now, tz)}` : label || "Status diubah";
-  } catch {
-    return "Status diubah";
-  }
-}
-
 const SECTION_TITLE = "text-xs font-medium text-subtle";
+// Each group sits under a 12px label, a hairline apart from the next.
+const SECTION = "flex flex-col gap-2.5 border-t border-hairline px-4 py-4";
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-2 border-t border-hairline px-4 py-4">
-      <div className="flex h-6 items-center justify-between gap-2">
+    <section className={SECTION}>
+      <div className="flex h-7 items-center justify-between gap-2">
         <h3 className={SECTION_TITLE}>{title}</h3>
         {action}
       </div>
@@ -42,45 +30,13 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 /** One property, label left and value right, as in Linear's issue sidebar. */
 function Prop({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-sm">
+    <div className="grid min-h-8 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-sm">
       <dt className="text-subtle">{label}</dt>
       <dd className="flex min-w-0 items-center gap-1.5 text-text [&_svg]:size-3.5 [&_svg]:shrink-0">{children}</dd>
     </div>
   );
 }
 
-function StateValue({ chat, now, tz }: { chat: Chat; now: number; tz: string }) {
-  if (chat.state === "done") {
-    return (
-      <>
-        <CheckCircleIcon aria-hidden="true" weight="fill" className="text-ok" />
-        Selesai
-      </>
-    );
-  }
-  if (isSnoozed(chat, now)) {
-    return (
-      <>
-        <BellSlashIcon aria-hidden="true" className="text-subtle" />
-        <span className="truncate">Ditunda sampai {stamp(chat.snoozedUntil!, now, tz)}</span>
-      </>
-    );
-  }
-  if (chat.needsReply && chat.unansweredCount > 0) {
-    return (
-      <>
-        <CircleDashedIcon aria-hidden="true" weight="bold" className="text-warn" />
-        Belum dibalas
-      </>
-    );
-  }
-  return (
-    <>
-      <CircleIcon aria-hidden="true" weight="bold" className="text-subtle" />
-      Terbuka
-    </>
-  );
-}
 
 function Refs({ account, chat, refs, onRefs }: { account: string; chat: Chat; refs: ExternalRef[]; onRefs: (r: ExternalRef[]) => void }) {
   const [open, setOpen] = useState(false);
@@ -105,22 +61,22 @@ function Refs({ account, chat, refs, onRefs }: { account: string; chat: Chat; re
   }
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} render={<section className="flex flex-col gap-2 border-t border-hairline px-4 py-4" />}>
-      <div className="flex h-6 items-center justify-between gap-2">
+    <Collapsible open={open} onOpenChange={setOpen} render={<section className={SECTION} />}>
+      <div className="flex h-7 items-center justify-between gap-2">
         <h3 className={SECTION_TITLE}>Referensi</h3>
         <Tip label="Tambah referensi">
           <CollapsibleTrigger
             aria-label="Tambah referensi"
-            className="flex size-6 cursor-default items-center justify-center rounded-md text-subtle outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-open:hidden"
+            className="flex size-7 cursor-default items-center justify-center rounded-lg text-subtle outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-open:hidden"
           >
             <PlusIcon aria-hidden="true" className="size-3.5" />
           </CollapsibleTrigger>
         </Tip>
       </div>
       {refs.length > 0 && (
-        <ul className="-mx-1.5 flex flex-col">
+        <ul className="-mx-2 flex flex-col gap-1">
           {refs.map((r) => (
-            <li key={r.id} className="group flex min-h-8 items-center gap-2 rounded-md px-1.5 text-sm hover:bg-tint">
+            <li key={r.id} className="group flex min-h-8 items-center gap-2 rounded-lg px-2 text-sm hover:bg-tint">
               <span className="max-w-[45%] shrink-0 truncate font-mono text-xs text-subtle">{r.system}</span>
               {r.url ? (
                 <a href={r.url} target="_blank" rel="noreferrer noopener" className="flex min-w-0 items-center gap-1 text-text outline-none hover:text-strong focus-visible:outline-2 focus-visible:outline-brand">
@@ -134,7 +90,7 @@ function Refs({ account, chat, refs, onRefs }: { account: string; chat: Chat; re
                 size="sm"
                 aria-label={`Hapus ${r.system} ${r.ref}`}
                 data-agent-confirm={`Menghapus referensi ${r.system} ${r.ref} dari chat ini`}
-                className="ml-auto size-6! text-subtle opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 [&_svg]:size-3.5!"
+                className="ml-auto size-6! rounded-md! text-subtle opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 [&_svg]:size-3.5!"
                 onClick={async () => {
                   try {
                     const res = await api<{ refs: ExternalRef[] }>(`${base}/${r.id}`, { method: "DELETE" });
@@ -162,20 +118,20 @@ function Refs({ account, chat, refs, onRefs }: { account: string; chat: Chat; re
         >
           <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2">
             <Field label="Sistem">
-              <Input required value={system} onValueChange={setSystem} placeholder="vorneo" pattern="[a-z0-9][a-z0-9_\-]{0,39}" autoCapitalize="off" className="h-8 text-sm" />
+              <Input required value={system} onValueChange={setSystem} placeholder="vorneo" pattern="[a-z0-9][a-z0-9_\-]{0,39}" autoCapitalize="off" className="h-9 text-sm" />
             </Field>
             <Field label="Ref">
-              <Input required value={ref} onValueChange={setRef} placeholder="D-1024" maxLength={200} className="h-8 text-sm" />
+              <Input required value={ref} onValueChange={setRef} placeholder="D-1024" maxLength={200} className="h-9 text-sm" />
             </Field>
           </div>
           <Field label="Tautan (opsional)" error={error}>
-            <Input type="url" value={url} onValueChange={setUrl} placeholder="https://…" className="h-8 text-sm" />
+            <Input type="url" value={url} onValueChange={setUrl} placeholder="https://…" className="h-9 text-sm" />
           </Field>
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
               Batal
             </Button>
-            <Button type="submit" size="sm">
+            <Button type="submit">
               Simpan referensi
             </Button>
           </div>
@@ -201,34 +157,20 @@ function Notes({ account, chat, events, tz, onEvents }: { account: string; chat:
   }
   return (
     <Section title="Catatan">
-      {events.length > 0 && (
-        <Timeline aria-label="Riwayat catatan" className="flex flex-col gap-3">
+      {events.some((e) => e.kind === "note") && (
+        <Timeline aria-label="Riwayat catatan" className="flex flex-col gap-2">
           {events.map((e) =>
             e.kind === "note" ? (
-              <TimelineItem key={e.id} className="flex flex-col gap-1.5 rounded-lg bg-elevated px-3 py-2.5 ring-edge">
+              <TimelineItem key={e.id} className="flex flex-col gap-1.5 rounded-xl bg-elevated px-3 py-2.5 ring-edge">
                 <TimelineDescription className="flex min-w-0 items-baseline gap-1.5 text-xs text-subtle">
                   <span className="min-w-0 truncate font-medium text-label">{e.actor}</span>
                   <TimelineTime dateTime={new Date(e.createdAt).toISOString()} className="shrink-0 tabular-nums">
                     {stamp(e.createdAt, now, tz)}
                   </TimelineTime>
                 </TimelineDescription>
-                <TimelineTitle className="text-sm leading-5 break-words whitespace-pre-wrap text-text [overflow-wrap:anywhere]">{eventTitle(e, now, tz)}</TimelineTitle>
+                <TimelineTitle className="text-sm leading-5 break-words whitespace-pre-wrap text-text [overflow-wrap:anywhere]">{e.body}</TimelineTitle>
               </TimelineItem>
-            ) : (
-              <TimelineItem key={e.id} className="flex min-w-0 items-baseline gap-2 px-1 text-xs text-subtle">
-                <TimelineMarker className="size-1.5 shrink-0 translate-y-[-1px] self-center rounded-full bg-inactive" />
-                <TimelineTitle className="min-w-0 text-label">
-                  {eventTitle(e, now, tz)}
-                  <TimelineDescription className="inline text-subtle">
-                    {" "}
-                    · <span className="break-all">{e.actor}</span> ·{" "}
-                    <TimelineTime dateTime={new Date(e.createdAt).toISOString()} className="tabular-nums">
-                      {stamp(e.createdAt, now, tz)}
-                    </TimelineTime>
-                  </TimelineDescription>
-                </TimelineTitle>
-              </TimelineItem>
-            ),
+            ) : null,
           )}
         </Timeline>
       )}
@@ -247,10 +189,10 @@ function Notes({ account, chat, events, tz, onEvents }: { account: string; chat:
             submitShortcut="mod+enter"
             onSubmit={() => void save()}
             placeholder="Tulis catatan…"
-            className="min-h-16 text-sm"
+            className="min-h-20 text-sm"
           />
         </Field>
-        <Button type="submit" size="sm" className="self-end" disabled={!text.trim()}>
+        <Button type="submit" className="self-end" disabled={!text.trim()}>
           Simpan catatan
         </Button>
       </form>
@@ -272,29 +214,19 @@ type InfoProps = {
 export const infoTitle = (chat: Chat) => (chat.kind === "group" ? "Info grup" : "Info kontak");
 
 /** The chat's properties, refs and notes: docked beside the thread on wide screens, a drawer otherwise. */
-export function InfoBody({ account, chat, events, refs, tz, now, onEvents, onRefs }: InfoProps) {
+export function InfoBody({ account, chat, events, refs, tz, onEvents, onRefs }: InfoProps) {
   const name = chatName(chat);
   const number = chat.kind === "dm" ? waNumber(chat.waId) : null;
-  const waiting = chat.needsReply && chat.awaitingSince && chat.state === "open" && !isSnoozed(chat, now);
-  const late = waiting && now - chat.awaitingSince! > LATE_MS;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
-      <div className="flex items-center gap-3 px-4 pt-4 pb-3">
+      <div className="flex items-center gap-3 px-4 pt-5 pb-4">
         <ChatAvatar account={account} chat={chat} size={40} />
-        <div className="flex min-w-0 flex-col">
-          <p className="line-clamp-2 text-sm font-[590] break-words text-strong">{name}</p>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="line-clamp-2 text-base leading-5 font-semibold break-words text-strong [overflow-wrap:anywhere]">{name}</p>
           {chat.profileName && chat.profileName !== name && <p className="truncate text-xs text-subtle">~{chat.profileName}</p>}
         </div>
       </div>
-      <dl className="flex flex-col px-4 pb-3">
-        <Prop label="Status">
-          <StateValue chat={chat} now={now} tz={tz} />
-        </Prop>
-        {waiting && (
-          <Prop label="Menunggu">
-            <span className={clsx("tabular-nums", late && "font-medium text-warn-text")}>{waitingFor(chat.awaitingSince!, now)}</span>
-          </Prop>
-        )}
+      <dl className="flex flex-col px-4 pb-4">
         {number && number !== name && (
           <Prop label="Nomor">
             <span className="truncate tabular-nums">{number}</span>

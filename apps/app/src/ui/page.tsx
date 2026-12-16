@@ -1,20 +1,22 @@
 import { Button as BaseButton } from "@ui-sdk/react/button";
 import { clsx } from "clsx";
 import { createContext, useContext, type ReactNode } from "react";
+import type { Account } from "../lib/types.ts";
 
-export const ShellContext = createContext<{ openMenu: () => void; openPalette: () => void; account: string }>({
+export const ShellContext = createContext<{ openMenu: () => void; openPalette: () => void; addNumber: (start?: Account) => void; account: string }>({
   openMenu: () => {},
   openPalette: () => {},
+  addNumber: () => {},
   account: "",
 });
 
 /** The account's first letter on a dark square: the account's mark in the sidebar, the switcher and the sheet. */
-export function Monogram({ label, size = 20 }: { label: string; size?: 20 | 24 | 28 }) {
+export function Monogram({ label, size = 20 }: { label: string; size?: 20 | 24 | 28 | 32 | 40 }) {
   return (
     <span
       aria-hidden="true"
       className="flex shrink-0 items-center justify-center bg-strong font-semibold text-canvas"
-      style={{ width: size, height: size, borderRadius: size >= 24 ? 7 : 5, fontSize: size >= 24 ? 12 : 11 }}
+      style={{ width: size, height: size, borderRadius: size >= 32 ? 10 : size >= 24 ? 7 : 5, fontSize: size >= 40 ? 16 : size >= 24 ? 12 : 11 }}
     >
       {label.slice(0, 1).toUpperCase()}
     </span>
@@ -31,7 +33,7 @@ export function PageHeader({ title, icon, children, className }: { title: ReactN
     <header className={clsx("box-content flex h-[52px] shrink-0 items-center gap-2 border-b border-hairline pt-[env(safe-area-inset-top)] pr-2 pl-3 md:pr-3 md:pl-4", className)}>
       {account && (
         <BaseButton
-          aria-label="Akun"
+          aria-label="Ganti nomor"
           onClick={openMenu}
           className="-ml-1 flex size-9 shrink-0 cursor-default items-center justify-center rounded-lg outline-none active:bg-tint focus-visible:outline-2 focus-visible:outline-brand lg:hidden"
         >

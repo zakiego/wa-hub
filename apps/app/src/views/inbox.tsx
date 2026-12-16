@@ -4,18 +4,18 @@ import { Menu, MenuCheckboxItem, MenuGroupLabel, MenuItem, MenuItemIndicator, Me
 import { useShortcut } from "@ui-sdk/react/shortcuts";
 import { createResizableController, Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { ArrowsDownUpIcon, BellSlashIcon, ChatsCircleIcon, CheckIcon, ChecksIcon, ClockIcon, FunnelSimpleIcon, MagnifyingGlassIcon, SealCheckIcon, TrayIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowsDownUpIcon, LinkIcon, CheckIcon, ChecksIcon, FunnelSimpleIcon, MagnifyingGlassIcon, SealCheckIcon, TrayIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, load, peek, prefetch, useResource } from "../lib/api.ts";
 import { chatsPath, DEFAULT_SORT, loadThread, threadPath, warmCode, type ListView } from "../lib/paths.ts";
-import { chatName, compact, isSnoozed, LATE_MS, listTime, previewBody, snippetParts, waitingFor } from "../lib/format.ts";
+import { chatName, compact, listTime, previewBody, snippetParts } from "../lib/format.ts";
 import { useFixedWidth, useMediaQuery } from "../lib/hooks.ts";
 import { href, navigate } from "../lib/router.ts";
 import type { Account, Chat, ChatPage, SearchResult, Tab } from "../lib/types.ts";
 import { Button, buttonClass } from "../ui/button.tsx";
 import { ChatAvatar, Empty, PageBoundary, Skeleton, ThreadSkeleton } from "../ui/misc.tsx";
-import { Kbd, PageHeader } from "../ui/page.tsx";
+import { Kbd, PageHeader, ShellContext } from "../ui/page.tsx";
 import { MenuLine, MenuPopup } from "../ui/popups.tsx";
 
 const ThreadView = lazy(() => loadThread().then((m) => ({ default: m.ThreadView })));
@@ -40,7 +40,6 @@ function ThreadLoading() {
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "all", label: "Semua" },
   { id: "unanswered", label: "Belum dibalas" },
-  { id: "snoozed", label: "Ditunda" },
 ];
 
 // The first sort of each tab is its default (DEFAULT_SORT), so the URL leaves it out. `short` is what the button shows.
@@ -64,7 +63,7 @@ const KINDS = [
 
 export function readListView(params: URLSearchParams): ListView {
   const raw = params.get("tab");
-  const tab: Tab = raw === "unanswered" || raw === "snoozed" ? raw : "all";
+  const tab: Tab = raw === "unanswered" ? raw : "all";
   const sorts = (SORTS[tab] ?? []).filter((x) => x.id !== DEFAULT_SORT[tab]);
   const sort = sorts.find((x) => x.id === params.get("sort"))?.id ?? null;
   const k = params.get("kind");
@@ -83,27 +82,22 @@ const listQuery = (v: ListView, q?: string) => ({
 
 const STAGGER = [0, 30, 55, 75, 90, 100];
 
-// Rows sit inset with a rounded highlight, as in Linear's inbox. Hover and keyboard focus share one tint; the open chat gets a stronger one.
-// On a phone the rows go full width and taller, sized for a thumb and read at arm's length.
-const PHONE_ROW = "max-md:mx-0 max-md:min-h-[72px] max-md:gap-3.5 max-md:rounded-none max-md:px-4";
+// Rows sit inset with a rounded highlight, as in Linear's inbox. Hover and keyboard focus share one tint; the open chat is a
+// raised chip (white, hairline ring, soft shadow), marked through aria-selected.
+// On a phone the rows grow taller, sized for a thumb and read at arm's length.
+const PHONE_ROW = "max-md:min-h-[72px] max-md:gap-3.5";
+const ROW_RAISED = "aria-selected:bg-surface aria-selected:shadow-[0_0_0_1px_var(--line),var(--shadow-card)] dark:aria-selected:bg-tint";
 const ROW =
-  "mx-1.5 flex min-h-14 cursor-default items-center gap-3 rounded-lg px-2.5 outline-none hover:bg-tint data-highlighted:bg-tint data-selected:bg-recessed data-highlighted:data-selected:bg-recessed focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-brand group-focus-visible/list:data-highlighted:outline-1 group-focus-visible/list:data-highlighted:-outline-offset-1 group-focus-visible/list:data-highlighted:outline-brand";
+  "mx-2 flex min-h-14 cursor-default items-center gap-3 rounded-xl px-2.5 outline-none hover:bg-tint data-highlighted:bg-tint aria-selected:hover:bg-surface aria-selected:data-highlighted:bg-surface dark:aria-selected:hover:bg-tint dark:aria-selected:data-highlighted:bg-tint focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-brand group-focus-visible/list:data-highlighted:outline-1 group-focus-visible/list:data-highlighted:-outline-offset-1 group-focus-visible/list:data-highlighted:outline-brand " +
+  ROW_RAISED;
 
-function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Chat; now: number; tz: string; tab: Tab; i?: number }) {
+function ChatRow({ account, chat, now, tz, i }: { account: string; chat: Chat; now: number; tz: string; i?: number }) {
   const p = chat.lastPreview;
-  const snoozed = isSnoozed(chat, now);
-  const waiting = chat.needsReply && chat.unansweredCount > 0 && !snoozed && chat.state !== "done";
-  const late = waiting && chat.awaitingSince != null && now - chat.awaitingSince > LATE_MS;
+  // A chat list like WhatsApp's own: the time of the last message, and a count of messages not answered yet.
+  const waiting = chat.needsReply && chat.unansweredCount > 0;
   const sender = p && chat.kind === "group" && p.direction === "in" && p.type !== "system" && p.senderName ? `${p.senderName}: ` : "";
   const name = chatName(chat);
-  const right =
-    tab === "unanswered" && chat.awaitingSince
-      ? waitingFor(chat.awaitingSince, now)
-      : tab === "snoozed" && chat.snoozedUntil
-        ? listTime(chat.snoozedUntil, now, tz)
-        : chat.lastMessageAt
-          ? listTime(chat.lastMessageAt, now, tz)
-          : "";
+  const right = chat.lastMessageAt ? listTime(chat.lastMessageAt, now, tz) : "";
   return (
     <ListboxItem
       value={String(chat.id)}
@@ -116,16 +110,15 @@ function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Ch
         e.currentTarget.addEventListener("pointerleave", () => window.clearTimeout(t), { once: true });
       }}
       data-chat={chat.id}
-      className={clsx(ROW, PHONE_ROW, i != null && "list-enter")} style={i != null ? ({ "--delay": `${STAGGER[Math.min(i, STAGGER.length - 1)]}ms` } as CSSProperties) : undefined}>
-      <ChatAvatar account={account} chat={chat} className="size-11 text-lg md:size-8 md:text-2xs" />
-      <span className="flex min-w-0 flex-1 flex-col gap-px py-2 max-md:gap-0.5">
+      className={clsx(ROW, PHONE_ROW, i != null && "list-enter")}
+      style={i != null ? ({ "--delay": `${STAGGER[Math.min(i, STAGGER.length - 1)]}ms` } as CSSProperties) : undefined}
+    >
+      <ChatAvatar account={account} chat={chat} className="size-11 text-base md:size-9 md:text-xs" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-2">
         <span className="flex items-baseline gap-2">
-          <span className={clsx("min-w-0 flex-1 truncate text-sm leading-5 max-md:text-base max-md:leading-[22px]", waiting ? "font-[590] text-strong" : "font-[510] text-text")}>{name}</span>
+          <span className={clsx("min-w-0 flex-1 truncate text-sm leading-5 max-md:text-base max-md:leading-[22px]", waiting ? "font-semibold text-strong" : "font-medium text-text")}>{name}</span>
           <span className="sr-only">, </span>
-          <span className={clsx("flex shrink-0 items-center gap-1 text-xs tabular-nums", late ? "font-medium text-warn-text" : waiting ? "text-label" : "text-subtle")}>
-            {late && <ClockIcon aria-hidden="true" weight="bold" className="size-3" />}
-            {right}
-          </span>
+          <span className={clsx("flex shrink-0 items-center gap-1 text-xs tabular-nums", waiting ? "font-medium text-send" : "text-subtle")}>{right}</span>
         </span>
         <span className="sr-only">, </span>
         <span className={clsx("flex items-center gap-1.5 text-sm leading-5", waiting ? "text-label" : "text-subtle")}>
@@ -139,16 +132,10 @@ function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Ch
             {sender}
             {previewBody(p) || " "}
           </span>
-          {snoozed && tab !== "snoozed" && (
-            <>
-              <BellSlashIcon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-              <span className="sr-only">, ditunda</span>
-            </>
-          )}
           {waiting && (
             <>
               <span className="sr-only">, </span>
-              <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-fill px-1.5 text-2xs font-semibold text-strong tabular-nums max-md:h-5 max-md:min-w-5">
+              <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-send px-1.5 text-2xs font-semibold text-on-send tabular-nums max-md:h-5 max-md:min-w-5">
                 {compact(chat.unansweredCount)}
                 <span className="sr-only"> belum dibalas</span>
               </span>
@@ -162,10 +149,10 @@ function ChatRow({ account, chat, now, tz, tab, i }: { account: string; chat: Ch
 
 function RowSkeletons() {
   return (
-    <div aria-busy="true" aria-label="Memuat chat" className="flex flex-col">
+    <div aria-busy="true" aria-label="Memuat chat" className="flex flex-col gap-1 py-2">
       {["w-32", "w-24", "w-40", "w-28", "w-36", "w-20"].map((w) => (
-        <span key={w} className="mx-1.5 flex h-14 items-center gap-3 px-2.5 max-md:mx-0 max-md:h-[72px] max-md:gap-3.5 max-md:px-4">
-          <span className="skeleton block size-8 shrink-0 rounded-full max-md:size-11" />
+        <span key={w} className="mx-2 flex h-14 items-center gap-3 px-2.5 max-md:h-[72px] max-md:gap-3.5">
+          <span className="skeleton block size-9 shrink-0 rounded-full max-md:size-11" />
           <span className="flex flex-1 flex-col gap-2.5">
             <Skeleton className={w} />
             <Skeleton className="w-4/5" />
@@ -281,8 +268,7 @@ function ChatList({
   if (chats.length === 0) {
     if (view.late || view.kind) return <Empty icon={<FunnelSimpleIcon />}>Tidak ada chat yang cocok</Empty>;
     if (tab === "unanswered") return <Empty icon={<SealCheckIcon />}>Semua chat sudah dibalas</Empty>;
-    if (tab === "snoozed") return <Empty icon={<BellSlashIcon />}>Tidak ada chat yang ditunda</Empty>;
-    return <Empty icon={<ChatsCircleIcon />}>Belum ada chat</Empty>;
+    return <Empty icon={<TrayIcon />}>Belum ada chat</Empty>;
   }
   const label = TABS.find((t) => t.id === tab)!.label;
   return (
@@ -302,10 +288,10 @@ function ChatList({
         activation="manual"
         value={activeId != null ? String(activeId) : null}
         onValueChange={(v) => v && navigate(href(account, `chat/${v}`, listQuery(view)))}
-        className="group/list flex flex-col gap-px py-1.5 outline-none"
+        className="group/list flex flex-col gap-1 py-2 outline-none"
       >
         {chats.map((c, i) => (
-          <ChatRow key={c.id} account={account} chat={c} now={now} tz={tz} tab={tab} i={animate.current ? i : undefined} />
+          <ChatRow key={c.id} account={account} chat={c} now={now} tz={tz} i={animate.current ? i : undefined} />
         ))}
       </Listbox>
       <div ref={end} className="flex min-h-12 items-center justify-center">
@@ -338,10 +324,10 @@ function SearchResults({ account, tz, q, activeId }: { account: string; tz: stri
   const { chats, messages } = res.data;
   if (chats.length === 0 && messages.length === 0) return <Empty icon={<MagnifyingGlassIcon />}>Tidak ada yang cocok dengan “{q}”</Empty>;
   return (
-    <div className="flex flex-col pb-4">
+    <div className="flex flex-col gap-1 pb-4">
       {chats.length > 0 && (
         <>
-          <h2 id="hasil-chat" className="px-4 pt-3 pb-1 text-xs font-medium text-subtle">
+          <h2 id="hasil-chat" className="px-[1.125rem] pt-3 pb-1 text-xs font-medium text-subtle">
             Chat
           </h2>
           <Listbox
@@ -349,17 +335,17 @@ function SearchResults({ account, tz, q, activeId }: { account: string; tz: stri
             activation="manual"
             value={activeId != null ? String(activeId) : null}
             onValueChange={(v) => v && navigate(href(account, `chat/${v}`, { q }))}
-            className="flex flex-col gap-px outline-none"
+            className="flex flex-col gap-1 outline-none"
           >
             {chats.map((c) => (
-              <ChatRow key={c.id} account={account} chat={c} now={now} tz={tz} tab="all" />
+              <ChatRow key={c.id} account={account} chat={c} now={now} tz={tz} />
             ))}
           </Listbox>
         </>
       )}
       {messages.length > 0 && (
         <>
-          <h2 id="hasil-pesan" className="px-4 pt-3 pb-1 text-xs font-medium text-subtle">
+          <h2 id="hasil-pesan" className="px-[1.125rem] pt-3 pb-1 text-xs font-medium text-subtle">
             Pesan
           </h2>
           <Listbox
@@ -369,7 +355,7 @@ function SearchResults({ account, tz, q, activeId }: { account: string; tz: stri
               const hit = messages.find((m) => String(m.id) === v);
               if (hit) navigate(href(account, `chat/${hit.chatId}`, { around: hit.id, q }));
             }}
-            className="flex flex-col outline-none"
+            className="flex flex-col gap-1 outline-none"
           >
             {messages.map((m) => {
               const name = m.chat ? chatName(m.chat) : "Chat";
@@ -378,15 +364,15 @@ function SearchResults({ account, tz, q, activeId }: { account: string; tz: stri
                   key={m.id}
                   value={String(m.id)}
                   label={name}
-                  className="mx-1.5 flex cursor-default flex-col gap-0.5 rounded-lg px-2.5 py-2 outline-none hover:bg-tint data-highlighted:bg-tint max-md:mx-0 max-md:rounded-none max-md:px-4 max-md:py-3"
+                  className="mx-2 flex cursor-default flex-col gap-0.5 rounded-xl px-2.5 py-2.5 outline-none hover:bg-tint data-highlighted:bg-tint max-md:py-3"
                 >
                   <span className="flex items-baseline gap-2">
-                    <span className="min-w-0 flex-1 truncate text-sm font-[510] text-text">{name}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-text">{name}</span>
                     <span className="sr-only">, </span>
                     <span className="shrink-0 text-xs text-subtle tabular-nums">{listTime(m.sentAt, now, tz)}</span>
                   </span>
                   <span className="sr-only">, </span>
-                  <span className="flex items-start gap-1.5 text-sm text-label">
+                  <span className="flex items-start gap-1.5 text-sm text-subtle">
                     {m.direction === "out" && <ChecksIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-subtle" />}
                     <Snippet text={m.snippet} />
                   </span>
@@ -421,7 +407,7 @@ function SearchBox({ account, q }: { account: string; q: string }) {
   }, []);
   return (
     <InputGroup className="relative flex items-center">
-      <MagnifyingGlassIcon aria-hidden="true" className="pointer-events-none absolute left-2.5 size-4 text-subtle max-md:left-3" />
+      <MagnifyingGlassIcon aria-hidden="true" className="pointer-events-none absolute left-3 size-4 text-subtle" />
       <BaseInput
         ref={input}
         type="search"
@@ -431,16 +417,16 @@ function SearchBox({ account, q }: { account: string; q: string }) {
         value={text}
         onValueChange={setText}
         onKeyDown={(e) => e.key === "Escape" && (text ? setText("") : input.current?.blur())}
-        className="peer h-8 w-full rounded-md bg-control pr-9 pl-8 text-sm max-md:h-10 max-md:rounded-[10px] max-md:bg-recessed max-md:pl-9 max-md:shadow-none text-text ring-edge outline-none placeholder:text-placeholder focus-visible:outline-2 focus-visible:outline-brand max-md:text-base [&::-webkit-search-cancel-button]:hidden"
+        className="peer h-9 w-full rounded-xl bg-control pr-9 pl-9 text-sm text-text ring-edge outline-none transition-shadow duration-150 placeholder:text-placeholder focus-visible:shadow-[0_0_0_1px_var(--subtle),0_0_0_4px_var(--tint)] focus-visible:outline-none max-md:h-11 max-md:text-base motion-reduce:transition-none [&::-webkit-search-cancel-button]:hidden"
       />
       {!text && (
-        <span aria-hidden="true" className="pointer-events-none absolute right-2 max-md:hidden peer-focus:hidden">
+        <span aria-hidden="true" className="pointer-events-none absolute right-2.5 max-md:hidden peer-focus:hidden">
           <Kbd>/</Kbd>
         </span>
       )}
       <InputClear
         aria-label="Hapus pencarian"
-        className="absolute right-1 flex size-6 cursor-default max-md:right-2 max-md:size-7 items-center justify-center rounded-[5px] text-subtle outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
+        className="absolute right-1.5 flex size-6 cursor-default items-center justify-center rounded-full text-subtle outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand max-md:right-2 max-md:size-7"
       >
         <XIcon className="size-3.5" />
       </InputClear>
@@ -448,10 +434,10 @@ function SearchBox({ account, q }: { account: string; q: string }) {
   );
 }
 
-const MENU_ROW = "flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-sm outline-none data-highlighted:bg-tint";
+const MENU_ROW = "flex h-8 cursor-default items-center gap-2 rounded-lg px-2 text-sm outline-none data-highlighted:bg-tint";
 const MENU_LABEL = "px-2 pt-1.5 pb-1 text-xs font-medium text-subtle";
-// A ghost button that names what it sets: an icon, then the current choice.
-const TOOL = buttonClass("ghost", "md", "gap-1.5 px-2 text-label data-open:bg-tint data-open:text-text [&_svg]:text-subtle");
+// A quiet pill that names what it sets: an icon, then the current choice.
+const TOOL = buttonClass("ghost", "md", "h-7 gap-1.5 px-2.5 text-label data-open:bg-tint data-open:text-text [&_svg]:text-subtle max-md:h-9");
 
 function Check() {
   return (
@@ -491,10 +477,10 @@ function FilterMenu({ view, go }: { view: ListView; go: (next: Partial<ListView>
   return (
     <Menu>
       <MenuTrigger aria-label={active > 0 ? `Filter, ${active} aktif` : "Filter"} className={clsx(TOOL, active > 0 && "text-text")}>
-        <FunnelSimpleIcon className={clsx(active > 0 && "text-brand!")} />
+        <FunnelSimpleIcon className={clsx(active > 0 && "text-strong!")} />
         <span aria-hidden="true">Filter</span>
         {active > 0 && (
-          <span aria-hidden="true" className="flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-2xs font-semibold text-white tabular-nums">
+          <span aria-hidden="true" className="flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-2xs font-semibold text-on-brand tabular-nums">
             {active}
           </span>
         )}
@@ -538,10 +524,10 @@ function FilterChips({ view, go }: { view: ListView; go: (next: Partial<ListView
   ].filter(Boolean) as Array<{ id: string; label: string; clear: Partial<ListView> }>;
   if (chips.length === 0) return null;
   return (
-    <ul aria-label="Filter aktif" className="flex flex-wrap gap-1.5 px-3 pt-2.5">
+    <ul aria-label="Filter aktif" className="flex flex-wrap gap-1.5 px-3 pt-3 max-md:px-4">
       {chips.map((c) => (
         <li key={c.id}>
-          <Button size="sm" aria-label={`Hapus ${c.label}`} onClick={() => go(c.clear)} className="rounded-full pr-1.5 pl-2.5">
+          <Button size="sm" aria-label={`Hapus ${c.label}`} onClick={() => go(c.clear)} className="pr-1.5 pl-2.5">
             {c.label}
             <XIcon className="size-3! text-subtle" />
           </Button>
@@ -582,7 +568,7 @@ export function InboxView({
   const [split] = useState(createResizableController);
   const listWidth = useFixedWidth(split, "inbox-list", wide);
 
-  // J and K walk the list, as in Linear; after E or H the next chat opens (see TriageActions).
+  // J and K walk the list, as in Linear.
   const order = useRef<Chat[]>([]);
   const setOrder = useCallback((chats: Chat[]) => void (order.current = chats), []);
   const openId = useRef(chatId);
@@ -595,15 +581,6 @@ export function InboxView({
     const next = at < 0 ? list[dir > 0 ? 0 : list.length - 1] : list[at + dir];
     if (next) open(next.id);
   };
-  // After a keyboard triage of chat `from`: open its neighbour, unless J or K already moved on.
-  const advance = (from: number) => {
-    if (openId.current !== from) return;
-    const list = order.current;
-    const at = list.findIndex((c) => c.id === from);
-    const next = at < 0 ? list.find((c) => c.id !== from) : (list[at + 1] ?? list[at - 1]);
-    if (next) open(next.id);
-    else navigate(href(account.id, "", back));
-  };
   const noMenu = () => !q && !document.activeElement?.closest('[role="menu"]');
   useShortcut("j", () => step(1), { when: noMenu, description: "Chat berikutnya" });
   useShortcut("k", () => step(-1), { when: noMenu, description: "Chat sebelumnya" });
@@ -615,6 +592,9 @@ export function InboxView({
     for (const c of [list[at + 1], list[at - 1]]) if (c) prefetch(threadPath(account.id, c.id), 30_000);
   }, [chatId, account.id]);
 
+  // A number waiting for its phone can't send; the list says so once, with the way out.
+  const parked = account.health.socket === "parked";
+
   const list = (
     <section aria-label="Daftar chat" className="flex min-h-0 w-full flex-col">
       <PageHeader title="Inbox" icon={<TrayIcon />}>
@@ -625,25 +605,28 @@ export function InboxView({
           </>
         )}
       </PageHeader>
-      <div className="flex shrink-0 flex-col gap-1 px-3 pt-3 max-md:px-4 max-md:pt-2">
+      <div className="flex shrink-0 flex-col gap-2.5 px-3 pt-3 max-md:px-4 max-md:pt-2">
+        {parked && <ParkedNote account={account} />}
         <SearchBox account={account.id} q={q} />
         {!q && (
           <Tabs value={tab} onValueChange={(v) => v && navigate(href(account.id, "", listQuery({ tab: v as Tab, sort: null, kind: view.kind, late: false })))}>
-            <TabsList aria-label="Saring chat" className="relative -mx-3 mt-1 flex gap-4 border-b border-hairline px-4 max-md:-mx-4 max-md:gap-5">
+            {/* A segmented control, not line tabs: these filter one list, and a second rule under the header's would stack two lines. */}
+            <TabsList aria-label="Saring chat" className="@container/tabs relative flex h-9 items-center rounded-full bg-recessed p-[3px] max-md:h-10">
+              <TabsIndicator className="absolute top-[3px] bottom-[3px] left-0 w-(--active-tab-width) translate-x-(--active-tab-left) rounded-full bg-surface shadow-[0_0_0_1px_var(--line),var(--shadow-card)] transition-[translate,width] duration-200 ease-out motion-reduce:transition-none dark:bg-fill" />
               {TABS.map((t) => {
-                const n = t.id === "unanswered" ? counts?.unanswered : t.id === "snoozed" ? counts?.snoozed : undefined;
+                const n = t.id === "unanswered" ? counts?.unanswered : undefined;
                 return (
                   <TabsTab
                     key={t.id}
                     value={t.id}
-                    className="flex h-10 cursor-default items-center gap-1.5 text-sm font-[510] max-md:h-11 whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand data-selected:text-strong"
+                    className="group/tab relative flex h-full shrink-0 grow cursor-default items-center justify-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap text-subtle outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-brand aria-selected:text-strong max-md:px-2.5"
                   >
                     {t.label}
-                    {n != null && n > 0 && <span className="text-xs text-subtle tabular-nums">{compact(n)}</span>}
+                    {/* On the narrowest phones the counts leave the track but stay in the tab's name. */}
+                    {n != null && n > 0 && <span className="text-xs text-subtle tabular-nums group-aria-selected/tab:text-label @max-[21.25rem]/tabs:sr-only">{compact(n)}</span>}
                   </TabsTab>
                 );
               })}
-              <TabsIndicator className="absolute bottom-[-1px] left-0 h-0.5 w-(--active-tab-width) translate-x-(--active-tab-left) rounded-full bg-strong transition-[translate,width] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none" />
             </TabsList>
             {TABS.map((t) => (
               <TabsPanel key={t.id} value={t.id} className="hidden" />
@@ -678,26 +661,23 @@ export function InboxView({
             onChanged();
             window.dispatchEvent(new Event("wa-hub:changed"));
           }}
-          onAdvance={q ? undefined : advance}
           canSend={account.policy.send === true && account.scopes.includes("send")}
+          paused={parked ? "Perlu ditautkan, pesan belum bisa dikirim" : null}
           advisor={account.policy.advisor === true}
         />
         </Suspense>
         </PageBoundary>
       ) : (
-        <div className="flex flex-1 items-center justify-center">
-          <Empty
-            icon={<ChatsCircleIcon />}
-            action={
-              <p className="flex items-center gap-1.5 text-xs text-subtle max-md:hidden">
-                <Kbd>J</Kbd>
-                <Kbd>K</Kbd>
-                pindah chat
-              </p>
-            }
-          >
-            Pilih chat untuk membaca
-          </Empty>
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+          <span aria-hidden="true" className="flex size-14 items-center justify-center rounded-2xl bg-surface text-label card-edge dark:bg-tint">
+            <TrayIcon className="size-6" />
+          </span>
+          <p className="text-sm text-label">Pilih chat untuk membaca</p>
+          <p className="-mt-1 flex items-center gap-1.5 text-xs text-subtle max-md:hidden">
+            <Kbd>J</Kbd>
+            <Kbd>K</Kbd>
+            pindah chat
+          </p>
         </div>
       )}
     </section>
@@ -721,5 +701,19 @@ export function InboxView({
         {thread}
       </ResizablePanel>
     </Resizable>
+  );
+}
+
+function ParkedNote({ account }: { account: Account }) {
+  const { addNumber } = useContext(ShellContext);
+  return (
+    <div role="status" className="flex items-center gap-3 rounded-xl bg-warn-tint py-2 pr-2 pl-3 text-[13px] text-warn-text">
+      <WarningCircleIcon aria-hidden="true" className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1">Perlu ditautkan, pesan belum bisa dikirim</span>
+      <Button size="sm" onClick={() => addNumber(account)}>
+        <LinkIcon />
+        Tautkan
+      </Button>
+    </div>
   );
 }

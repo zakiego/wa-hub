@@ -31,6 +31,10 @@ No release yet. The version in `package.json` is `0.0.0` until the first one.
 - Added: Link a logged-out number again from its status page with a pairing code. ([#18](https://github.com/zakiego/wa-hub/pull/18))
 - Added: Answer chats from the dashboard, with reply drafts in your voice from the reply advisor. You still press send. ([#22](https://github.com/zakiego/wa-hub/pull/22))
 - Changed: The chat's side panel opens beside the thread instead of over it. ([#23](https://github.com/zakiego/wa-hub/pull/23))
+- Added: Add a WhatsApp number from the dashboard: name it, type the pairing code, done. No CLI or redeploy.
+- Added: A Nomor page lists every number with its state, and links or removes it.
+- Changed: The dashboard has a new look, a sidebar with a number switcher, and a welcome screen on a fresh install.
+- Changed: The dashboard works like WhatsApp Web. Snooze, done and the Ditunda tab are gone from it.
 
 ### API and MCP
 
@@ -44,6 +48,7 @@ No release yet. The version in `package.json` is `0.0.0` until the first one.
 ### Self-hosting
 
 - Added: `wa-hub compose` writes `compose.yaml` from `accounts.json`, with one ingest container per number. ([#1](https://github.com/zakiego/wa-hub/pull/1))
+- Added: An `ingest-added` service runs the socket of every number added from the dashboard, one process each. Run `pnpm compose` and redeploy once to get it.
 
 ### Site
 

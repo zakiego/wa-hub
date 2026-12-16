@@ -1,8 +1,9 @@
 import { Button as BaseButton } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import { ArrowDownIcon, ArrowLeftIcon, InfoIcon, LightbulbIcon, SidebarSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, ArrowLeftIcon, SidebarSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ShimmeringText } from "@/components/ui/shimmering-text";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, post, useResource } from "../lib/api.ts";
 import { THREAD_PAGE, threadPath } from "../lib/paths.ts";
@@ -16,7 +17,6 @@ import { Composer, ReadOnlyFooter, type ComposerHandle } from "./composer.tsx";
 import { InfoBody, infoTitle } from "./info.tsx";
 import { Spinner } from "./media.tsx";
 import { Bubble, PendingBubble, SystemLine } from "./message.tsx";
-import { TriageActions } from "./triage.tsx";
 
 const PAGE = THREAD_PAGE;
 
@@ -62,20 +62,18 @@ function SidePanel({
 }) {
   return (
     <Tabs value={advisor ? side : "info"} onValueChange={(v) => v && onSide(v as Side)} className="min-h-0 flex-1 gap-0">
-      <header className={clsx("box-content flex h-[52px] shrink-0 items-center border-b border-hairline pt-[env(safe-area-inset-top)] pr-2", cover ? "gap-1 pl-1.5 md:pl-2" : "gap-2 pl-4")}>
+      <header className={clsx("box-content flex h-[52px] shrink-0 items-center border-b border-hairline pt-[env(safe-area-inset-top)] pr-2.5", cover ? "gap-1 pl-1.5 md:pl-2" : "gap-2 pl-3")}>
         {advisor ? (
-          <TabsList variant="line" aria-label="Panel chat" className={clsx("flex-1 justify-start gap-3", cover && "order-last pl-1")}>
-            <TabsTrigger value="advisor" className="flex-none">
-              <LightbulbIcon />
+          <TabsList aria-label="Panel chat" className={clsx("mr-auto", cover && "order-last ml-1")}>
+            <TabsTrigger value="advisor" className="flex-none px-3">
               Saran
             </TabsTrigger>
-            <TabsTrigger value="info" className="flex-none">
-              <InfoIcon />
+            <TabsTrigger value="info" className="flex-none px-3">
               Info
             </TabsTrigger>
           </TabsList>
         ) : (
-          <h2 className={clsx("flex-1 text-sm font-[590] text-strong", cover && "max-sm:text-xl")}>{chat ? infoTitle(chat) : "Info chat"}</h2>
+          <h2 className={clsx("flex-1 truncate text-sm font-semibold text-strong", cover && "max-sm:text-xl")}>{chat ? infoTitle(chat) : "Info chat"}</h2>
         )}
         <IconButton ref={closeRef} aria-label={cover ? "Kembali ke chat" : "Tutup panel"} onClick={onClose} className={clsx(cover && "order-first max-sm:size-10 max-sm:[&_svg]:size-5")}>
           {cover ? <ArrowLeftIcon /> : <XIcon />}
@@ -101,14 +99,16 @@ export function ThreadView({
   backHref,
   newestHref,
   onChanged,
-  onAdvance,
   canSend = false,
+  paused = null,
   advisor = false,
 }: {
   account: string;
   tz: string;
   /** The account may send texts (its policy and this identity's scope). */
   canSend?: boolean;
+  /** Why sending is held for now (the number waits for its phone); the outbox still shows. */
+  paused?: string | null;
   /** The reply advisor is on for the account. */
   advisor?: boolean;
   chatId: number;
@@ -116,8 +116,6 @@ export function ThreadView({
   backHref: string;
   newestHref: string;
   onChanged: () => void;
-  /** Called after a keyboard triage takes the chat out of the list, to open the next one. */
-  onAdvance?: (from: number) => void;
 }) {
   const first = useResource<ThreadData>(threadPath(account, chatId, around));
   // A cached thread (warmed on hover or by J/K) paints on the first frame, without a skeleton in between.
@@ -404,11 +402,6 @@ export function ThreadView({
     dayOf(a.sentAt, tz) === dayOf(b.sentAt, tz) &&
     (!isGroup || a.senderJid === b.senderJid) &&
     b.sentAt - a.sentAt <= 10 * 60_000;
-  const onChat = (c: Chat) => {
-    setChat(c);
-    onChanged();
-    void api<ThreadData>(`/accounts/${account}/chats/${chatId}?limit=1`).then((d) => setEvents(d.events), () => {});
-  };
   const infoProps = chat ? { account, chat, events, refs, tz, now, onEvents: setEvents, onRefs: setRefs } : null;
   // A sent text shows as pending until its real message is in the thread.
   const arrived = new Set(messages.map((m) => m.waMessageId));
@@ -432,7 +425,13 @@ export function ThreadView({
       info={info}
       advisor={
         advisor && chat ? (
-          <Suspense fallback={<Spinner label="Memuat saran" />}>
+          <Suspense
+            fallback={
+              <p role="status" className="flex flex-1 items-center justify-center text-sm">
+                <ShimmeringText text="Memuat saran" />
+              </p>
+            }
+          >
             <AdvisorBody key={chatId} account={account} chatId={chatId} onUse={useDraft} />
           </Suspense>
         ) : null
@@ -456,11 +455,11 @@ export function ThreadView({
               aria-expanded={panelOpen && side === "info"}
               className="flex min-w-0 flex-1 cursor-default items-center gap-2.5 rounded-lg py-1 pr-2 pl-1 text-left outline-none active:bg-tint focus-visible:outline-2 focus-visible:outline-brand md:-ml-1 md:flex-initial md:active:bg-transparent"
             >
-              <ChatAvatar account={account} chat={chat} className="size-9 text-sm md:size-7 md:text-2xs" />
+              <ChatAvatar account={account} chat={chat} className="size-9 text-sm md:size-8 md:text-xs" />
               <span className="flex min-w-0 flex-col">
-                <span className="truncate text-lg leading-5 font-[590] text-strong md:text-sm md:leading-[18px]">{name}</span>
+                <span className="truncate text-lg leading-5 font-semibold text-strong md:text-sm md:leading-[18px]">{name}</span>
                 {(sub || refs.length > 0) && (
-                  <span className="truncate text-xs leading-4 text-subtle tabular-nums">
+                  <span className="truncate text-xs leading-4 text-subtle tabular-nums md:mt-px">
                     {[sub, ...refs.map((r) => `${r.system} ${r.ref}`)].filter(Boolean).join(" · ")}
                   </span>
                 )}
@@ -468,15 +467,13 @@ export function ThreadView({
             </BaseButton>
           ) : (
             <span className="flex flex-1 items-center gap-2.5">
-              <span className="skeleton block size-7 rounded-full" />
+              <span className="skeleton block size-9 rounded-full md:size-8" />
               <Skeleton className="w-32" />
             </span>
           )}
           {chat && (
             <div className="ml-auto flex shrink-0 items-center gap-2 md:gap-1.5">
               {/* Out while the panel covers the chat, so E and H don't act on a chat that isn't on screen. */}
-              {!covering && <TriageActions account={account} chat={chat} tz={tz} onChat={onChat} onAdvance={onAdvance} />}
-              <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line max-sm:hidden" />
               <IconButton aria-label={advisor ? "Panel samping" : "Info chat"} aria-expanded={panelOpen} onClick={togglePanel} className="max-sm:hidden aria-expanded:bg-tint aria-expanded:text-text">
                 <SidebarSimpleIcon className="-scale-x-100" />
               </IconButton>
@@ -570,10 +567,10 @@ export function ThreadView({
         )}
 
         {chat &&
-          (canSend ? (
+          (canSend && !paused ? (
             <Composer ref={composer} key={chatId} account={account} chatId={chatId} onSend={(text) => void send(text)} onAdvise={advisor ? () => show("advisor") : undefined} advising={advisor && panelOpen && side === "advisor"} />
           ) : (
-            <ReadOnlyFooter link={link} />
+            <ReadOnlyFooter link={link} why={paused ?? undefined} />
           ))}
       </div>
 

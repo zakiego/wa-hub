@@ -1,6 +1,6 @@
 import { Button as BaseButton } from "@ui-sdk/react/button";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog";
-import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/react/slider";
+import { Slider, SliderControl, SliderThumb, SliderTrack } from "@ui-sdk/react/slider";
 import {
   CircleNotchIcon,
   ClockIcon,
@@ -12,7 +12,8 @@ import {
   WarningCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { clsx } from "clsx";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, mediaUrl, post } from "../lib/api.ts";
 import { bytes, clock, typeLabel } from "../lib/format.ts";
 import type { Media, MediaStatus, Thread } from "../lib/types.ts";
@@ -31,6 +32,12 @@ function Notice({ icon, children, action }: { icon: ReactNode; children: ReactNo
     </span>
   );
 }
+
+/** A voice note's own waveform, when the server sends one (WhatsApp keeps 64 samples per voice note). */
+const peaksOf = (media: Media): number[] | null => {
+  const w = (media as Media & { waveform?: unknown }).waveform;
+  return Array.isArray(w) && w.every((n) => typeof n === "number") ? w : null;
+};
 
 const POLL_MS = 2_000;
 const POLL_FOR = 90_000;
@@ -92,20 +99,59 @@ function ImageView({ src, ratio, sticker }: { src: string; ratio: number; sticke
   );
 }
 
-function AudioPlayer({ src, seconds, voiceNote }: { src: string; seconds: number | null; voiceNote: boolean }) {
+const BARS = 36;
+
+/** A frac(sin) hash, as ElevenLabs' StaticWaveform seeds its bars: the same media id always draws the same shape. */
+const hash = (n: number) => {
+  const x = Math.sin(n) * 10_000;
+  return x - Math.floor(x);
+};
+
+/** Bar heights from 0 to 1: the message's own peaks, resampled to the bar count, or a speech-like shape seeded by the media id. */
+function waveBars(seed: number, peaks?: readonly number[] | null): number[] {
+  if (peaks && peaks.length > 0) {
+    const top = Math.max(...peaks, 1e-6);
+    return Array.from({ length: BARS }, (_, i) => {
+      const from = Math.floor((i * peaks.length) / BARS);
+      const to = Math.max(from + 1, Math.floor(((i + 1) * peaks.length) / BARS));
+      const slice = peaks.slice(from, to);
+      return Math.max(0.12, Math.max(...slice) / top);
+    });
+  }
+  const raw = Array.from({ length: BARS }, (_, i) => hash(seed * 97 + i + 1));
+  // Neighbours averaged, so it rises and falls like a voice rather than noise.
+  return raw.map((v, i) => {
+    const near = ((raw[i - 1] ?? v) + v * 3 + (raw[i + 1] ?? v)) / 5;
+    return 0.15 + near ** 1.6 * 0.85;
+  });
+}
+
+/** A voice note or audio file: a round play button and a bar waveform that fills as it plays (ElevenLabs' AudioPlayer and Waveform, in plain elements). */
+function AudioPlayer({ src, seed, seconds, voiceNote, peaks }: { src: string; seed: number; seconds: number | null; voiceNote: boolean; peaks?: readonly number[] | null }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [at, setAt] = useState(0);
   const [total, setTotal] = useState(seconds ?? 0);
+  const bars = useMemo(() => waveBars(seed, peaks), [seed, peaks]);
   const name = voiceNote ? "pesan suara" : "audio";
+  const max = Math.max(total, 1);
+  const progress = Math.min(1, at / max);
   return (
-    <span className="flex w-[min(17rem,62vw)] max-w-full items-center gap-2.5 py-0.5">
+    <span className="flex w-[min(17rem,62vw)] max-w-full items-center gap-2.5 py-0.5 pr-0.5">
       <audio
         ref={audio}
         src={src}
         preload="none"
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
+        onWaiting={() => setLoading(true)}
+        onPlaying={() => setLoading(false)}
+        onCanPlay={() => setLoading(false)}
+        onError={() => {
+          setLoading(false);
+          setPlaying(false);
+        }}
         onEnded={() => {
           setPlaying(false);
           setAt(0);
@@ -115,36 +161,60 @@ function AudioPlayer({ src, seconds, voiceNote }: { src: string; seconds: number
       />
       <BaseButton
         aria-label={playing ? `Jeda ${name}` : `Putar ${name}`}
-        onClick={() => (playing ? audio.current?.pause() : void audio.current?.play())}
-        className="flex size-8 shrink-0 cursor-default items-center justify-center rounded-full bg-strong text-canvas outline-none active:scale-[0.97] transition-transform duration-100 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        onClick={() => {
+          const el = audio.current;
+          if (!el) return;
+          if (playing) return el.pause();
+          if (el.readyState < 3) setLoading(true);
+          void el.play().catch(() => setLoading(false));
+        }}
+        className="relative flex size-9 shrink-0 cursor-default items-center justify-center rounded-full bg-strong text-canvas shadow-[0_1px_2px_var(--shade)] outline-none transition-transform duration-100 ease-out active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none"
       >
-        {playing ? <PauseIcon weight="fill" className="size-4" /> : <PlayIcon weight="fill" className="size-4 translate-x-px" />}
+        {loading ? (
+          <Spinner />
+        ) : playing ? (
+          <PauseIcon aria-hidden="true" weight="fill" className="size-4" />
+        ) : (
+          <PlayIcon aria-hidden="true" weight="fill" className="size-4 translate-x-px" />
+        )}
       </BaseButton>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <Slider
           value={at}
           min={0}
-          max={Math.max(total, 1)}
-          step={0.1}
+          max={max}
+          step={1}
+          format={(v) => `${clock(v)} dari ${clock(total)}`}
           onValueChange={(v) => {
             const next = Array.isArray(v) ? (v[0] ?? 0) : (v as number);
             setAt(next);
             if (audio.current) audio.current.currentTime = next;
           }}
         >
-          <SliderControl className="flex h-5 cursor-default items-center">
-            <SliderTrack className="relative h-1 w-full rounded-full bg-fill">
-              <SliderIndicator className="absolute h-full rounded-full bg-label" />
+          <SliderControl className="flex h-7 cursor-default items-center">
+            <SliderTrack className="relative flex h-full w-full items-center justify-between">
+              {bars.map((h, i) => (
+                <span
+                  key={i}
+                  aria-hidden="true"
+                  className={clsx(
+                    "w-[3px] min-w-px shrink rounded-full bg-strong transition-opacity duration-150 ease-out motion-reduce:transition-none",
+                    (i + 0.5) / bars.length <= progress ? "opacity-90" : "opacity-25",
+                  )}
+                  style={{ height: `${Math.round(h * 100)}%` }}
+                />
+              ))}
               <SliderThumb
                 aria-label={`Posisi ${name}`}
-                className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-strong has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand"
+                className={clsx(
+                  "absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-strong transition-opacity duration-150 ease-out has-[:focus-visible]:opacity-100 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand motion-reduce:transition-none",
+                  at > 0 || playing ? "opacity-100" : "opacity-0",
+                )}
               />
             </SliderTrack>
           </SliderControl>
         </Slider>
-        <span className="text-2xs leading-none text-subtle tabular-nums">
-          {playing || at > 0 ? clock(at) : clock(total)}
-        </span>
+        <span className="text-2xs leading-none text-bubble-meta tabular-nums">{playing || at > 0 ? clock(at) : clock(total)}</span>
       </span>
     </span>
   );
@@ -199,7 +269,7 @@ export function MediaBlock({
     return <ImageView src={src} ratio={ratio} sticker={media.kind === "sticker"} />;
   }
   if (media.kind === "video") return <video src={src} controls preload="metadata" className="block max-h-80 w-[min(20rem,70vw)] rounded-[10px] bg-black" />;
-  if (media.kind === "audio") return <AudioPlayer src={src} seconds={media.seconds} voiceNote={media.voiceNote} />;
+  if (media.kind === "audio") return <AudioPlayer src={src} seed={media.id} seconds={media.seconds} voiceNote={media.voiceNote} peaks={peaksOf(media)} />;
   const ext = media.filename?.split(".").pop()?.toUpperCase() ?? media.mime?.split("/").pop()?.toUpperCase();
   return (
     <BaseButton

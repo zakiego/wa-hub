@@ -12,7 +12,7 @@ export function MenuPopup({ className, ...rest }: ComponentProps<typeof MenuCont
     <MenuContent
       sideOffset={8}
       {...rest}
-      className={clsx("popup z-50 min-w-44 rounded-lg p-1.5 outline-none", SURFACE, className as string)}
+      className={clsx("popup z-50 min-w-44 rounded-xl p-1.5 outline-none", SURFACE, className as string)}
     />
   );
 }
@@ -22,7 +22,7 @@ export function MenuRow({ className, ...rest }: ComponentProps<typeof MenuItem>)
     <MenuItem
       {...rest}
       className={clsx(
-        "flex min-h-[33px] cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none",
+        "flex min-h-[33px] cursor-default items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none select-none",
         "data-highlighted:bg-tint data-disabled:opacity-50 data-destructive:text-bad-text [&_svg]:size-4 [&_svg]:text-subtle",
         className as string,
       )}
@@ -50,7 +50,7 @@ export function Tip({
       <TooltipContent
         side={side}
         sideOffset={8}
-        className={clsx("popup z-50 max-w-72 rounded-md px-2.5 py-1.5 text-sm", SURFACE)}
+        className={clsx("popup z-50 max-w-72 rounded-lg px-2.5 py-1.5 text-sm", SURFACE)}
       >
         {label}
       </TooltipContent>
@@ -74,7 +74,7 @@ export function Modal({
       <DialogBackdrop className="fixed inset-0 z-40 bg-(--scrim) transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none" />
       <DialogContent
         className={clsx(
-          "popup fixed top-16 left-1/2 z-50 flex w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-5 rounded-xl p-6 outline-none [--transform-origin:top]",
+          "popup fixed top-16 left-1/2 z-50 flex w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-5 rounded-2xl p-6 outline-none [--transform-origin:top]",
           SURFACE,
         )}
       >

@@ -13,7 +13,7 @@ You read that archive three ways:
 
 - A REST API under `/v1`, with bearer tokens scoped to the numbers they may read.
 - An MCP server at `/mcp`, so Claude and other clients can search and read chats.
-- A dashboard at `/app`, where you triage chats, read them and answer.
+- A dashboard at `/app` that works like WhatsApp Web for every number: read chats and answer them.
 
 The [quickstart](/docs/quickstart) runs it on demo data in a few minutes, with no phone needed.
 
@@ -21,7 +21,7 @@ The [quickstart](/docs/quickstart) runs it on demo data in a few minutes, with n
 
 - Archives each number in its own database and media store, so one number's trouble never touches another.
 - Fetches older history from your phone, slowly, the way WhatsApp Web does when you scroll up.
-- Tracks which chats wait on an answer, with notes, snooze and done states for triage.
+- Tracks which chats wait on an answer, with notes and links per chat.
 - Sends one thing: a plain text message a person wrote, on a number whose policy allows it.
 - Drafts replies in your voice in the dashboard. You pick a draft, edit it and press send yourself.
 
