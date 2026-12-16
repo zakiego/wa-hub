@@ -47,7 +47,7 @@ const SECTIONS: Array<{
 /** One section: a card with its title, one short line and the primary action on top, its rows inside. */
 function Section({ title, line, action, children }: { title: string; line?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="w-full max-w-[760px] px-4 pt-4 pb-6 md:px-8 md:py-7">
+    <div className="w-full max-w-[760px] px-4 py-6 md:px-8 md:py-8">
       <Card className="gap-0 py-0">
         <CardHeader className="gap-0.5 px-5 pt-5 pb-4">
           <CardTitle className={clsx(action && line && "max-sm:row-span-2 max-sm:self-center")}>{title}</CardTitle>
@@ -395,7 +395,20 @@ function NewKey({ accounts, onDone, primary }: { accounts: Account[]; onDone: ()
                 Hanya tampil sekali, salin sebelum menutup
               </p>
               <DialogFooter>
-                <Button onClick={() => close(false)}>Selesai</Button>
+                <Button
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(token);
+                      toast("Key tersalin");
+                    } catch {
+                      toast.error("Tidak bisa menyalin, salin dari kolom di atas");
+                      return;
+                    }
+                    close(false);
+                  }}
+                >
+                  Salin dan tutup
+                </Button>
               </DialogFooter>
             </>
           ) : (
@@ -605,7 +618,7 @@ export function ConnectionsView({ account, params }: { account: Account; params:
                 <Skeleton key={i} className="h-8 w-full rounded-lg max-md:hidden" />
               ))}
             </div>
-            <div className="flex w-full max-w-[760px] flex-col gap-4 px-4 pt-4 pb-6 md:px-8 md:py-7">
+            <div className="flex w-full max-w-[760px] flex-col gap-4 px-4 py-6 md:px-8 md:py-8">
               <Skeleton className="h-44 w-full rounded-2xl" />
             </div>
           </div>

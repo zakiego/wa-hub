@@ -244,7 +244,7 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
 
       {!wideHeader && <div className="shrink-0 border-b border-hairline px-4 py-3">{range}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[1100px] flex-col gap-5 px-4 pt-4 pb-8 md:px-8 md:py-8">
+        <div className="mx-auto flex max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
           {res.error && !stats && (
             <Empty icon={<WarningCircleIcon />} action={<Button onClick={() => res.reload()}>Coba lagi</Button>}>
               {res.error.message}
