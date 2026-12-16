@@ -75,32 +75,16 @@ test("an agent can open a chat from the list, with no triage controls in the thr
   for (const label of ["Tunda", "Selesai", "Buka lagi"]) expect(threadLabels).not.toContain(label);
 });
 
-test("notes save from the info panel, and removing a ref needs a person", async () => {
+test("the info panel shows who the chat is with, and no notes or refs", async () => {
   history.replaceState(null, "", "/app/vorneo/chat/1");
   render(<App />);
   await screen.findByText("Masih, Bu");
-  expect(screen.getByText(/vorneo D-1024/)).toBeTruthy();
-
+  expect(screen.queryByText(/vorneo D-1024/)).toBeNull();
   const info = await agent.act({ steps: [{ ref: "Info chat", action: "press" }] });
   expect(info.ok, info.error?.message).toBe(true);
-  await screen.findByText("Catatan");
-
-  const note = await agent.act({
-    steps: [
-      { ref: "Catatan baru", action: "setValue", args: ["Survei Sabtu jam 9"] },
-      { ref: "Simpan catatan", action: "press" },
-    ],
-  });
-  expect(note.ok, note.error?.message).toBe(true);
-  await screen.findByText("Survei Sabtu jam 9");
-  expect(calls.find((c) => c.path.endsWith("/notes"))?.body).toEqual({ body: "Survei Sabtu jam 9" });
-
-  const remove = { steps: [{ ref: "Hapus vorneo D-1024", action: "press" }] };
-  expect((await agent.act(remove)).ok).toBe(false);
-  expect(calls.some((c) => c.method === "DELETE")).toBe(false);
-  approve = true;
-  expect((await agent.act(remove)).ok).toBe(true);
-  await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path.endsWith("/refs/7"))).toBe(true));
+  await screen.findByRole("complementary", { name: "Info kontak" });
+  expect(screen.queryByText("Catatan")).toBeNull();
+  expect(screen.queryByText("Referensi")).toBeNull();
 });
 
 test("search shows matching chats", async () => {

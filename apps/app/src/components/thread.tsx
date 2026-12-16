@@ -10,7 +10,7 @@ import { THREAD_PAGE, threadPath } from "../lib/paths.ts";
 import { chatName, dayLabel, dayOf, waMe, waNumber } from "../lib/format.ts";
 import { useStoredFlag, useWidth } from "../lib/hooks.ts";
 import { linkClick, navigate } from "../lib/router.ts";
-import type { Chat, ChatEvent, ExternalRef, Media, Message, Outbox, OutboxItem, Thread as ThreadData } from "../lib/types.ts";
+import type { Chat, Media, Message, Outbox, OutboxItem, Thread as ThreadData } from "../lib/types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { ChatAvatar, Empty, Skeleton, ThreadSkeleton } from "../ui/misc.tsx";
 import { Composer, ReadOnlyFooter, type ComposerHandle } from "./composer.tsx";
@@ -121,8 +121,6 @@ export function ThreadView({
   // A cached thread (warmed on hover or by J/K) paints on the first frame, without a skeleton in between.
   const [chat, setChat] = useState<Chat | null>(() => first.data?.chat ?? null);
   const [messages, setMessages] = useState<Message[]>(() => first.data?.messages ?? []);
-  const [events, setEvents] = useState<ChatEvent[]>(() => first.data?.events ?? []);
-  const [refs, setRefs] = useState<ExternalRef[]>(() => first.data?.refs ?? []);
   const [hasOlder, setHasOlder] = useState(() => first.data?.hasOlder ?? false);
   const [hasNewer, setHasNewer] = useState(() => first.data?.hasNewer ?? false);
   const [older, setOlder] = useState<"idle" | "loading" | "error">("idle");
@@ -203,8 +201,6 @@ export function ThreadView({
     const d = first.data;
     if (!d) return;
     setChat(d.chat);
-    setEvents(d.events);
-    setRefs(d.refs);
     setNow(d.now);
     const seen = new Set(shown.current.map((m) => m.id));
     // Merge only when the pages overlap; a cached page from long ago would leave a hole.
@@ -402,7 +398,7 @@ export function ThreadView({
     dayOf(a.sentAt, tz) === dayOf(b.sentAt, tz) &&
     (!isGroup || a.senderJid === b.senderJid) &&
     b.sentAt - a.sentAt <= 10 * 60_000;
-  const infoProps = chat ? { account, chat, events, refs, tz, now, onEvents: setEvents, onRefs: setRefs } : null;
+  const infoProps = chat ? { account, chat } : null;
   // A sent text shows as pending until its real message is in the thread.
   const arrived = new Set(messages.map((m) => m.waMessageId));
   const pending = outbox.filter((o) => !dropped.includes(o.id) && !(o.status === "sent" && o.waMessageId && arrived.has(o.waMessageId)));
@@ -458,11 +454,7 @@ export function ThreadView({
               <ChatAvatar account={account} chat={chat} className="size-9 text-sm md:size-8 md:text-xs" />
               <span className="flex min-w-0 flex-col">
                 <span className="truncate text-lg leading-5 font-semibold text-strong md:text-sm md:leading-[18px]">{name}</span>
-                {(sub || refs.length > 0) && (
-                  <span className="truncate text-xs leading-4 text-subtle tabular-nums md:mt-px">
-                    {[sub, ...refs.map((r) => `${r.system} ${r.ref}`)].filter(Boolean).join(" · ")}
-                  </span>
-                )}
+                {sub && <span className="truncate text-xs leading-4 text-subtle tabular-nums md:mt-px">{sub}</span>}
               </span>
             </BaseButton>
           ) : (
