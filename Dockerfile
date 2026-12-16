@@ -7,7 +7,7 @@
 # scripts/repro.sh checks that on the host.
 
 # The dashboard. Node exists only in this stage.
-FROM node:24-alpine AS web
+FROM node:25-alpine AS web
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /src
