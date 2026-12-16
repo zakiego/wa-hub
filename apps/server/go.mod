@@ -3,12 +3,12 @@ module github.com/zakiego/wa-hub
 go 1.27.4
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.18.0
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.21.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	go.mau.fi/whatsmeow v0.0.0-20261116172437-19d61352436f
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 	google.golang.org/protobuf v1.36.12
-	modernc.org/sqlite v1.62.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
