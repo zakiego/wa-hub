@@ -25,7 +25,9 @@ command -v jq >/dev/null || { echo "pre-deploy: jq not found" >&2; exit 1; }
 
 # One line per account: id and database (default wa-<id>, as the registry says).
 accounts=$(jq -r '.accounts[] | "\(.id) \(.database // ("wa-" + .id))"' accounts.json)
-[ -n "$accounts" ] || { echo "pre-deploy: no accounts in accounts.json" >&2; exit 1; }
+# Accounts added from the dashboard live in the app's volume, not Lumbung (ADR 0010),
+# so with none in accounts.json there is nothing to snapshot.
+[ -n "$accounts" ] || { echo "pre-deploy: no accounts in accounts.json, no snapshot to take"; exit 0; }
 
 # The checkout's migration count: each migration opens with a line that is a lone tab
 # and "{" (internal/schema's TestMigrationLinesForPreDeploy keeps that true).

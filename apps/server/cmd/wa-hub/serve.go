@@ -72,6 +72,10 @@ func servePort(getenv func(string) string) int {
 // Env:
 //
 //	WA_HUB_ACCOUNTS     the registry file, default ./accounts.json
+//	WA_HUB_ADDED_ACCOUNTS
+//	                    the accounts added from the dashboard (ADR 0010), default
+//	                    DATA_DIR/accounts.added.json. They always keep their archive
+//	                    and media under DATA_DIR/<id>/, even with LUMBUNG_URL set
 //	WA_HUB_TOKENS       the token file, else the Docker secret
 //	                    /run/secrets/wa-hub-tokens; none means /v1 and /mcp answer 503
 //	ACCESS_TEAM_DOMAIN, ACCESS_AUD, ACCESS_EMAILS
@@ -104,22 +108,33 @@ func runServe(ctx context.Context, env serveEnv) int {
 		logger.Printf("[app] %v", err)
 		return 1
 	}
-	var ctxs []httpapi.AccountCtx
-	defer func() {
-		for _, c := range ctxs {
-			c.DB.Close()
-		}
-	}()
-	for _, a := range reg.Accounts() {
+	openAccount := func(ctx context.Context, a accounts.Account) (httpapi.AccountCtx, error) {
 		cfg := db.ConfigFor(getenv, a, "")
 		cfg.Now, cfg.Sleep = nowMs, sleepMs
 		d, err := db.Open(ctx, cfg, a.ID, a.Label)
 		if err != nil {
+			return httpapi.AccountCtx{}, err
+		}
+		return httpapi.AccountCtx{Account: a, DB: d, Objects: objects.For(getenv, a)}, nil
+	}
+	var ctxs []httpapi.AccountCtx
+	for _, a := range reg.Accounts() {
+		c, err := openAccount(ctx, a)
+		if err != nil {
 			logger.Printf("[app] %s: %v", a.ID, err)
+			for _, c := range ctxs {
+				c.DB.Close()
+			}
 			return 1
 		}
-		ctxs = append(ctxs, httpapi.AccountCtx{Account: a, DB: d, Objects: objects.For(getenv, a)})
+		ctxs = append(ctxs, c)
 	}
+	set := httpapi.NewAccountSet(ctxs)
+	defer func() {
+		for _, c := range set.List() {
+			c.DB.Close()
+		}
+	}()
 	tokenFile := getenv("WA_HUB_TOKENS")
 	if tokenFile == "" {
 		tokenFile = "/run/secrets/wa-hub-tokens"
@@ -146,6 +161,7 @@ func runServe(ctx context.Context, env serveEnv) int {
 	if dataDir == "" {
 		dataDir = "/data"
 	}
+	added := accounts.NewAddedFile(accounts.AddedPath(getenv, env.cwd))
 	// The dashboard's own database. Without it the dashboard still reads and
 	// triages; keys, MCP servers and the advisor are off.
 	var hub *hubdb.Store
@@ -164,8 +180,8 @@ func runServe(ctx context.Context, env serveEnv) int {
 			web = os.DirFS(dir)
 		}
 	}
-	handler, err := httpapi.New(httpapi.Options{
-		Accounts:    ctxs,
+	opts := httpapi.Options{
+		Set:         set,
 		Tokens:      tokens.File(tokenFile),
 		Access:      acc,
 		DevIdentity: dev,
@@ -177,7 +193,18 @@ func runServe(ctx context.Context, env serveEnv) int {
 		PublicURL:   getenv("WA_HUB_PUBLIC_URL"),
 		Now:         nowMs,
 		Log:         func(l string) { logger.Println(l) },
-	})
+	}
+	// Adding accounts writes the added file and keeps archives under DATA_DIR,
+	// so it is the dashboard's alone, like pairing.
+	if acc != nil || dev != "" {
+		opts.Added = added
+		opts.OpenAccount = openAccount
+		opts.HasData = func(id string) bool {
+			_, err := os.Stat(filepath.Join(dataDir, id))
+			return err == nil
+		}
+	}
+	handler, err := httpapi.New(opts)
 	if err != nil {
 		logger.Printf("[app] %v", err)
 		return 1
@@ -195,7 +222,17 @@ func runServe(ctx context.Context, env serveEnv) int {
 	addr := ln.Addr().(*net.TCPAddr)
 	logger.Printf("[app] listening on %s:%d", addr.IP, addr.Port)
 	for _, c := range ctxs {
-		logger.Printf("[app] %s: database %s; media %s", c.Account.ID, c.DB.Label(), c.Objects.Label())
+		from := ""
+		if c.Account.Added {
+			from = "; added from the dashboard"
+		}
+		logger.Printf("[app] %s: database %s; media %s%s", c.Account.ID, c.DB.Label(), c.Objects.Label(), from)
+	}
+	if len(ctxs) == 0 {
+		logger.Printf("[app] no accounts yet: add one from the dashboard")
+	}
+	if opts.Added != nil {
+		logger.Printf("[app] added accounts: %s", added.Path())
 	}
 	tokensSeen := "none"
 	if _, err := os.Stat(tokenFile); err == nil {
@@ -236,7 +273,7 @@ func runServe(ctx context.Context, env serveEnv) int {
 
 	// A pair request no ingest took (stopped, or polling off) still has its
 	// number cleared once it runs out, whether or not anyone opens the page.
-	go sweepPairs(ctx, ctxs, logger.Printf)
+	go sweepPairs(ctx, set, logger.Printf)
 
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
@@ -254,7 +291,7 @@ func runServe(ctx context.Context, env serveEnv) int {
 	return 0
 }
 
-func sweepPairs(ctx context.Context, accounts []httpapi.AccountCtx, logf func(string, ...any)) {
+func sweepPairs(ctx context.Context, set *httpapi.AccountSet, logf func(string, ...any)) {
 	t := time.NewTicker(time.Duration(pairing.PollMs) * 12 * time.Millisecond)
 	defer t.Stop()
 	for {
@@ -262,7 +299,7 @@ func sweepPairs(ctx context.Context, accounts []httpapi.AccountCtx, logf func(st
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			for _, c := range accounts {
+			for _, c := range set.List() {
 				if _, err := pairing.Sweep(ctx, c.DB, c.Account.ID, nowMs()); err != nil && ctx.Err() == nil {
 					logf("[app] %s: pair request sweep: %v", c.Account.ID, err)
 				}

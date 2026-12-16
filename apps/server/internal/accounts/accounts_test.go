@@ -78,7 +78,7 @@ func TestNoSharedDatabaseOrBucket(t *testing.T) {
 		{`{"accounts": [{"id": "a", "database": "x"}, {"id": "b", "database": "x"}]}`, `database x is used twice`},
 		{`{"accounts": [{"id": "a", "bucket": "x"}, {"id": "b", "bucket": "x"}]}`, `bucket x is used twice`},
 		{`{"accounts": [{"id": "a"}, {"id": "a"}]}`, `duplicate id a`},
-		{`{"accounts": []}`, `at least one`},
+		{`{"accounts": [{"id": "added"}]}`, `reserved`},
 	}
 	for _, c := range cases {
 		_, err := ParseRegistry([]byte(c.js))

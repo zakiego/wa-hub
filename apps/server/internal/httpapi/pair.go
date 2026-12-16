@@ -139,8 +139,7 @@ func (a *app) pairStart(w http.ResponseWriter, r *http.Request, c *AccountCtx, a
 	if prev != nil && *prev != phone && !newNumber {
 		return writeJSON(w, http.StatusConflict, pairErr{"this archive was linked to another number", "number_differs", prev})
 	}
-	for i := range a.o.Accounts {
-		o := &a.o.Accounts[i]
+	for _, o := range a.set.List() {
 		if o.Account.ID == c.Account.ID {
 			continue
 		}

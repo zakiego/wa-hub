@@ -207,8 +207,7 @@ func (a *app) changes(w http.ResponseWriter, r *http.Request) error {
 		next int
 	}
 	var lanes []*lane
-	for i := range a.o.Accounts {
-		c := &a.o.Accounts[i]
+	for _, c := range a.set.List() {
 		if !p.CanRead(c.Account.ID) {
 			continue
 		}

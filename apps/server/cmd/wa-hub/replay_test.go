@@ -59,6 +59,23 @@ func TestReplayRefusesAnEmptyBranch(t *testing.T) {
 	}
 }
 
+// ADR 0010: an added account's archive is a file whatever LUMBUNG_URL says,
+// so lumbung:<branch> would be its live file. It is refused.
+func TestReplayRefusesABranchOnAnAddedAccount(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "accounts.json"), []byte(`{"accounts":[]}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "accounts.added.json"), []byte(`{"accounts":[{"id":"shop"}]}`), 0o644)
+	vars := env(map[string]string{"ACCOUNT_ID": "shop", "DATA_DIR": dir, "LUMBUNG_URL": "http://127.0.0.1:1"})
+	var out, errb bytes.Buffer
+	code := runReplay(context.Background(), []string{filepath.Join(dir, "src.db"), "lumbung:fresh"}, vars, dir, &out, &errb)
+	if code != 1 || !strings.Contains(errb.String(), "added from the dashboard") {
+		t.Errorf("exit %d: %q", code, errb.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "shop", "inbox.db")); err == nil {
+		t.Error("the live archive was opened")
+	}
+}
+
 func TestReplayNeedsLumbungURLForABranch(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "accounts.json"), []byte(`{"accounts":[{"id":"vorneo"}]}`), 0o644)

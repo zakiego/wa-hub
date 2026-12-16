@@ -17,3 +17,5 @@ Adding an account is a line in `accounts.json` plus a regenerated `compose.yaml`
 A park or crash on one number never touches the other. Each socket has its own pace (`pace.ts`), so one account's backfill never spends the other's budget. One more container per account costs about 100 MB of memory each.
 
 Update (2026-11-18): the generator is `wa-hub compose` (`internal/composegen`), not `scripts/compose.ts`.
+
+Update (2026-12-16): an account can also be added from the dashboard. Those run as one process each under a single `ingest-added` container (0010).

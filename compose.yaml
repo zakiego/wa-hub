@@ -127,6 +127,24 @@ services:
     mem_limit: 512m
     logging: *logging
 
+  # The sockets of the accounts added from the dashboard (ADR 0010): a
+  # supervisor that runs one wa-hub-ingest process per account in
+  # /data/accounts.added.json, and starts and stops them as the file changes.
+  # It shares the app's volume, where those accounts keep their archive, media
+  # and pairing under /data/<account>/, so no Lumbung token is needed.
+  ingest-added:
+    pull_policy: never
+    image: wa-hub-ingest:latest
+    restart: unless-stopped
+    environment:
+      ACCOUNT_ID: added
+      LOG_LEVEL: ${LOG_LEVEL:-warn}
+    volumes:
+      - app-data:/data
+    stop_grace_period: 30s
+    mem_limit: 1g
+    logging: *logging
+
 # Files on the mini, never in this checkout (docs/deploy.md, runbook 2).
 secrets:
   lumbung-token-legacy:

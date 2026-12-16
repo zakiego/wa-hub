@@ -6,12 +6,20 @@
 //
 // Env:
 //
-//	ACCOUNT_ID          required: which account in accounts.json this process holds
+//	ACCOUNT_ID          required: which account this process holds, from accounts.json
+//	                    or the added-accounts file. "added" runs the supervisor
+//	                    instead (supervisor.go, ADR 0010): one child process per
+//	                    account added from the dashboard
 //	WA_HUB_ACCOUNTS     the registry file, default ./accounts.json
+//	WA_HUB_ADDED_ACCOUNTS
+//	                    the accounts added from the dashboard, default
+//	                    DATA_DIR/accounts.added.json
 //	LUMBUNG_URL         the engine's base URL. Unset: a local file
 //	                    (DATA_DIR/<account>/inbox.db) and local media, for dev.
 //	LUMBUNG_TOKEN_<ID>  else the Docker secret /run/secrets/lumbung-token-<id>
-//	DATA_DIR            default /data; holds whatsmeow.db (the pairing) either way
+//	DATA_DIR            default /data; holds whatsmeow.db (the pairing) either way. An
+//	                    added account keeps its own at DATA_DIR/<id>/whatsmeow.db,
+//	                    beside its archive, since its children share one DATA_DIR
 //	WA_PAIR_NUMBER      digits, only needed to pair from the shell. The dashboard's
 //	                    Status page pairs a parked account without it (internal/pairing).
 //	WA_PAIR_POLL        "off" stops looking for pair requests from the dashboard
@@ -28,6 +36,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"sync"
 	"syscall"
@@ -92,6 +101,13 @@ func run(ctx context.Context, e env) int {
 	log.SetOutput(e.out)
 	log.SetFlags(0)
 	logf := log.Printf
+	dataDir := getenv("DATA_DIR")
+	if dataDir == "" {
+		dataDir = "/data"
+	}
+	if getenv("ACCOUNT_ID") == accounts.SupervisorID {
+		return supervise(ctx, e, dataDir)
+	}
 
 	reg, err := accounts.Load(getenv, e.cwd)
 	if err != nil {
@@ -104,10 +120,6 @@ func run(ctx context.Context, e env) int {
 		return 1
 	}
 	policy := account.Policy
-	dataDir := getenv("DATA_DIR")
-	if dataDir == "" {
-		dataDir = "/data"
-	}
 	cfg := db.ConfigFor(getenv, account, "")
 	cfg.Now, cfg.Sleep = nowMs, sleepMs
 	d, err := db.Open(ctx, cfg, account.ID, account.Label)
@@ -122,7 +134,18 @@ func run(ctx context.Context, e env) int {
 
 	newSocket := e.newSocket
 	if newSocket == nil {
-		c, err := wasocket.Open(ctx, dataDir, getenv("LOG_LEVEL"), nowMs)
+		deviceDir := dataDir
+		if account.Added {
+			// Children of the supervisor share one DATA_DIR, so each keeps
+			// its pairing beside its archive. Accounts from accounts.json
+			// keep DATA_DIR/whatsmeow.db in their own volume, as before.
+			deviceDir = filepath.Join(dataDir, account.ID)
+			if err := os.MkdirAll(deviceDir, 0o755); err != nil {
+				logf("[ingest] %v", err)
+				return 1
+			}
+		}
+		c, err := wasocket.Open(ctx, deviceDir, getenv("LOG_LEVEL"), nowMs)
 		if err != nil {
 			logf("[ingest] %v", err)
 			return 1

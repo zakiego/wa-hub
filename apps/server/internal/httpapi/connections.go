@@ -182,7 +182,7 @@ func (a *app) keyAccounts(v any) ([]string, bool) {
 	var out []string
 	for _, item := range list {
 		id, ok := item.(string)
-		if !ok || !accounts.IDRe.MatchString(id) || a.byID[id] == nil {
+		if !ok || !accounts.IDRe.MatchString(id) || a.set.Get(id) == nil {
 			return nil, false
 		}
 		if !slices.Contains(out, id) {
