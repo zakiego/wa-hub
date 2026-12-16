@@ -102,7 +102,7 @@ export function NumbersView({ account }: { account: Account }) {
         </Button>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 md:px-8 md:py-10">
+        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
           {list.length === 0 ? (
             <Empty icon={<DeviceMobileIcon />} action={<Button variant="primary" onClick={() => addNumber()}>Tambah nomor</Button>}>
               Belum ada nomor

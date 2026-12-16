@@ -86,7 +86,7 @@ const TONE = {
   wait: { tile: "bg-warn-tint text-warn", text: "text-label" },
 } as const;
 
-const PAGE = "mx-auto flex w-full max-w-[880px] flex-col gap-5 px-4 py-4 md:px-8 md:py-8";
+const PAGE = "mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8";
 
 export function StatusView({ account }: { account: Account }) {
   const res = useResource<Status>(statusPath(account.id), { poll: 30_000 });
