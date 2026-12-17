@@ -1,5 +1,5 @@
 import { toast } from "@ui-sdk/react/toast";
-import { KeyIcon, PlugsConnectedIcon, PlugsIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, KeyIcon, PlugsConnectedIcon, PlugsIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
 import { useState, type ComponentType, type ReactNode } from "react";
 import {
@@ -43,14 +43,36 @@ const SECTIONS: Array<{
   { id: "keys", label: "API key", Icon: KeyIcon },
 ];
 
-/** One section: a card with its title, one short line and the primary action on top, its rows inside. */
-function Section({ title, line, action, children }: { title: string; line?: string; action?: ReactNode; children: ReactNode }) {
+const DOCS = "https://wa-hub.zakiego.com/docs";
+
+/** One section: a card with its title, one short line with a docs link and the primary action on top, its rows inside. */
+function Section({ title, line, docs, action, children }: { title: string; line?: string; docs?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <Card className="gap-0 py-0">
       <CardHeader className="gap-0.5 px-5 pt-5 pb-4">
         <CardTitle className={clsx(action && line && "max-sm:row-span-2 max-sm:self-center")}>{title}</CardTitle>
-        {/* Beside an action on a phone the line has no room; the title and the button say enough. */}
-        {line && <CardDescription className={clsx("text-sm text-subtle", action && "max-sm:hidden")}>{line}</CardDescription>}
+        {line && (
+          <CardDescription className="text-sm text-subtle">
+            {/* Beside an action on a phone the line has no room; the title, the docs link and the button say enough. */}
+            <span className={clsx(action && "max-sm:hidden")}>{line}</span>
+            {docs && (
+              <>
+                <span aria-hidden="true" className={clsx("px-1.5", action && "max-sm:hidden")}>
+                  ·
+                </span>
+                <a
+                  href={`${DOCS}/${docs}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 whitespace-nowrap text-label underline-offset-2 hover:text-text hover:underline"
+                >
+                  Dokumentasi
+                  <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
+                </a>
+              </>
+            )}
+          </CardDescription>
+        )}
         {action && <CardAction className="self-center">{action}</CardAction>}
       </CardHeader>
       {children}
@@ -536,7 +558,7 @@ export function ConnectionsView({ account, params }: { account: Account; params:
           <div className="min-w-0 flex-1">
             {d.mcpUrl != null && (
               <TabsContent value="apps">
-                <Section title="Aplikasi" line="Hubungkan Claude atau klien MCP lain lewat URL ini">
+                <Section title="Aplikasi" line="Hubungkan Claude atau klien MCP lain lewat URL ini" docs="mcp">
                   <div className="px-5 pb-5">
                     <CopyField id="mcp-url" label="URL MCP" value={d.mcpUrl} copyLabel="Salin URL MCP" done="URL tersalin" />
                   </div>
@@ -555,7 +577,7 @@ export function ConnectionsView({ account, params }: { account: Account; params:
 
             {d.keys && (
               <TabsContent value="keys">
-                <Section title="API key" line="Untuk skrip dan layanan yang memanggil REST" action={d.keys.length > 0 && <NewKey accounts={accounts} onDone={res.reload} primary />}>
+                <Section title="API key" line="Untuk skrip dan layanan yang memanggil REST" docs="api" action={d.keys.length > 0 && <NewKey accounts={accounts} onDone={res.reload} primary />}>
                   {d.keys.length === 0 ? (
                     <None icon={<KeyIcon />} action={<NewKey accounts={accounts} onDone={res.reload} primary />}>
                       Belum ada key
