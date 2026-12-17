@@ -145,7 +145,7 @@ export function StatusView({ account }: { account: Account }) {
   return (
     <>
       <PageHeader title="Status" icon={<PulseIcon />} />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className={PAGE}>
           <section aria-label="Koneksi WhatsApp" className={clsx("flex items-start gap-4 p-5", CARD)}>
             <span aria-hidden="true" className={clsx("flex size-12 shrink-0 items-center justify-center rounded-xl", TONE[tone].tile)}>

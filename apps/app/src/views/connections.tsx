@@ -511,7 +511,7 @@ export function ConnectionsView({ account, params }: { account: Account; params:
   return (
     <>
       <PageHeader title="Koneksi" icon={<PlugsConnectedIcon />} />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <Tabs
           value={tab}
           onValueChange={(v) =>

@@ -243,7 +243,7 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
       </PageHeader>
 
       {!wideHeader && <div className="shrink-0 border-b border-hairline px-4 py-3">{range}</div>}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className={PAGE_BODY}>
           {res.error && !stats && (
             <Empty icon={<WarningCircleIcon />} action={<Button onClick={() => res.reload()}>Coba lagi</Button>}>

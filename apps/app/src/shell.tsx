@@ -498,13 +498,14 @@ export function Shell({ accounts, current, route, children }: { accounts: Accoun
 
   const main = (
     <div className="flex h-full min-w-0 flex-1 flex-col lg:py-2 lg:pr-2">
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface lg:rounded-2xl lg:shadow-[0_0_0_1px_var(--line),var(--shadow-card)]">{children}</main>
+      <main className="flex min-h-0 flex-1 flex-col overflow-clip bg-surface lg:rounded-2xl lg:shadow-[0_0_0_1px_var(--line),var(--shadow-card)]">{children}</main>
     </div>
   );
 
   return (
     <ShellContext.Provider value={shell}>
-      <div className="flex h-dvh flex-col overflow-hidden bg-canvas lg:flex-row">
+      {/* Relative and clipped: a switch's hidden input is absolute with no positioned parent, so far down a long list it stretched the document and the whole shell slid up. Only the page bodies scroll. */}
+      <div className="relative flex h-dvh flex-col overflow-clip bg-canvas lg:flex-row">
         {/* One tree at every width, so the page never remounts at the breakpoint. Below lg the sidebar hides (the bottom bar takes over) and the edge is off. */}
         <Resizable
           aria-label="Tata letak"
