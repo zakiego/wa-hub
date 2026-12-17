@@ -122,6 +122,28 @@ page asks which accounts Claude reads. Connected clients show on the Status page
 each with Cabut to revoke it. Their state is `oauth.db` in volume `wa-hub_app-data`; losing
 it only means connecting again.
 
+### The site on the same hostname
+
+The landing page and the docs (`apps/site`) don't run on the mini. The Cloudflare Pages
+project `wa-hub-site` (Zakiego Lab, Git-connected) builds them on every merge to `main`
+that touches `apps/site`, into `wa-hub-site.pages.dev`.
+
+The Worker `wa-hub-edge` (`apps/edge`, Workers Builds from `main`) sits on the route
+`wa-hub.zakiego.com/*`. It sends `/app`, `/v1`, `/api/v1`, `/mcp`, `/livez`, `/health`,
+`/oauth` and `/.well-known` on to the tunnel untouched, and serves everything else (`/`,
+`/docs`, `/llms.txt`) from Pages. A new top-level path on the server must be added to
+`apps/edge/src/routing.ts`, or the site answers it with a 404. Access still runs in front
+of `/app` before the Worker.
+
+Check:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://wa-hub.zakiego.com/docs   # 200, from Pages
+curl -s https://wa-hub.zakiego.com/livez                                    # ok, from the server
+```
+
+Remove the Worker's route to send the whole hostname back to the tunnel.
+
 ## 4. First deploy
 
 ```bash

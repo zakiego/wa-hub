@@ -8,7 +8,8 @@ wa-hub: a self-hosted archive and inbox for several WhatsApp accounts, served ov
 apps/server               Go: two binaries, wa-hub (REST, MCP, OAuth, the dashboard files)
                           and wa-hub-ingest (one WhatsApp socket per account)
 apps/app                  the dashboard: Vite, React, ui-sdk and shadcn, served by the Go app under /app
-apps/site                 the landing page and the docs (Next.js static export with Fumadocs)
+apps/site                 the landing page and the docs (Next.js static export with Fumadocs), on Cloudflare Pages
+apps/edge                 Cloudflare Worker on wa-hub.zakiego.com: app paths go to the server, the rest to the site
 docs/                     the ADRs, deploy runbooks, the plan, the style docs, the site contract
 scripts/                  go.sh, repro.sh, pre-deploy.sh, worktree setup and cleanup, the style check, the release script
 accounts.json             the account registry; compose.yaml is generated from it

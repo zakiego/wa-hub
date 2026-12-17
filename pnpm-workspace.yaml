@@ -2,4 +2,7 @@ packages:
   - apps/*
 
 # pnpm 11 and later fail an install that meets a build script with no decision, so
-# every such package is decided here. None is listed today.
+# every such package is decided here. esbuild and workerd come with wrangler (apps/edge).
+allowBuilds:
+  esbuild: true
+  workerd: true
