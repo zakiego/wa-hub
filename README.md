@@ -11,8 +11,6 @@ wa-hub archives the WhatsApp chats of several accounts and serves them to your a
 
 Each account gets its own linked device, its own database and its own media bucket. The socket behind each one acts like a person on WhatsApp Web: it paces every request, keeps quiet hours, and never sends read receipts, presence or typing.
 
-The dashboard's reply advisor drafts replies in your voice, learned from what you sent before, and can read other MCP servers for context. It never sends on its own: you pick a draft, edit it and send it.
-
 ## Features
 
 - Several WhatsApp accounts in one place, each paired with a code and linked as "Chrome (Mac OS)".
@@ -20,14 +18,13 @@ The dashboard's reply advisor drafts replies in your voice, learned from what yo
 - REST under `/v1/accounts/:account/...` and a changes feed, with bearer tokens scoped to accounts and to `read`, `triage` or `send`.
 - MCP at `/mcp` over streamable HTTP, with the same tokens or OAuth, so Claude can read and search your chats.
 - A dashboard at `/app` that works like WhatsApp Web for every number: the chat list, the thread, stats, number health, adding and linking numbers, API keys and MCP connections.
-- Reply drafts from the advisor, shown beside the thread, sent only when you send them.
-- Per-account policy: which media to download, which kinds to skip, whether groups are kept, whether sending and the advisor are allowed.
+- Per-account policy: which media to download, which kinds to skip, whether groups are kept, whether sending is allowed.
 
 ## How it works
 
 ![How wa-hub fits together: WhatsApp feeds one ingest container per account, each ingest writes to that account's own database and bucket, and one app container serves REST at /v1, MCP at /mcp and the dashboard at /app to your apps, agents and you](docs/diagrams/architecture.svg)
 
-wa-hub is two binaries from one image build. `wa-hub-ingest` runs once per account and holds that account's WhatsApp socket. `wa-hub` is the app: REST, MCP, OAuth, the dashboard files and the reply advisor, for every account. Storage is [Lumbung](https://github.com/zakiego/lumbung), one database and one bucket per account, or plain local files in development.
+wa-hub is two binaries from one image build. `wa-hub-ingest` runs once per account and holds that account's WhatsApp socket. `wa-hub` is the app: REST, MCP, OAuth and the dashboard files, for every account. Storage is [Lumbung](https://github.com/zakiego/lumbung), one database and one bucket per account, or plain local files in development.
 
 The ingest binary builds byte-identical when only the app changes, so deploying the app never reconnects a WhatsApp socket.
 
@@ -57,13 +54,13 @@ Accounts that need their own Lumbung database and bucket live in `accounts.json`
     {
       "id": "personal",
       "label": "Personal",
-      "policy": { "media": "on-demand", "skip": ["video"], "groups": true, "send": true, "advisor": true }
+      "policy": { "media": "on-demand", "skip": ["video"], "groups": true, "send": true }
     }
   ]
 }
 ```
 
-`policy.send` and `policy.advisor` are off unless set. After changing the file, run `pnpm compose` to regenerate `compose.yaml` and commit both. The list may be empty (`{"accounts": []}`) when every number comes from the dashboard.
+`policy.send` is off unless set. After changing the file, run `pnpm compose` to regenerate `compose.yaml` and commit both. The list may be empty (`{"accounts": []}`) when every number comes from the dashboard.
 
 Every variable is optional except `ACCOUNT_ID` for the ingest.
 
@@ -75,7 +72,7 @@ Every variable is optional except `ACCOUNT_ID` for the ingest.
 | `LUMBUNG_URL` | both | the storage engine's base URL. Unset: local files under `DATA_DIR/<account>/` (`inbox.db`, `media-store/`) |
 | `LUMBUNG_TOKEN_<ID>` | both | an account's Lumbung token, else the Docker secret `/run/secrets/lumbung-token-<id>` |
 | `LUMBUNG_MAX_RPS` | both | requests a second each process sends Lumbung |
-| `DATA_DIR` | both | default `/data`. The ingest keeps `whatsmeow.db` (the pairing) here, or in `DATA_DIR/<account>/` for an added account, and the app `oauth.db` and `hub.db` (API keys, MCP servers, advisor state) |
+| `DATA_DIR` | both | default `/data`. The ingest keeps `whatsmeow.db` (the pairing) here, or in `DATA_DIR/<account>/` for an added account, and the app `oauth.db` and `hub.db` (API keys) |
 | `WA_PAIR_NUMBER` | ingest | digits, only while pairing. The dashboard's Status page pairs without it |
 | `WA_PAIR_POLL` | ingest | `off` stops looking for pair requests from the dashboard |
 | `WA_BACKFILL`, `WA_AVATARS`, `WA_REUPLOAD` | ingest | `off` stops that background loop |
@@ -87,8 +84,6 @@ Every variable is optional except `ACCOUNT_ID` for the ingest.
 | `CF_AI_ACCOUNT_ID`, `CF_AI_TOKEN` | app | Workers AI, for MCP `get_media` on documents and voice notes |
 | `WA_HUB_PUBLIC_URL` | app | the origin MCP clients reach, for OAuth metadata. Unset: from each request |
 | `WA_HUB_OAUTH` | app | `off` turns OAuth for `/mcp` off. Otherwise it's on whenever Access or the dev identity is |
-| `ADVISOR_API_KEY` | app | the model gateway's key for the reply advisor, else the Docker secret `/run/secrets/advisor-key`. None: no advisor |
-| `ADVISOR_BASE_URL`, `ADVISOR_MODEL` | app | an OpenAI-compatible gateway and the model for the advisor |
 | `WA_HUB_WEB_DIR` | app | the built dashboard (`apps/app/dist`), served at `/app` when it holds `index.html` |
 | `PORT`, `HOST` | app | default `3000` and `0.0.0.0` |
 
@@ -160,8 +155,7 @@ apps/server/internal/
   httpapi       REST and the dashboard files; tokens, access, queries, stats beside it
   mcpserver     MCP tools; internal/reader reads media for them (Workers AI)
   outbox        texts on their way out: the app queues, the ingest sends
-  advisor       the reply advisor: drafts, learned style, MCP client
-  hubdb         the app's own database: API keys, MCP servers, advisor state
+  hubdb         the app's own database: API keys
   oauth         OAuth 2.1 for /mcp: discovery, registration, consent page, tokens
   ingest        pace, backoff, lifecycle, media, backfill, photos, re-upload
   ingest/wasocket   the only package that imports whatsmeow's client

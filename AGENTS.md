@@ -5,8 +5,8 @@ wa-hub: a self-hosted archive and inbox for several WhatsApp accounts, served ov
 ## Layout
 
 ```
-apps/server               Go: two binaries, wa-hub (REST, MCP, OAuth, the dashboard files,
-                          the reply advisor) and wa-hub-ingest (one WhatsApp socket per account)
+apps/server               Go: two binaries, wa-hub (REST, MCP, OAuth, the dashboard files)
+                          and wa-hub-ingest (one WhatsApp socket per account)
 apps/app                  the dashboard: Vite, React, ui-sdk and shadcn, served by the Go app under /app
 apps/site                 the landing page and the docs (Next.js static export with Fumadocs)
 docs/                     the ADRs, deploy runbooks, the plan, the style docs, the site contract

@@ -39,7 +39,7 @@ body:
         - Ingest (WhatsApp connection, pairing, media)
         - REST API or changes feed
         - MCP or OAuth
-        - Dashboard or reply advisor
+        - Dashboard
         - Self-hosting (Docker, compose, accounts.json)
         - Docs or site
         - Other

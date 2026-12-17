@@ -23,7 +23,7 @@ type Point = { href: string; title: string; line: string; icon: LucideIcon }
 const DOES: Point[] = [
   { href: "/docs/how-it-works", title: "One link per number", line: "Each number runs on its own, so trouble on one never reaches the others", icon: SmartphoneIcon },
   { href: "/docs/mcp", title: "Agents read over MCP", line: "Claude and other clients sign in and see only the numbers you pick", icon: PlugIcon },
-  { href: "/docs/dashboard", title: "Drafts in your voice", line: "The reply advisor suggests answers from how you wrote before, and you press send", icon: PenLineIcon },
+  { href: "/docs/dashboard", title: "Answer from the browser", line: "Read and reply to every number from one browser tab", icon: PenLineIcon },
 ]
 
 const QUIET: Point[] = [
