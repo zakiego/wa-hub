@@ -1,8 +1,7 @@
-import { LightbulbIcon, LockSimpleIcon, PaperPlaneRightIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
+import { LockSimpleIcon, PaperPlaneRightIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useMediaQuery } from "../lib/hooks.ts";
 
 export const MAX_MESSAGE = 4096;
@@ -28,16 +27,11 @@ export function Composer({
   account,
   chatId,
   onSend,
-  onAdvise,
-  advising,
 }: {
   ref?: Ref<ComposerHandle>;
   account: string;
   chatId: number;
   onSend: (text: string) => void;
-  /** Opens the advisor; absent when the account has none. */
-  onAdvise?: () => void;
-  advising?: boolean;
 }) {
   const [text, setText] = useState(() => readDraft(account, chatId));
   const box = useRef<HTMLTextAreaElement>(null);
@@ -83,18 +77,6 @@ export function Composer({
       className="shrink-0 border-t border-hairline bg-surface px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:px-4"
     >
       <InputGroup className="h-auto min-h-11 items-end rounded-3xl border-transparent bg-tint py-0.5 dark:bg-tint">
-        {onAdvise && (
-          <InputGroupAddon align="inline-start" className="self-end">
-            <Tooltip>
-              <TooltipTrigger
-                render={<InputGroupButton size="icon-sm" aria-label="Saran balasan" aria-pressed={advising} onClick={onAdvise} className="rounded-full aria-pressed:bg-muted aria-pressed:text-foreground" />}
-              >
-                <LightbulbIcon weight={advising ? "fill" : "regular"} />
-              </TooltipTrigger>
-              <TooltipContent>Saran balasan</TooltipContent>
-            </Tooltip>
-          </InputGroupAddon>
-        )}
         <InputGroupTextarea
           ref={box}
           aria-label="Pesan"

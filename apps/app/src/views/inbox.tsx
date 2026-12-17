@@ -663,7 +663,6 @@ export function InboxView({
           }}
           canSend={account.policy.send === true && account.scopes.includes("send")}
           paused={parked ? "Perlu ditautkan, pesan belum bisa dikirim" : null}
-          advisor={account.policy.advisor === true}
         />
         </Suspense>
         </PageBoundary>

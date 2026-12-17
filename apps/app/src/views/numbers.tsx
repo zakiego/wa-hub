@@ -23,7 +23,7 @@ import { Tip } from "../ui/popups.tsx";
 function Row({ account, current, onLink, onRemove }: { account: Account; current: boolean; onLink: () => void; onRemove: () => void }) {
   const s = healthOf(account);
   const unanswered = account.counts?.unanswered ?? 0;
-  const traits = [account.policy.send && "Balas dari dashboard", account.policy.advisor && "Penasihat"].filter(Boolean).join(" · ");
+  const traits = account.policy.send ? "Balas dari dashboard" : "";
   return (
     <li className="group relative flex items-center gap-4 px-5 py-4 has-[a:hover]:bg-elevated">
       <Monogram label={account.label} size={40} />

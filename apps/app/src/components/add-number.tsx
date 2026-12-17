@@ -68,7 +68,6 @@ function NameStep({ onCreated, onCancel, onBusy }: { onCreated: (a: Account) => 
   const [pending, setPending] = useState(false);
   const [label, setLabel] = useState("");
   const [send, setSend] = useState(true);
-  const [advisor, setAdvisor] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -85,7 +84,7 @@ function NameStep({ onCreated, onCancel, onBusy }: { onCreated: (a: Account) => 
     setPending(true);
     onBusy(true);
     try {
-      const res = await api<{ account?: Account } & Partial<Account>>("/accounts", { method: "POST", body: JSON.stringify({ label: name, policy: { send, advisor } }) });
+      const res = await api<{ account?: Account } & Partial<Account>>("/accounts", { method: "POST", body: JSON.stringify({ label: name, policy: { send } }) });
       const account = (res.account ?? res) as Account;
       await revalidate("/accounts", { fresh: true });
       onCreated(account);
@@ -128,7 +127,6 @@ function NameStep({ onCreated, onCancel, onBusy }: { onCreated: (a: Account) => 
       </Field>
       <div className="-mx-3 flex flex-col">
         <SettingRow label="Balas dari dashboard" checked={send} onChange={setSend} />
-        <SettingRow label="Saran balasan AI" checked={advisor} onChange={setAdvisor} />
       </div>
       <div className="flex justify-end gap-2">
         {onCancel && (
