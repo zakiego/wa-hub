@@ -41,7 +41,7 @@ The app and an ingest never talk to each other directly. When you send a text or
 | Chats, messages and the raw events | One database per number |
 | Media and profile photos | One bucket per number |
 | The link to WhatsApp | The ingest's volume, one file |
-| API keys, MCP servers, advisor threads | The app's volume, `hub.db` |
+| API keys | The app's volume, `hub.db` |
 | Signed-in MCP clients | The app's volume, `oauth.db` |
 
 The databases and buckets live in a [Lumbung](https://github.com/zakiego/lumbung) server when `LUMBUNG_URL` is set. Without it, each number is plain files under `DATA_DIR/<account>/`: `inbox.db` and a `media-store` folder.

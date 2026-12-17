@@ -2,9 +2,7 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,7 +10,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zakiego/wa-hub/internal/accounts"
-	"github.com/zakiego/wa-hub/internal/advisor"
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/hubdb"
 	"github.com/zakiego/wa-hub/internal/outbox"
@@ -162,26 +159,15 @@ func TestDashboardKeysStartReadOnly(t *testing.T) {
 	want(t, "a token on /v1", serve(s.app, "POST", "/v1/keys", map[string]string{"authorization": "Bearer " + s.writer}, `{}`).status, 404)
 }
 
-// New (ADR 0009): an MCP server the advisor reads is saved without ever
-// handing its auth header back.
-func TestServersNeverGiveTheirAuthBack(t *testing.T) {
+// The reply advisor is gone, and so are its routes and the MCP servers it read.
+func TestTheAdvisorRoutesAreGone(t *testing.T) {
 	s := setupSend(t, nil)
-	want(t, "bad name", s.dash("POST", "/servers", `{"name":"My Hub","url":"https://x"}`).status, 400)
-	want(t, "saved", s.dash("POST", "/servers", `{"name":"hub","url":"https://mcp.example/mcp","auth":"Bearer s3cret"}`).status, 201)
+	want(t, "servers", s.dash("POST", "/servers", `{"name":"hub","url":"https://mcp.example/mcp"}`).status, 404)
+	want(t, "advisor", s.dash("GET", fmt.Sprintf("/accounts/vorneo/chats/%d/advisor", s.chatID()), "").status, 404)
 	list := s.dash("GET", "/connections", "")
-	srv := list.arr("servers")[0].(map[string]any)
-	want(t, "has auth", srv["hasAuth"], true)
-	want(t, "read-only", srv["allowWrite"], false)
-	if strings.Contains(string(list.raw), "s3cret") {
-		t.Fatal("the list gives the auth header away")
+	if strings.Contains(string(list.raw), "advisor") || strings.Contains(string(list.raw), "servers") {
+		t.Fatalf("connections still name the advisor: %s", list.raw)
 	}
-	want(t, "allow write", s.dash("PATCH", "/servers/hub", `{"allowWrite":true}`).status, 200)
-	want(t, "now writable", s.dash("GET", "/connections", "").arr("servers")[0].(map[string]any)["allowWrite"], true)
-	want(t, "empty patch", s.dash("PATCH", "/servers/hub", `{}`).status, 400)
-	want(t, "unknown", s.dash("PATCH", "/servers/nope", `{"enabled":false}`).status, 404)
-	want(t, "removed", s.dash("DELETE", "/servers/hub", "").status, 200)
-	// No advisor is configured in this app: its routes say so.
-	want(t, "advisor off", s.dash("GET", fmt.Sprintf("/accounts/vorneo/chats/%d/advisor", s.chatID()), "").status, 503)
 }
 
 // New (ADR 0009): MCP is read-only by default. send_message exists only for
@@ -259,15 +245,6 @@ func TestDashboardWritesRefuseOtherSites(t *testing.T) {
 	want(t, "reads from anywhere", serve(s.app, "GET", "/app/api/accounts", map[string]string{"sec-fetch-site": "cross-site"}, "").status, 200)
 }
 
-// Review fix: a second server under a taken name can't point the stored token at a new URL.
-func TestATakenServerNameIsRefused(t *testing.T) {
-	s := setupSend(t, nil)
-	want(t, "first", s.dash("POST", "/servers", `{"name":"hub","url":"https://mcp.example/mcp","auth":"Bearer s3cret"}`).status, 201)
-	want(t, "same name, new url", s.dash("POST", "/servers", `{"name":"hub","url":"https://evil.example/mcp"}`).status, 409)
-	list, _ := s.hub.Servers(bg)
-	want(t, "url kept", list[0].URL, "https://mcp.example/mcp")
-}
-
 // Review fix: a send stuck in "sending" (the ingest stopped sending) ends as interrupted when the dashboard looks.
 func TestAStuckSendEndsWhenTheDashboardLooks(t *testing.T) {
 	s := setupSend(t, nil)
@@ -279,53 +256,4 @@ func TestAStuckSendEndsWhenTheDashboardLooks(t *testing.T) {
 	it := items[0].(map[string]any)
 	want(t, "status", it["status"], "failed")
 	want(t, "uncertain", it["uncertain"], true)
-}
-
-// The advisor's events go out as the AI SDK UI message stream, which the dashboard's useChat reads.
-func TestAdvisorEventsBecomeTheAISDKStream(t *testing.T) {
-	rec := httptest.NewRecorder()
-	s := newEventStream(rec)
-	for _, ev := range []advisor.Event{
-		{Type: "learning"},
-		{Type: "step-start", Step: 0},
-		{Type: "delta", Step: 0, Text: "Cek dulu"},
-		{Type: "tool", Step: 0, Tool: "search_messages", ToolID: "t1"},
-		{Type: "tool-input", Step: 0, Tool: "search_messages", ToolID: "t1", Input: []byte(`{"query":"stok"}`)},
-		{Type: "tool-done", Step: 0, Tool: "search_messages", ToolID: "t1", Output: "WhatsApp: stok"},
-		{Type: "step-end", Step: 0},
-		{Type: "step-start", Step: 1},
-		{Type: "tool", Step: 1, Tool: "suggest_replies", ToolID: "t2"},
-		{Type: "tool-input", Step: 1, Tool: "suggest_replies", ToolID: "t2", Input: []byte(`{"replies":[{"label":"Iya","text":"masih bu","note":""}]}`)},
-		{Type: "tool-done", Step: 1, Tool: "suggest_replies", ToolID: "t2"},
-		{Type: "step-end", Step: 1},
-		{Type: "done", Turn: &advisor.Turn{Looked: []string{"WhatsApp: stok", "WhatsApp: stok"}}},
-	} {
-		s.send(ev)
-	}
-	s.close()
-	want(t, "header", rec.Header().Get("x-vercel-ai-ui-message-stream"), "v1")
-	var got []string
-	for _, line := range strings.Split(rec.Body.String(), "\n") {
-		if !strings.HasPrefix(line, "data: ") {
-			continue
-		}
-		raw := strings.TrimPrefix(line, "data: ")
-		if raw == "[DONE]" {
-			got = append(got, "[DONE]")
-			continue
-		}
-		var c map[string]any
-		if err := json.Unmarshal([]byte(raw), &c); err != nil {
-			t.Fatalf("not JSON: %s", raw)
-		}
-		k := fmt.Sprint(c["type"])
-		if c["dynamic"] == true {
-			k += "*"
-		}
-		got = append(got, k)
-	}
-	want(t, "chunks", strings.Join(got, " "), "start data-status start-step text-start text-delta text-end tool-input-start* tool-input-available* tool-output-available* finish-step start-step tool-input-start tool-input-available tool-output-available finish-step data-looked finish [DONE]")
-	if !strings.Contains(rec.Body.String(), `"data":["WhatsApp: stok"]`) {
-		t.Fatal("looked sources not deduped")
-	}
 }

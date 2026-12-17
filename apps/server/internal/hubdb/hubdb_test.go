@@ -2,6 +2,7 @@ package hubdb
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -73,68 +74,27 @@ func TestAStarKeyReadsEveryAccount(t *testing.T) {
 	}
 }
 
-func TestAServerKeepsItsAuthAndStartsReadOnly(t *testing.T) {
-	s := open(t)
-	if err := s.SaveServer(bg, Server{Name: "Hub", URL: "https://x"}); err == nil {
-		t.Fatal("took a name with a capital")
-	}
-	if err := s.SaveServer(bg, Server{Name: "hub", URL: "ftp://x"}); err == nil {
-		t.Fatal("took a url that isn't http")
-	}
-	if err := s.SaveServer(bg, Server{Name: "hub", URL: "https://mcp.example/mcp", AuthHeader: "Bearer s3cret", Enabled: true, CreatedBy: "z"}); err != nil {
+// The reply advisor's tables, auth headers included, are dropped on open.
+func TestTheAdvisorTablesAreDropped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	old, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	// A second save under the name is refused, so the token never follows a new URL.
-	if err := s.SaveServer(bg, Server{Name: "hub", URL: "https://evil.example/mcp", Enabled: true, CreatedBy: "z"}); !errors.Is(err, ErrExists) {
-		t.Fatalf("re-save: %v", err)
-	}
-	list, _ := s.Servers(bg)
-	if len(list) != 1 || list[0].URL != "https://mcp.example/mcp" || list[0].AuthHeader != "Bearer s3cret" || !list[0].HasAuth || list[0].AllowWrite {
-		t.Fatalf("servers %+v", list)
-	}
-	yes := true
-	if err := s.SetServer(bg, "hub", nil, &yes); err != nil {
+	if _, err := old.Exec(`CREATE TABLE mcp_servers (name TEXT PRIMARY KEY, auth_header TEXT);
+INSERT INTO mcp_servers VALUES ('hub', 'Bearer s3cret');
+CREATE TABLE advisor_threads (account TEXT);
+CREATE TABLE advisor_styles (account TEXT);`); err != nil {
 		t.Fatal(err)
 	}
-	if list, _ := s.Servers(bg); !list[0].AllowWrite || !list[0].Enabled {
-		t.Fatalf("switches %+v", list[0])
-	}
-	if err := s.SetServer(bg, "nope", &yes, nil); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("unknown server: %v", err)
-	}
-	if err := s.DeleteServer(bg, "hub"); err != nil {
+	old.Close()
+	s, err := Open(bg, path, func() int64 { return 1 })
+	if err != nil {
 		t.Fatal(err)
 	}
-	if list, _ := s.Servers(bg); len(list) != 0 {
-		t.Fatal("still there")
-	}
-}
-
-func TestThreadsAndStylesAreKeptPerAccount(t *testing.T) {
-	s := open(t)
-	if raw, _, err := s.Thread(bg, "vorneo", 7); raw != nil || err != nil {
-		t.Fatalf("a thread from nowhere: %s %v", raw, err)
-	}
-	s.SaveThread(bg, "vorneo", 7, []byte(`[{"role":"owner"}]`))
-	if raw, _, _ := s.Thread(bg, "personal", 7); raw != nil {
-		t.Fatal("another account read the thread")
-	}
-	if raw, at, _ := s.Thread(bg, "vorneo", 7); string(raw) != `[{"role":"owner"}]` || at == 0 {
-		t.Fatalf("thread %s %d", raw, at)
-	}
-	s.DeleteThread(bg, "vorneo", 7)
-	if raw, _, _ := s.Thread(bg, "vorneo", 7); raw != nil {
-		t.Fatal("not forgotten")
-	}
-	if st, err := s.Style(bg, "vorneo"); st != nil || err != nil {
-		t.Fatalf("style from nowhere: %v %v", st, err)
-	}
-	s.SaveStyle(bg, "vorneo", Style{Profile: "lowercase, no full stops", Messages: 120, Model: "m", BuiltAt: 5})
-	st, _ := s.Style(bg, "vorneo")
-	if st == nil || st.Messages != 120 || st.Profile != "lowercase, no full stops" {
-		t.Fatalf("style %+v", st)
-	}
-	if st, _ := s.Style(bg, "personal"); st != nil {
-		t.Fatal("another account read the style")
+	defer s.Close()
+	var n int
+	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name IN ('mcp_servers', 'advisor_threads', 'advisor_styles')`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d advisor tables left (%v)", n, err)
 	}
 }

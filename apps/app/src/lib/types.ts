@@ -83,7 +83,7 @@ export type Health = {
 export type Account = {
   id: string;
   label: string;
-  policy: { timezone: string; media: "all" | "on-demand" | "none"; groups: boolean; send?: boolean; advisor?: boolean };
+  policy: { timezone: string; media: "all" | "on-demand" | "none"; groups: boolean; send?: boolean };
   scopes: string[];
   health: Health;
   counts: Counts | null;
@@ -175,13 +175,10 @@ export type Connection = {
 };
 
 export type ApiKey = { id: string; name: string; accounts: string[]; scopes: string[]; createdBy: string; createdAt: number; lastUsedAt: number | null };
-export type McpServer = { name: string; url: string; hasAuth: boolean; enabled: boolean; allowWrite: boolean; createdBy: string; createdAt: number };
 export type Connections = {
   connections: Connection[];
   keys?: ApiKey[];
-  servers?: McpServer[];
   mcpUrl?: string;
-  advisor?: { on: boolean; model?: string };
 };
 
 export type OutboxStatus = "queued" | "sending" | "sent" | "failed";
@@ -199,11 +196,6 @@ export type OutboxItem = {
   updatedAt: number;
 };
 export type Outbox = { messages: OutboxItem[]; now: number };
-
-export type Draft = { label: string; text: string; note: string };
-export type AdvisorTurn = { role: "owner" | "advisor"; text: string; auto?: boolean; replies?: Draft[]; looked?: string[]; at: number };
-export type AdvisorStyle = { profile: string; messages: number; model: string; builtAt: number };
-export type AdvisorThread = { turns: AdvisorTurn[]; style: AdvisorStyle | null; model: string };
 
 export type PairStatus = "requested" | "taken" | "code" | "paired" | "failed" | "expired" | "cancelled";
 export type PairRequest = {

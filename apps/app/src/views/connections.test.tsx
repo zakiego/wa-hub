@@ -77,7 +77,7 @@ test("a key reads only until send is switched on, and switching it on asks first
   history.replaceState(null, "", "/app/vorneo/connections?tab=keys");
   const routes = {
     "GET /accounts": () => ({ accounts: [account()], now: NOW }),
-    "GET /connections": () => ({ connections: [], mcpUrl: "https://wa-hub.example/mcp", keys: [{ id: "k1", name: "palui", accounts: ["vorneo"], scopes, createdBy: "z", createdAt: NOW, lastUsedAt: null }], servers: [] }),
+    "GET /connections": () => ({ connections: [], mcpUrl: "https://wa-hub.example/mcp", keys: [{ id: "k1", name: "palui", accounts: ["vorneo"], scopes, createdBy: "z", createdAt: NOW, lastUsedAt: null }] }),
     "PATCH /keys/k1": (_u: URL, init: RequestInit | undefined) => {
       scopes = (JSON.parse(String(init?.body)) as { send: boolean }).send ? ["read", "send"] : ["read"];
       return { ok: true };

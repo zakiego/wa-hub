@@ -634,6 +634,7 @@ html:has(.lp-root) {
   display: flex;
   flex: 1;
   flex-direction: column;
+  justify-content: flex-end;
   align-items: flex-start;
   gap: 6px;
   padding: 16px 14px;
@@ -651,41 +652,6 @@ html:has(.lp-root) {
   color: var(--wh-dim);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
-}
-.lp-drafts {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  align-self: stretch;
-  margin-top: auto;
-  padding-top: 14px;
-}
-.lp-drafts-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--wh-dim);
-  font-size: 11px;
-}
-.lp-drafts-label svg {
-  width: 12px;
-  height: 12px;
-}
-.lp-draft {
-  max-width: 85%;
-  padding: 6px 10px;
-  border: 1px dashed var(--wh-rule-strong);
-  border-radius: 8px;
-  color: var(--wh-soft);
-  font-size: 12px;
-  line-height: 1.45;
-}
-.lp-draft[data-picked] {
-  border-style: solid;
-  border-color: rgb(33 192 99 / 0.45);
-  background: rgb(19 77 55 / 0.35);
-  color: var(--wh-text);
 }
 .lp-composer {
   display: flex;

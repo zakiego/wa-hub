@@ -12,7 +12,7 @@ The dashboard makes accounts. `POST /app/api/accounts` takes a label (and an opt
 
 - The file is `DATA_DIR/accounts.added.json` (`WA_HUB_ADDED_ACCOUNTS` overrides), the same shape as `accounts.json`, written whole with a temp file and a rename. `accounts.Load` reads it after `accounts.json`. A clash of id, database or bucket between the two is an error at boot, and the endpoint never makes one.
 - An added account always keeps its archive and media in plain files under `DATA_DIR/<id>/`, even with `LUMBUNG_URL` set: nobody made a Lumbung database or token for it. That is 0002's dev layout, used in production for these accounts.
-- Defaults for an added account: media `on-demand` with video skipped, groups on, sending on, advisor off. The body can change those and the timezone. Everything else is 0005's default.
+- Defaults for an added account: media `on-demand` with video skipped, groups on, sending on. The body can change those and the timezone. Everything else is 0005's default.
 - The id comes from the label (`Toko Banjar` becomes `toko-banjar`, then `toko-banjar-2`). A slug never lands on an id whose folder is still on disk, since that archive and pairing belong to an account removed earlier. Naming the id on purpose brings that account back.
 - Removing keeps the data on disk. Accounts in `accounts.json` can't be removed from the page.
 - The registry may be empty, so a fresh install starts with none.

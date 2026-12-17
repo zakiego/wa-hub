@@ -60,7 +60,7 @@ test("a fresh wa-hub opens on the welcome screen and adds the first number, star
   await screen.findByRole("heading", { name: "Tambah nomor pertama" });
   expect(screen.queryByRole("button", { name: "Batal" })).toBeNull();
   await act({ ref: "Nama", action: "setValue", args: ["Toko"] }, { ref: "Lanjut", action: "press" });
-  await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.path === "/accounts")?.body).toEqual({ label: "Toko", policy: { send: true, advisor: false } }));
+  await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.path === "/accounts")?.body).toEqual({ label: "Toko", policy: { send: true } }));
   await screen.findByLabelText("Nomor WhatsApp");
   await act({ ref: "Nomor WhatsApp", action: "setValue", args: ["0800-0000-0002"] }, { ref: "Minta kode", action: "press" });
   await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.path === "/accounts/toko/pair")?.body).toEqual({ phone: "6280000000002", newNumber: false }));

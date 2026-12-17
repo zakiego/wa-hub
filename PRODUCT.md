@@ -2,15 +2,13 @@
 
 wa-hub archives WhatsApp chats from several accounts and serves them to other apps over REST and MCP, plus a dashboard to read and answer them, like WhatsApp Web for every number. It reads everything and writes one thing: a text message a person asked it to send (ADR 0009). An account sends only when its policy says so, and a key or connection only when a person gave it the `send` scope.
 
-The dashboard's reply advisor drafts replies in the owner's voice, learned from what they sent before, and can read other MCP servers for context. It never sends: the owner picks a draft, edits it and sends it.
-
 ## Users
 
 The person who runs it, for their own WhatsApp accounts (a business number and a personal one, say), and the apps and agents they give a token to.
 
 ## Surfaces
 
-- Dashboard (behind an identity proxy, under `/app`): Inbox (Semua, Belum dibalas), the thread with its side panel (Saran, Info), Statistik, Status (health and pairing), Nomor (add, link and remove numbers) and Koneksi (API keys and the MCP servers the advisor reads). `DESIGN.md` has the decisions.
+- Dashboard (behind an identity proxy, under `/app`): Inbox (Semua, Belum dibalas), the thread with its info panel, Statistik, Status (health and pairing), Nomor (add, link and remove numbers) and Koneksi (connected apps and API keys). `DESIGN.md` has the decisions.
 - REST under `/v1/accounts/:account/...`, the changes feed under `/api/v1/changes`, and MCP at `/mcp`, all on the same tokens or OAuth.
 - Public site (`apps/site`): the landing page at `/` and the docs under `/docs`. See `docs/site-contract.md`.
 

@@ -1,5 +1,5 @@
 import { toast } from "@ui-sdk/react/toast";
-import { HardDrivesIcon, KeyIcon, PlugsConnectedIcon, PlugsIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { KeyIcon, PlugsConnectedIcon, PlugsIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { clsx } from "clsx";
 import { useState, type ComponentType, type ReactNode } from "react";
 import {
@@ -26,13 +26,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, post, useResource } from "../lib/api.ts";
 import { compact, stamp } from "../lib/format.ts";
 import { href, navigate } from "../lib/router.ts";
-import type { Account, AccountList, ApiKey, Connection, Connections, McpServer } from "../lib/types.ts";
+import type { Account, AccountList, ApiKey, Connection, Connections } from "../lib/types.ts";
 import { CopyButton } from "../ui/copy.tsx";
 import { PageHeader } from "../ui/page.tsx";
 
 export const CONNECTIONS = "/connections";
 
-type SectionId = "apps" | "keys" | "sources";
+type SectionId = "apps" | "keys";
 
 const SECTIONS: Array<{
   id: SectionId;
@@ -41,7 +41,6 @@ const SECTIONS: Array<{
 }> = [
   { id: "apps", label: "Aplikasi", Icon: PlugsIcon },
   { id: "keys", label: "API key", Icon: KeyIcon },
-  { id: "sources", label: "MCP", Icon: HardDrivesIcon },
 ];
 
 /** One section: a card with its title, one short line and the primary action on top, its rows inside. */
@@ -304,40 +303,6 @@ function KeyRow({ k, labels, tz, now, act }: { k: ApiKey; labels: Map<string, st
   );
 }
 
-function ServerRow({ s, act }: { s: McpServer; act: Act }) {
-  const path = `/servers/${encodeURIComponent(s.name)}`;
-  const patch = (body: Partial<Pick<McpServer, "enabled" | "allowWrite">>) => void act(() => api(path, { method: "PATCH", body: JSON.stringify(body) }));
-  return (
-    <Row
-      title={s.name}
-      meta={
-        <span translate="no" className="min-w-0 truncate font-mono" title={s.url}>
-          {s.url}
-        </span>
-      }
-    >
-      <GuardedToggle
-        label="Boleh menulis"
-        name={s.name}
-        on={s.allowWrite}
-        title={`Izinkan penasihat menulis ke ${s.name}?`}
-        body="Ia bisa mengubah data di sana saat kamu memintanya."
-        agent={`Mengizinkan penasihat menulis ke ${s.name}`}
-        onChange={(allowWrite) => patch({ allowWrite })}
-      />
-      <Toggle label="Aktif" name={s.name} checked={s.enabled} onChange={(enabled) => patch({ enabled })} />
-      <Confirm
-        trigger="Hapus"
-        triggerLabel={`Hapus ${s.name}`}
-        title={`Hapus ${s.name}?`}
-        body="Penasihat berhenti membaca MCP ini."
-        action="Hapus"
-        onConfirm={() => void act(() => api(path, { method: "DELETE" }), `${s.name} dihapus`)}
-      />
-    </Row>
-  );
-}
-
 /** A new key: named, tied to accounts, reading only unless send is ticked. The key itself is shown once. */
 function NewKey({ accounts, onDone, primary }: { accounts: Account[]; onDone: () => Promise<void>; primary?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -475,116 +440,6 @@ function NewKey({ accounts, onDone, primary }: { accounts: Account[]; onDone: ()
   );
 }
 
-/** A new MCP server for the advisor to read. It starts read-only. */
-function NewServer({ onDone, primary }: { onDone: () => Promise<void>; primary?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [url, setUrl] = useState("");
-  const [auth, setAuth] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  function close(next: boolean) {
-    setOpen(next);
-    if (!next) {
-      setName("");
-      setUrl("");
-      setAuth("");
-      setError(null);
-    }
-  }
-
-  async function save() {
-    setSaving(true);
-    setError(null);
-    try {
-      const out = await post<{
-        tools?: number;
-        readOnly?: number;
-        error?: string;
-      }>("/servers", {
-        name: name.trim().toLowerCase(),
-        url: url.trim(),
-        auth: auth.trim(),
-      });
-      await onDone();
-      close(false);
-      if (out.error) toast.error("Tersimpan, tapi belum bisa dihubungi");
-      else if (out.tools != null) toast(`${out.readOnly} dari ${out.tools} alat bisa dibaca`);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-    setSaving(false);
-  }
-
-  return (
-    <>
-      <Button variant={primary ? "default" : "outline"} onClick={() => setOpen(true)}>
-        <PlusIcon data-icon="inline-start" />
-        Tambah MCP
-      </Button>
-      <Dialog open={open} onOpenChange={close}>
-        <DialogContent className="sm:max-w-sm">
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
-            <DialogHeader>
-              <DialogTitle>MCP baru</DialogTitle>
-            </DialogHeader>
-            <FieldGroup>
-              <Field data-invalid={error ? true : undefined}>
-                <FieldLabel htmlFor="src-name">Nama</FieldLabel>
-                <Input
-                  id="src-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  maxLength={31}
-                  pattern="[a-zA-Z0-9][a-zA-Z0-9-]*"
-                  placeholder="mcp-hub"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  required
-                  aria-invalid={error ? true : undefined}
-                />
-                {error && <FieldError>{error}</FieldError>}
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="src-url">URL MCP</FieldLabel>
-                <Input
-                  id="src-url"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  type="url"
-                  inputMode="url"
-                  placeholder="https://mcp-hub.zakiego.com/mcp"
-                  autoComplete="off"
-                  required
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="src-auth">Token</FieldLabel>
-                <Input id="src-auth" value={auth} onChange={(e) => setAuth(e.target.value)} type="password" placeholder="Opsional" autoComplete="off" />
-              </Field>
-            </FieldGroup>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => close(false)}>
-                Batal
-              </Button>
-              <Button type="submit" disabled={!name.trim() || !url.trim() || saving}>
-                Simpan
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
 export function ConnectionsView({ account, params }: { account: Account; params: URLSearchParams }) {
   const res = useResource<Connections>(CONNECTIONS, { poll: 60_000 });
   const accounts = useResource<AccountList>("/accounts", { maxAge: 60_000 }).data?.accounts ?? [];
@@ -614,7 +469,7 @@ export function ConnectionsView({ account, params }: { account: Account; params:
           <div aria-busy="true" aria-label="Memuat koneksi" className="flex min-h-0 flex-1 max-md:flex-col">
             <div className="flex shrink-0 flex-col gap-1 p-3 max-md:px-4 max-md:pt-4 max-md:pb-0 md:w-[220px]">
               <Skeleton className="h-9 w-full rounded-full md:hidden" />
-              {[0, 1, 2].map((i) => (
+              {[0, 1].map((i) => (
                 <Skeleton key={i} className="h-8 w-full rounded-lg max-md:hidden" />
               ))}
             </div>
@@ -630,9 +485,8 @@ export function ConnectionsView({ account, params }: { account: Account; params:
   const counts: Record<SectionId, number> = {
     apps: d.connections.length,
     keys: d.keys?.length ?? 0,
-    sources: d.servers?.length ?? 0,
   };
-  const shown = SECTIONS.filter((x) => (x.id === "apps" ? d.mcpUrl != null : x.id === "keys" ? d.keys != null : d.servers != null));
+  const shown = SECTIONS.filter((x) => (x.id === "apps" ? d.mcpUrl != null : d.keys != null));
   const asked = params.get("tab");
   const tab = shown.find((x) => x.id === asked)?.id ?? shown[0]?.id ?? "apps";
 
@@ -713,24 +567,6 @@ export function ConnectionsView({ account, params }: { account: Account; params:
                   <Rows label="API key">
                     {d.keys.map((k) => (
                       <KeyRow key={k.id} k={k} labels={labels} tz={tz} now={now} act={act} />
-                    ))}
-                  </Rows>
-                )}
-              </Section>
-            </TabsContent>
-          )}
-
-          {d.servers && (
-            <TabsContent value="sources">
-              <Section title="MCP" line="Server yang dibaca penasihat balasan" action={d.servers.length > 0 && <NewServer onDone={res.reload} primary />}>
-                {d.servers.length === 0 ? (
-                  <None icon={<HardDrivesIcon />} action={<NewServer onDone={res.reload} primary />}>
-                    {d.advisor?.on ? "Belum ada MCP" : "Penasihat belum aktif di server ini"}
-                  </None>
-                ) : (
-                  <Rows label="MCP">
-                    {d.servers.map((s) => (
-                      <ServerRow key={s.name} s={s} act={act} />
                     ))}
                   </Rows>
                 )}

@@ -5,17 +5,17 @@
       "label": "Vorneo",
       "database": "vorneo-wa",
       "bucket": "vorneo-wa",
-      "policy": { "media": "on-demand", "skip": ["video"], "send": true, "advisor": true }
+      "policy": { "media": "on-demand", "skip": ["video"], "send": true }
     },
     {
       "id": "personal",
       "label": "Personal",
-      "policy": { "media": "on-demand", "skip": ["video"], "groups": true, "send": true, "advisor": true }
+      "policy": { "media": "on-demand", "skip": ["video"], "groups": true, "send": true }
     },
     {
       "id": "legacy",
       "label": "Legacy",
-      "policy": { "media": "on-demand", "skip": ["video"], "send": true, "advisor": true }
+      "policy": { "media": "on-demand", "skip": ["video"], "send": true }
     }
   ]
 }

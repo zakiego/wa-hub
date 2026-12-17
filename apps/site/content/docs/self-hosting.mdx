@@ -39,13 +39,11 @@ For those numbers the generated file expects a [Lumbung](https://github.com/zaki
 | --- | --- | --- |
 | `lumbung-token-<id>` | `app`, `ingest-<id>` | That number's storage token. |
 | `tokens.json` | `app` | wa-hub's own bearer tokens, hashed. Start it as `{"tokens":[]}`. |
-| `advisor-key` | `app` | The model key for the reply advisor. An empty file keeps the advisor off. |
 
 ```bash
 mkdir -p ~/.secrets/wa-hub && chmod 700 ~/.secrets/wa-hub
 umask 077
 echo '{"tokens":[]}' > ~/.secrets/wa-hub/tokens.json
-: > ~/.secrets/wa-hub/advisor-key
 ```
 
 Settings go in a `.env` file next to `compose.yaml`, which compose reads. Give it mode 600 and never commit it.
@@ -115,8 +113,6 @@ Every variable is optional except `ACCOUNT_ID` for the ingest, which compose set
 | `WA_HUB_PUBLIC_URL` | app | The origin MCP clients reach, for OAuth. Unset: taken from each request. |
 | `WA_HUB_OAUTH` | app | `off` turns OAuth for `/mcp` off. |
 | `CF_AI_ACCOUNT_ID`, `CF_AI_TOKEN` | app | Cloudflare Workers AI, so MCP can read documents and voice notes. |
-| `ADVISOR_API_KEY` | app | The model key for the reply advisor, else the Docker secret `advisor-key`. Unset: no advisor. |
-| `ADVISOR_BASE_URL`, `ADVISOR_MODEL` | app | An Anthropic-compatible endpoint and the model to ask. Set both to your own. |
 | `PORT`, `HOST` | app | Default `3000` and `0.0.0.0`. |
 
 ## Upgrades

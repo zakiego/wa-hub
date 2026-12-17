@@ -11,11 +11,8 @@
 //	/.well-known/oauth-*, /oauth/*, /app/oauth/authorize
 //	              OAuth for /mcp when Options.OAuth is set (internal/oauth)
 //
-//	/app/api/connections, /app/api/keys, /app/api/servers
-//	              who may reach wa-hub and what the advisor may reach
-//	              (connections.go), dashboard only
-//	/app/api/accounts/{account}/chats/{id}/advisor, /app/api/accounts/{account}/advisor/style
-//	              the reply advisor (advisor.go), dashboard only
+//	/app/api/connections, /app/api/keys
+//	              who may reach wa-hub (connections.go), dashboard only
 //	GET|POST|DELETE /app/api/accounts/{account}/pair  relink a parked account (pair.go), dashboard only
 //
 //	GET    /accounts                              the accounts the caller may read
@@ -63,7 +60,6 @@ import (
 
 	"github.com/zakiego/wa-hub/internal/access"
 	"github.com/zakiego/wa-hub/internal/accounts"
-	"github.com/zakiego/wa-hub/internal/advisor"
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/hubdb"
 	"github.com/zakiego/wa-hub/internal/jsstr"
@@ -125,14 +121,11 @@ type Options struct {
 	OAuth *oauth.Store
 	// PublicURL is the origin OAuth clients reach. Empty: from the request.
 	PublicURL string
-	// Hub is the app's own database: API keys made in the dashboard, the MCP
-	// servers the advisor reads and what the advisor keeps. Nil turns those
-	// routes off; the token file still works.
+	// Hub is the app's own database: API keys made in the dashboard. Nil
+	// turns those routes off; the token file still works.
 	Hub *hubdb.Store
-	// Advisor suggests replies in the dashboard. Nil answers 503 there.
-	Advisor *advisor.Service
-	Now     func() int64
-	Log     func(string)
+	Now func() int64
+	Log func(string)
 }
 
 // What a media answer passes on; nothing else goes back.
@@ -142,8 +135,7 @@ var (
 	systemRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
 	httpRe   = regexp.MustCompile(`^https?://`)
 	// Dashboard-only routes, matched before the ones /v1 shares.
-	manageRe  = regexp.MustCompile(`^/app/api/(connections|keys|servers)(/|$)`)
-	advisorRe = regexp.MustCompile(`^/app/api/accounts/[^/]+/(chats/[^/]+/advisor|advisor/style)$`)
+	manageRe = regexp.MustCompile(`^/app/api/(connections|keys)(/|$)`)
 )
 
 type app struct {
@@ -457,10 +449,6 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) error {
 		return a.logged(a.accessAuth(func(w http.ResponseWriter, r *http.Request) error {
 			return a.manage(w, r, segments(strings.TrimPrefix(path, "/app/api/")))
 		}))(w, r)
-	case advisorRe.MatchString(path):
-		return a.logged(a.accessAuth(func(w http.ResponseWriter, r *http.Request) error {
-			return a.advise(w, r, segments(strings.TrimPrefix(path, "/app/api/")))
-		}))(w, r)
 	case strings.HasPrefix(path, "/app/api/") || path == "/app/api":
 		rest := strings.TrimPrefix(path, "/app/api")
 		return a.logged(a.accessAuth(func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)
@@ -692,8 +680,7 @@ type accountView struct {
 		Media    string `json:"media"`
 		Groups   bool   `json:"groups"`
 		// Left out when off, so an account that only reads answers as before.
-		Send    bool `json:"send,omitempty"`
-		Advisor bool `json:"advisor,omitempty"`
+		Send bool `json:"send,omitempty"`
 	} `json:"policy"`
 	Scopes []string        `json:"scopes"`
 	Health any             `json:"health"`

@@ -1,8 +1,8 @@
-import { CheckCheckIcon, ImageIcon, SparklesIcon, UsersIcon } from "lucide-react"
+import { CheckCheckIcon, ImageIcon, UsersIcon } from "lucide-react"
 import { WhatsAppIcon } from "@/components/brand-icons"
 
 // The hero's drawing of the dashboard: the numbers down the side, one
-// number's chats, and a chat with the reply advisor's drafts. Static, and
+// number's chats, and a chat with a reply being typed. Static, and
 // every name and number is made up (the 62800000xxxx test range). It's a
 // picture, so it's hidden from assistive tech and the caption says what it
 // shows.
@@ -19,8 +19,6 @@ const CHATS = [
   { name: "+62 800-0000-0101", last: "Thanks, got it", at: "08:57", read: true },
   { name: "Sari Contoh", last: "Photo", at: "Mon", photo: true },
 ]
-
-const DRAFTS = ["Yes, the blue one is in stock. I can send it today after 3", "It is! Want me to hold one for you?"]
 
 export function InboxDemo() {
   return (
@@ -85,17 +83,6 @@ export function InboxDemo() {
             <p className="lp-bubble">
               And can you send it today?<span className="lp-bubble-at">09:41</span>
             </p>
-            <div className="lp-drafts">
-              <span className="lp-drafts-label">
-                <SparklesIcon />
-                Drafts
-              </span>
-              {DRAFTS.map((d, i) => (
-                <span key={d} className="lp-draft" data-picked={i === 0 || undefined}>
-                  {d}
-                </span>
-              ))}
-            </div>
           </div>
           <div className="lp-composer">
             <span className="lp-composer-text">Yes, the blue one is in stock. I can send it today after 3</span>
@@ -105,7 +92,7 @@ export function InboxDemo() {
       </div>
       <figcaption className="sr-only">
         A drawing of the dashboard with three WhatsApp numbers down the side, the Shop number&apos;s unanswered chats, and one chat
-        open with two reply drafts under it and the first draft in the message box.
+        open with a reply typed in the message box.
       </figcaption>
     </figure>
   )

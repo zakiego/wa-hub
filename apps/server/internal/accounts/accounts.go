@@ -62,9 +62,6 @@ type Policy struct {
 	// true lets the account send text messages a person or a client with the
 	// send scope wrote (ADR 0009). Off unless set.
 	Send bool `json:"send,omitempty"`
-	// true lets the dashboard's reply advisor read this account's messages
-	// and hand them to the model (ADR 0009). Off unless set.
-	Advisor bool `json:"advisor,omitempty"`
 }
 
 type Account struct {
@@ -290,10 +287,6 @@ func parseValue(v any) (Account, error) {
 	if err != nil {
 		return Account{}, err
 	}
-	advisor, err := boolField(p, "advisor", at)
-	if err != nil {
-		return Account{}, err
-	}
 
 	label := id
 	if x, ok := field(r, "label"); ok {
@@ -314,7 +307,6 @@ func parseValue(v any) (Account, error) {
 			Groups:        groups,
 			Transcription: transcription,
 			Send:          send,
-			Advisor:       advisor,
 		},
 	}, nil
 }

@@ -17,7 +17,6 @@ import (
 
 	"github.com/zakiego/wa-hub/internal/access"
 	"github.com/zakiego/wa-hub/internal/accounts"
-	"github.com/zakiego/wa-hub/internal/advisor"
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/httpapi"
 	"github.com/zakiego/wa-hub/internal/hubdb"
@@ -88,12 +87,8 @@ func servePort(getenv func(string) string) int {
 //	HOST                default 0.0.0.0
 //	LUMBUNG_URL         the engine's base URL. Unset: local files under DATA_DIR/<account>/.
 //	LUMBUNG_TOKEN_<ID>  per account, else the Docker secret /run/secrets/lumbung-token-<id>
-//	DATA_DIR            default /data. Holds oauth.db and hub.db (API keys, MCP servers, what the
-//	                    advisor keeps), and the archives without LUMBUNG_URL
-//	ADVISOR_API_KEY     (or the secret advisor-key) the model gateway's key for the reply
-//	                    advisor; unset turns the advisor off
-//	ADVISOR_BASE_URL    the gateway, default https://simpang.zakiego.com/api
-//	ADVISOR_MODEL       default claude-opus-5-5
+//	DATA_DIR            default /data. Holds oauth.db and hub.db (API keys), and the
+//	                    archives without LUMBUNG_URL
 //	WA_HUB_PUBLIC_URL   the origin MCP clients reach, like https://wa-hub.zakiego.com,
 //	                    for OAuth's metadata. Unset: taken from each request
 //	WA_HUB_OAUTH        off turns OAuth for /mcp off. It is on whenever Access
@@ -163,7 +158,7 @@ func runServe(ctx context.Context, env serveEnv) int {
 	}
 	added := accounts.NewAddedFile(accounts.AddedPath(getenv, env.cwd))
 	// The dashboard's own database. Without it the dashboard still reads and
-	// triages; keys, MCP servers and the advisor are off.
+	// triages; API keys are off.
 	var hub *hubdb.Store
 	if acc != nil || dev != "" {
 		hub, err = hubdb.Open(ctx, filepath.Join(dataDir, "hub.db"), nowMs)
@@ -173,7 +168,6 @@ func runServe(ctx context.Context, env serveEnv) int {
 		}
 		defer hub.Close()
 	}
-	adv := advisor.FromEnv(getenv, hub, nowMs, func(l string) { logger.Println(l) })
 	var web fs.FS
 	if dir := getenv("WA_HUB_WEB_DIR"); dir != "" {
 		if st, err := os.Stat(filepath.Join(dir, "index.html")); err == nil && !st.IsDir() {
@@ -189,7 +183,6 @@ func runServe(ctx context.Context, env serveEnv) int {
 		Web:         web,
 		OAuth:       store,
 		Hub:         hub,
-		Advisor:     adv,
 		PublicURL:   getenv("WA_HUB_PUBLIC_URL"),
 		Now:         nowMs,
 		Log:         func(l string) { logger.Println(l) },
@@ -260,14 +253,9 @@ func runServe(ctx context.Context, env serveEnv) int {
 	} else {
 		logger.Printf("[app] oauth: off")
 	}
-	if adv != nil {
-		logger.Printf("[app] advisor: on, model %s", adv.Model())
-	} else {
-		logger.Printf("[app] advisor: off")
-	}
 	for _, c := range ctxs {
-		if c.Account.Policy.Send || c.Account.Policy.Advisor {
-			logger.Printf("[app] %s: sending %t; advisor %t", c.Account.ID, c.Account.Policy.Send, c.Account.Policy.Advisor)
+		if c.Account.Policy.Send {
+			logger.Printf("[app] %s: sending on", c.Account.ID)
 		}
 	}
 

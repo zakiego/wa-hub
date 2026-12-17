@@ -13,24 +13,19 @@ import (
 	"github.com/zakiego/wa-hub/internal/tokens"
 )
 
-// manage is who may reach wa-hub and what the advisor may reach, for the
-// dashboard only (ADR 0009). Three lists on one page:
+// manage is who may reach wa-hub, for the dashboard only (ADR 0009). Two
+// lists on one page:
 //
-//	GET    /app/api/connections          { connections, keys, servers, mcpUrl, advisor }
+//	GET    /app/api/connections          { connections, keys, mcpUrl }
 //	PATCH  /app/api/connections/{id}     { send }       an OAuth grant's write access
 //	DELETE /app/api/connections/{id}     revoke one
 //	POST   /app/api/keys                 { name, accounts, send?, triage? } -> { key, token }, the token shown once
 //	PATCH  /app/api/keys/{id}            { send?, triage? }
 //	DELETE /app/api/keys/{id}
-//	POST   /app/api/servers              { name, url, auth?, allowWrite? } -> { server, tools, readOnly }
-//	PATCH  /app/api/servers/{name}       { enabled?, allowWrite? }
-//	POST   /app/api/servers/{name}/test  -> { tools, readOnly }
-//	DELETE /app/api/servers/{name}
 //
 // Everything a client gets starts read-only: an OAuth grant is made with
-// the read scope alone (internal/oauth), a key is minted without send
-// unless asked, and an MCP server hands the advisor only its read-only
-// tools until allowWrite is on.
+// the read scope alone (internal/oauth), and a key is minted without send
+// unless asked.
 func (a *app) manage(w http.ResponseWriter, r *http.Request, segs []string) error {
 	who := stateOf(r).principal.Name
 	id := ""
@@ -91,41 +86,6 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request, segs []string) erro
 			a.o.Log("[keys] revoked " + id + " by " + who)
 			return writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		}
-	case segs[0] == "servers":
-		if a.o.Hub == nil {
-			return fail(w, http.StatusServiceUnavailable, "MCP servers are not configured")
-		}
-		switch {
-		case len(segs) == 1 && m == http.MethodPost:
-			return a.saveServer(w, r, who)
-		case len(segs) == 2 && id != "" && m == http.MethodPatch:
-			in := body(r)
-			var enabled, allowWrite *bool
-			if v, ok := in["enabled"].(bool); ok {
-				enabled = &v
-			}
-			if v, ok := in["allowWrite"].(bool); ok {
-				allowWrite = &v
-			}
-			if enabled == nil && allowWrite == nil {
-				return fail(w, http.StatusBadRequest, "enabled or allowWrite must be true or false")
-			}
-			if err := a.o.Hub.SetServer(r.Context(), id, enabled, allowWrite); err != nil {
-				return notFoundOr(w, err)
-			}
-			if allowWrite != nil {
-				a.o.Log(fmt.Sprintf("[servers] %s allowWrite=%t by %s", id, *allowWrite, who))
-			}
-			return writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-		case len(segs) == 2 && id != "" && m == http.MethodDelete:
-			if err := a.o.Hub.DeleteServer(r.Context(), id); err != nil {
-				return notFoundOr(w, err)
-			}
-			a.o.Log("[servers] removed " + id + " by " + who)
-			return writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-		case len(segs) == 3 && segs[2] == "test" && m == http.MethodPost:
-			return a.testServer(w, r, id)
-		}
 	}
 	return notFound(w)
 }
@@ -139,7 +99,7 @@ func notFoundOr(w http.ResponseWriter, err error) error {
 
 func (a *app) listConnections(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	out := map[string]any{"connections": []any{}, "keys": []hubdb.Key{}, "servers": []hubdb.Server{}}
+	out := map[string]any{"connections": []any{}, "keys": []hubdb.Key{}}
 	if a.oauth == nil && a.o.Hub == nil {
 		return fail(w, http.StatusServiceUnavailable, "OAuth is not configured")
 	}
@@ -156,17 +116,8 @@ func (a *app) listConnections(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		servers, err := a.o.Hub.Servers(ctx)
-		if err != nil {
-			return err
-		}
-		out["keys"], out["servers"] = keys, servers
+		out["keys"] = keys
 	}
-	adv := map[string]any{"on": a.o.Advisor != nil}
-	if a.o.Advisor != nil {
-		adv["model"] = a.o.Advisor.Model()
-	}
-	out["advisor"] = adv
 	return writeJSON(w, http.StatusOK, out)
 }
 
@@ -249,70 +200,4 @@ func (a *app) patchKey(w http.ResponseWriter, r *http.Request, id, who string) e
 	}
 	a.o.Log(fmt.Sprintf("[keys] %s scopes set to %s by %s", id, strings.Join(scopes, ","), who))
 	return writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func (a *app) saveServer(w http.ResponseWriter, r *http.Request, who string) error {
-	ctx := r.Context()
-	in := body(r)
-	v := hubdb.Server{
-		Name:       strings.ToLower(textField(in, "name")),
-		URL:        textField(in, "url"),
-		AuthHeader: textField(in, "auth"),
-		Enabled:    true,
-		CreatedBy:  who,
-	}
-	v.AllowWrite, _ = in["allowWrite"].(bool)
-	if len(v.URL) > 2000 || len(v.AuthHeader) > 4000 {
-		return fail(w, http.StatusBadRequest, "url or auth is too long")
-	}
-	if err := a.o.Hub.SaveServer(ctx, v); err != nil {
-		if errors.Is(err, hubdb.ErrExists) {
-			return fail(w, http.StatusConflict, "an MCP server with this name exists; remove it first")
-		}
-		return fail(w, http.StatusBadRequest, err.Error())
-	}
-	a.o.Log(fmt.Sprintf("[servers] %s saved %s (%s) allowWrite=%t", who, v.Name, v.URL, v.AllowWrite))
-	out := map[string]any{"ok": true}
-	if a.o.Advisor != nil {
-		// Saved either way; the probe only says whether it answers.
-		if saved, err := a.serverNamed(r, v.Name); err == nil && saved != nil {
-			if total, ro, err := a.o.Advisor.Probe(ctx, *saved); err != nil {
-				out["error"] = err.Error()
-			} else {
-				out["tools"], out["readOnly"] = total, ro
-			}
-		}
-	}
-	return writeJSON(w, http.StatusCreated, out)
-}
-
-func (a *app) serverNamed(r *http.Request, name string) (*hubdb.Server, error) {
-	all, err := a.o.Hub.Servers(r.Context())
-	if err != nil {
-		return nil, err
-	}
-	for i := range all {
-		if all[i].Name == name {
-			return &all[i], nil
-		}
-	}
-	return nil, nil
-}
-
-func (a *app) testServer(w http.ResponseWriter, r *http.Request, name string) error {
-	if a.o.Advisor == nil {
-		return fail(w, http.StatusServiceUnavailable, "the advisor is not configured")
-	}
-	v, err := a.serverNamed(r, name)
-	if err != nil {
-		return err
-	}
-	if v == nil {
-		return fail(w, http.StatusNotFound, "not found")
-	}
-	total, ro, err := a.o.Advisor.Probe(r.Context(), *v)
-	if err != nil {
-		return writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
-	}
-	return writeJSON(w, http.StatusOK, map[string]any{"ok": true, "tools": total, "readOnly": ro})
 }

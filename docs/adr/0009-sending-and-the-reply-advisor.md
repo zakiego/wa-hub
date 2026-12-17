@@ -1,6 +1,6 @@
 # 0009: Sending, write access and the reply advisor
 
-Date: 2026-12-07. Status: accepted. Changes 0004 (a third scope), 0007 (the read-only rule) and 0008 (grants can gain a scope). Builds on 0003 and 0005.
+Date: 2026-12-07. Status: accepted; the reply advisor and its MCP servers are removed by 0011. Changes 0004 (a third scope), 0007 (the read-only rule) and 0008 (grants can gain a scope). Builds on 0003 and 0005.
 
 ## Context
 

@@ -53,7 +53,6 @@ secret's file is missing, and Workers AI is optional, so it's an env var instead
 | `lumbung-token-vorneo` | `app`, `ingest-vorneo` | the `wa-hub-vorneo` token from step 1 |
 | `lumbung-token-personal` | `app`, `ingest-personal` | the `wa-hub-personal` token |
 | `tokens.json` | `app` | wa-hub's own bearer tokens, hashed (ADR 0004) |
-| `advisor-key` | `app` | the model gateway's key for the reply advisor (ADR 0009). An empty file keeps the advisor off |
 | `lumbung-admin-token` | none, read by `scripts/pre-deploy.sh` on the host | optional: the `wa-hub-pre-deploy` token, to prune old snapshots |
 
 ```bash
@@ -62,7 +61,6 @@ umask 077
 pbpaste | tr -d '\n' > ~/.secrets/wa-hub/lumbung-token-vorneo     # after copying the token
 pbpaste | tr -d '\n' > ~/.secrets/wa-hub/lumbung-token-personal
 echo '{"tokens":[]}' > ~/.secrets/wa-hub/tokens.json
-: > ~/.secrets/wa-hub/advisor-key                                   # or paste a Simpang key into it
 ```
 
 Mint a wa-hub token once the image exists (after step 4). It prints the token once:
@@ -374,7 +372,7 @@ before you promote it.
 ### From the dashboard (default)
 
 1. Press **Tambah nomor**, give it a label, and save. The account exists at once, with media
-   on demand (video skipped), groups on, sending on and the advisor off.
+   on demand (video skipped), groups on and sending on.
 2. Pair it on its Status page (step 5). `ingest-added` starts its socket within about 5
    seconds of the save, and takes the pairing request when it parks.
 
