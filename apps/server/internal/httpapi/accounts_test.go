@@ -142,9 +142,6 @@ func TestAddAccount(t *testing.T) {
 	want(t, "groups", p["groups"], true)
 	want(t, "send", p["send"], true)
 	want(t, "timezone", p["timezone"], "Asia/Makassar")
-	if _, ok := p["advisor"]; ok {
-		t.Error("advisor is on by default")
-	}
 	// No socket has run yet, and there is no number: it can be paired at once.
 	h := acc["health"].(map[string]any)
 	want(t, "socket", h["socket"], "parked")
@@ -157,7 +154,7 @@ func TestAddAccount(t *testing.T) {
 	want(t, "file", strings.Join(s.fileIDs(), ","), "toko-banjar")
 	list, _ := s.added.Load()
 	a := list[0]
-	if !a.Added || a.Policy.Media != accounts.MediaOnDemand || strings.Join(a.Policy.Skip, ",") != "video" || !a.Policy.Send || a.Policy.Advisor {
+	if !a.Added || a.Policy.Media != accounts.MediaOnDemand || strings.Join(a.Policy.Skip, ",") != "video" || !a.Policy.Send {
 		t.Errorf("saved %+v", a)
 	}
 
@@ -172,7 +169,7 @@ func TestAddAccount(t *testing.T) {
 	want(t, "chats", s.dash("GET", "/toko-banjar/chats", "").status, 200)
 
 	// The policy the body names wins.
-	acc = s.mustAdd(`{"label":"Kantor","policy":{"send":false,"advisor":true,"media":"all","groups":false,"timezone":"Asia/Jakarta"}}`)
+	acc = s.mustAdd(`{"label":"Kantor","policy":{"send":false,"media":"all","groups":false,"timezone":"Asia/Jakarta"}}`)
 	p = acc["policy"].(map[string]any)
 	want(t, "media all", p["media"], "all")
 	want(t, "groups off", p["groups"], false)
@@ -181,7 +178,7 @@ func TestAddAccount(t *testing.T) {
 		t.Error("send stayed on")
 	}
 	got := s.set.Get("kantor").Account
-	if !got.Policy.Advisor || got.Policy.Send {
+	if got.Policy.Send {
 		t.Errorf("kantor policy %+v", got.Policy)
 	}
 }

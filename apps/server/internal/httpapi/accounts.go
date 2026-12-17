@@ -124,7 +124,7 @@ var errTaken = errors.New("taken")
 // once. The ingest supervisor starts its socket on its next look at the file;
 // the socket parks as not paired until the dashboard pairs it.
 //
-//	POST /app/api/accounts  { label, id?, policy?: { send?, advisor?, media?, groups?, timezone? } }
+//	POST /app/api/accounts  { label, id?, policy?: { send?, media?, groups?, timezone? } }
 //	                        201 { account }, the shape GET /app/api/accounts lists
 func (a *app) addAccount(w http.ResponseWriter, r *http.Request) error {
 	if a.o.Added == nil || a.o.OpenAccount == nil {
@@ -148,18 +148,17 @@ func (a *app) addAccount(w http.ResponseWriter, r *http.Request) error {
 		explicit = s
 	}
 	policy := map[string]any{
-		"media":   accounts.MediaOnDemand,
-		"skip":    []string{"video"},
-		"groups":  true,
-		"send":    true,
-		"advisor": false,
+		"media":  accounts.MediaOnDemand,
+		"skip":   []string{"video"},
+		"groups": true,
+		"send":   true,
 	}
 	if v, ok := m["policy"]; ok && v != nil {
 		p, isObj := v.(map[string]any)
 		if !isObj {
 			return writeJSON(w, http.StatusBadRequest, codeErr{"policy must be an object", "invalid_policy"})
 		}
-		for _, k := range []string{"send", "advisor", "media", "groups", "timezone"} {
+		for _, k := range []string{"send", "media", "groups", "timezone"} {
 			if x, ok := p[k]; ok && x != nil {
 				policy[k] = x
 			}
@@ -295,8 +294,6 @@ func (a *app) viewOf(ctx context.Context, c *AccountCtx, p *tokens.Principal) ac
 	}
 	v.Policy.Timezone, v.Policy.Media, v.Policy.Groups = c.Account.Policy.Timezone, c.Account.Policy.Media, c.Account.Policy.Groups
 	v.Policy.Send = c.Account.Policy.Send
-	// The advisor is the dashboard's: a token never sees it as on.
-	v.Policy.Advisor = c.Account.Policy.Advisor && a.o.Advisor != nil && p.Kind == "access"
 	if h, err := a.healthOf(ctx, c); err != nil {
 		v.Health = healthFail{false, err.Error()}
 	} else {
