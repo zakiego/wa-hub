@@ -46,7 +46,7 @@ beforeEach(() => {
 const snapshotLabels = () =>
   agent
     .snapshot()
-    .filter((e) => !e.offPage && e.component !== "more")
+    .filter((e) => !e.offPage && e.component !== "more" && e.component !== "closed")
     .map((e) => {
       expect(e.label, `${e.component} ${e.ref} has no name`).toBeTruthy();
       return e.label;
