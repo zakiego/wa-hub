@@ -101,7 +101,7 @@ export function NumbersView({ account }: { account: Account }) {
           Tambah nomor
         </Button>
       </PageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className={PAGE_BODY}>
           {list.length === 0 ? (
             <Empty icon={<DeviceMobileIcon />} action={<Button variant="primary" onClick={() => addNumber()}>Tambah nomor</Button>}>
