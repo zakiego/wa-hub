@@ -1,0 +1,16 @@
+// Edge router for wa-hub.zakiego.com. src/routing.ts says which paths go
+// where: the app's paths fall through to the origin (the tunnel to the
+// server), the rest comes from the Pages project that builds apps/site.
+// Workers Builds deploys it on every merge to main.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "wa-hub-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "wa-hub.zakiego.com/*", "zone_name": "zakiego.com" }],
+  "vars": {
+    "SITE_ORIGIN": "https://wa-hub-site.pages.dev"
+  },
+  "observability": { "enabled": true }
+}
