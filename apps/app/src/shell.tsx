@@ -41,22 +41,22 @@ function AccountSwitcher({ accounts, current, route, collapsed, onAdd }: { accou
         aria-label={`Nomor: ${current.label}, ${label}`}
         className={clsx(
           "group flex min-w-0 cursor-default items-center gap-2.5 rounded-xl text-left outline-none hover:bg-tint focus-visible:outline-2 focus-visible:outline-brand data-open:bg-tint",
-          collapsed ? "size-9 shrink-0 justify-center" : "h-12 w-full shrink-0 px-2",
+          collapsed ? "size-10 shrink-0 justify-center" : "h-14 w-full shrink-0 px-2",
         )}
       >
         <span className="relative">
-          <Monogram label={current.label} size={collapsed ? 24 : 32} />
+          <Monogram label={current.label} size={collapsed ? 28 : 32} />
           <span className="absolute -right-0.5 -bottom-0.5 flex rounded-full ring-2 ring-canvas">
             <Dot tone={tone} />
           </span>
         </span>
         {!collapsed && (
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm leading-5 font-semibold text-strong">{current.label}</span>
-            <span className="truncate text-xs leading-4 text-subtle">{label}</span>
+            <span className="truncate text-base leading-5 font-semibold text-strong">{current.label}</span>
+            <span className="truncate text-sm leading-[18px] text-subtle">{label}</span>
           </span>
         )}
-        {!collapsed && <CaretUpDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />}
+        {!collapsed && <CaretUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-subtle" />}
       </MenuTrigger>
       <MenuPopup side="bottom" align="start" className="switcher w-64">
         <MenuRadioGroup value={current.id} onValueChange={(v) => v !== current.id && navigate(href(v as string, pagePath(route)))}>
@@ -121,19 +121,19 @@ function NavLink({
         onNavigate?.();
       }}
       className={clsx(
-        "group relative flex h-8 cursor-default items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-brand",
+        "group relative flex h-9 cursor-default items-center gap-3 rounded-lg px-3 text-base font-medium outline-none focus-visible:outline-2 focus-visible:outline-brand",
         active ? "bg-base text-strong shadow-[0_0_0_1px_var(--line),var(--shadow-xs)]" : "text-label hover:bg-tint hover:text-text",
-        collapsed && "w-9 justify-center px-0",
-        "[&_svg]:size-4 [&_svg]:shrink-0",
+        collapsed && "w-10 justify-center px-0",
+        "[&_svg]:size-[18px] [&_svg]:shrink-0",
       )}
     >
       <span className={active ? "text-text" : "text-subtle"}>{page.icon}</span>
       <span className={collapsed ? "sr-only" : "flex-1 whitespace-nowrap"}>{page.label}</span>
       {count != null && count > 0 &&
         (collapsed ? (
-          <span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-send" />
+          <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-2 rounded-full bg-send" />
         ) : (
-          <span aria-hidden="true" className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-send px-1.5 text-2xs font-semibold text-on-send tabular-nums">
+          <span aria-hidden="true" className="flex h-5 min-w-5 items-center justify-center rounded-full bg-send px-1.5 text-xs font-semibold text-on-send tabular-nums">
             {num(count)}
           </span>
         ))}
@@ -160,13 +160,16 @@ function KeyHint({ label, keys }: { label: string; keys: string[] }) {
   );
 }
 
+/** The sidebar's icon buttons: a step up from the app's 32px, to sit with its 36px rows. */
+const RAIL_BUTTON = "h-9! w-9! [&_svg]:size-[18px]!";
+
 const THEME_ICON: Record<Theme, ReactNode> = { system: <DesktopIcon />, light: <SunIcon />, dark: <MoonIcon /> };
 
 function ThemeMenu() {
   const theme = useTheme();
   return (
     <Menu>
-      <MenuTrigger aria-label="Tema" className={buttonClass("ghost", "md", "w-8 rounded-lg px-0")}>
+      <MenuTrigger aria-label="Tema" className={buttonClass("ghost", "md", clsx("rounded-lg px-0", RAIL_BUTTON))}>
         {THEME_ICON[theme]}
       </MenuTrigger>
       <MenuPopup side="top" align="start" className="w-44">
@@ -214,14 +217,14 @@ function Sidebar({
 }) {
   const search = (
     <Tip side={collapsed ? "right" : "bottom"} label={<KeyHint label="Cari atau lompat" keys={[MOD, "K"]} />}>
-      <IconButton aria-label="Cari atau lompat" aria-keyshortcuts="Meta+K Control+K" onClick={onSearch}>
+      <IconButton aria-label="Cari atau lompat" aria-keyshortcuts="Meta+K Control+K" onClick={onSearch} className={RAIL_BUTTON}>
         <MagnifyingGlassIcon />
       </IconButton>
     </Tip>
   );
   const toggle = onToggle && (
     <Tip side={collapsed ? "right" : "top"} label={<KeyHint label={collapsed ? "Buka sidebar" : "Ciutkan sidebar"} keys={["["]} />}>
-      <IconButton aria-label={collapsed ? "Buka sidebar" : "Ciutkan sidebar"} aria-keyshortcuts="[" onClick={onToggle}>
+      <IconButton aria-label={collapsed ? "Buka sidebar" : "Ciutkan sidebar"} aria-keyshortcuts="[" onClick={onToggle} className={RAIL_BUTTON}>
         <SidebarSimpleIcon />
       </IconButton>
     </Tip>
@@ -248,9 +251,9 @@ function Sidebar({
           aria-label="Cari atau lompat"
           aria-keyshortcuts="Meta+K Control+K"
           onClick={onSearch}
-          className="flex h-8 cursor-default items-center gap-2 rounded-lg bg-base px-2.5 text-sm text-subtle shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] outline-none hover:text-subtle focus-visible:outline-2 focus-visible:outline-brand"
+          className="flex h-9 cursor-default items-center gap-3 rounded-lg bg-base px-3 text-base text-subtle shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] outline-none hover:text-subtle focus-visible:outline-2 focus-visible:outline-brand"
         >
-          <MagnifyingGlassIcon aria-hidden="true" className="size-4 shrink-0" />
+          <MagnifyingGlassIcon aria-hidden="true" className="size-[18px] shrink-0" />
           <span className="flex-1 text-left">Cari</span>
           <span aria-hidden="true" className="flex gap-0.5">
             <Kbd>{MOD}</Kbd>
@@ -260,22 +263,22 @@ function Sidebar({
       )}
       <nav aria-label="Menu" className={clsx("flex flex-col gap-1", collapsed && "items-center")}>
         {nav("number")}
-        {collapsed ? <span aria-hidden="true" className="my-2 h-px w-5 bg-line" /> : <span className="px-2.5 pt-4 pb-1 text-xs font-medium text-subtle">Pengaturan</span>}
+        {collapsed ? <span aria-hidden="true" className="my-2.5 h-px w-6 bg-line" /> : <span className="px-3 pt-5 pb-1.5 text-sm font-medium text-subtle">Pengaturan</span>}
         {nav("settings")}
       </nav>
       <div className={clsx("mt-auto flex items-center gap-1", collapsed && "flex-col")}>
         {collapsed ? (
           <Tip side="right" label="Tambah nomor">
-            <IconButton aria-label="Tambah nomor" onClick={onAdd}>
+            <IconButton aria-label="Tambah nomor" onClick={onAdd} className={RAIL_BUTTON}>
               <PlusIcon />
             </IconButton>
           </Tip>
         ) : (
           <BaseButton
             onClick={onAdd}
-            className="flex h-8 min-w-0 flex-1 cursor-default items-center gap-2 rounded-lg px-2.5 text-sm font-medium text-label outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
+            className="flex h-9 min-w-0 flex-1 cursor-default items-center gap-3 rounded-lg px-3 text-base font-medium text-label outline-none hover:bg-tint hover:text-text focus-visible:outline-2 focus-visible:outline-brand"
           >
-            <PlusIcon aria-hidden="true" className="size-4 shrink-0 text-subtle" />
+            <PlusIcon aria-hidden="true" className="size-[18px] shrink-0 text-subtle" />
             <span className="truncate">Tambah nomor</span>
           </BaseButton>
         )}
@@ -511,7 +514,7 @@ export function Shell({ accounts, current, route, children }: { accounts: Accoun
           onLayoutCommit={sidebarWidth.remember}
           className={clsx("min-h-0 min-w-0 flex-1", easing && "frame-easing")}
         >
-          <ResizablePanel id="shell-sidebar" defaultSize="248px" minSize="216px" maxSize="320px" collapsible collapsedSize="56px" className="min-w-0 overflow-hidden max-lg:hidden">
+          <ResizablePanel id="shell-sidebar" defaultSize="272px" minSize="240px" maxSize="340px" collapsible collapsedSize="60px" className="min-w-0 overflow-hidden max-lg:hidden">
             {(s) => (
               <aside aria-label="Sidebar" data-agent-hidden={!wide || undefined} className="h-full">
                 <Sidebar accounts={accounts} current={current} route={route} collapsed={wide && s.collapsed} onToggle={toggleSidebar} onSearch={() => setPalette(true)} onAdd={() => addNumber()} />
