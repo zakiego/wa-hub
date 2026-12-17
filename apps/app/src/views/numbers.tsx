@@ -17,7 +17,7 @@ import type { Account, AccountList } from "../lib/types.ts";
 import { healthOf } from "../lib/health.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { Dot, Empty } from "../ui/misc.tsx";
-import { Monogram, PageHeader, ShellContext } from "../ui/page.tsx";
+import { Monogram, PAGE_BODY, PageHeader, ShellContext } from "../ui/page.tsx";
 import { Tip } from "../ui/popups.tsx";
 
 function Row({ account, current, onLink, onRemove }: { account: Account; current: boolean; onLink: () => void; onRemove: () => void }) {
@@ -102,7 +102,7 @@ export function NumbersView({ account }: { account: Account }) {
         </Button>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
+        <div className={PAGE_BODY}>
           {list.length === 0 ? (
             <Empty icon={<DeviceMobileIcon />} action={<Button variant="primary" onClick={() => addNumber()}>Tambah nomor</Button>}>
               Belum ada nomor

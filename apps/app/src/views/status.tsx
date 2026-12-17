@@ -7,7 +7,7 @@ import { bytes, compact, num, stamp, waNumber, zoneLabel } from "../lib/format.t
 import type { Account, Status } from "../lib/types.ts";
 import { Button } from "../ui/button.tsx";
 import { Empty, Skeleton } from "../ui/misc.tsx";
-import { PageHeader } from "../ui/page.tsx";
+import { PAGE_BODY, PageHeader } from "../ui/page.tsx";
 import { statusPath } from "../lib/paths.ts";
 import { Relink } from "../components/relink.tsx";
 
@@ -86,7 +86,7 @@ const TONE = {
   wait: { tile: "bg-warn-tint text-warn", text: "text-label" },
 } as const;
 
-const PAGE = "mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8";
+const PAGE = PAGE_BODY;
 
 export function StatusView({ account }: { account: Account }) {
   const res = useResource<Status>(statusPath(account.id), { poll: 30_000 });

@@ -14,7 +14,7 @@ import { href, linkClick, navigate } from "../lib/router.ts";
 import type { Account, DaySeries, Stats } from "../lib/types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { Empty, Skeleton } from "../ui/misc.tsx";
-import { PageHeader } from "../ui/page.tsx";
+import { PAGE_BODY, PageHeader } from "../ui/page.tsx";
 
 const MESSAGES: Series[] = [
   { key: "in", label: "Masuk", color: "var(--chart-in)" },
@@ -244,7 +244,7 @@ export function StatsView({ account, params }: { account: Account; params: URLSe
 
       {!wideHeader && <div className="shrink-0 border-b border-hairline px-4 py-3">{range}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
+        <div className={PAGE_BODY}>
           {res.error && !stats && (
             <Empty icon={<WarningCircleIcon />} action={<Button onClick={() => res.reload()}>Coba lagi</Button>}>
               {res.error.message}
