@@ -28,7 +28,7 @@ import { compact, stamp } from "../lib/format.ts";
 import { href, navigate } from "../lib/router.ts";
 import type { Account, AccountList, ApiKey, Connection, Connections } from "../lib/types.ts";
 import { CopyButton } from "../ui/copy.tsx";
-import { PageHeader } from "../ui/page.tsx";
+import { PAGE_BODY, PageHeader } from "../ui/page.tsx";
 
 export const CONNECTIONS = "/connections";
 
@@ -46,17 +46,15 @@ const SECTIONS: Array<{
 /** One section: a card with its title, one short line and the primary action on top, its rows inside. */
 function Section({ title, line, action, children }: { title: string; line?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="w-full max-w-[760px] px-4 py-6 md:px-8 md:py-8">
-      <Card className="gap-0 py-0">
-        <CardHeader className="gap-0.5 px-5 pt-5 pb-4">
-          <CardTitle className={clsx(action && line && "max-sm:row-span-2 max-sm:self-center")}>{title}</CardTitle>
-          {/* Beside an action on a phone the line has no room; the title and the button say enough. */}
-          {line && <CardDescription className={clsx("text-sm text-subtle", action && "max-sm:hidden")}>{line}</CardDescription>}
-          {action && <CardAction className="self-center">{action}</CardAction>}
-        </CardHeader>
-        {children}
-      </Card>
-    </div>
+    <Card className="gap-0 py-0">
+      <CardHeader className="gap-0.5 px-5 pt-5 pb-4">
+        <CardTitle className={clsx(action && line && "max-sm:row-span-2 max-sm:self-center")}>{title}</CardTitle>
+        {/* Beside an action on a phone the line has no room; the title and the button say enough. */}
+        {line && <CardDescription className={clsx("text-sm text-subtle", action && "max-sm:hidden")}>{line}</CardDescription>}
+        {action && <CardAction className="self-center">{action}</CardAction>}
+      </CardHeader>
+      {children}
+    </Card>
   );
 }
 
@@ -466,16 +464,14 @@ export function ConnectionsView({ account, params }: { account: Account; params:
             {res.error.status === 503 ? "Koneksi belum diaktifkan di server ini" : res.error.message}
           </None>
         ) : (
-          <div aria-busy="true" aria-label="Memuat koneksi" className="flex min-h-0 flex-1 max-md:flex-col">
-            <div className="flex shrink-0 flex-col gap-1 p-3 max-md:px-4 max-md:pt-4 max-md:pb-0 md:w-[220px]">
+          <div aria-busy="true" aria-label="Memuat koneksi" className={clsx(PAGE_BODY, "md:flex-row md:gap-8")}>
+            <div className="flex shrink-0 flex-col gap-1 md:w-[200px]">
               <Skeleton className="h-9 w-full rounded-full md:hidden" />
               {[0, 1].map((i) => (
-                <Skeleton key={i} className="h-8 w-full rounded-lg max-md:hidden" />
+                <Skeleton key={i} className="h-9 w-full rounded-lg max-md:hidden" />
               ))}
             </div>
-            <div className="flex w-full max-w-[760px] flex-col gap-4 px-4 py-6 md:px-8 md:py-8">
-              <Skeleton className="h-44 w-full rounded-2xl" />
-            </div>
+            <Skeleton className="h-44 min-w-0 flex-1 rounded-2xl" />
           </div>
         )}
       </>
@@ -493,88 +489,90 @@ export function ConnectionsView({ account, params }: { account: Account; params:
   return (
     <>
       <PageHeader title="Koneksi" icon={<PlugsConnectedIcon />} />
-      <Tabs
-        value={tab}
-        onValueChange={(v) =>
-          v &&
-          navigate(
-            href(account.id, "connections", {
-              tab: v === shown[0]?.id ? null : (v as string),
-            }),
-            { replace: true },
-          )
-        }
-        orientation="vertical"
-        className="min-h-0 flex-1 gap-0 max-md:flex-col"
-      >
-        <TabsList
-          aria-label="Bagian koneksi"
-          className={clsx(
-            "shrink-0",
-            // Phones: a pill segmented control across the top.
-            "max-md:mx-4 max-md:mt-4 max-md:h-9! max-md:w-[calc(100%-2rem)] max-md:flex-row! max-md:rounded-full max-md:bg-tint max-md:p-[3px] max-md:shadow-[inset_0_0_0_1px_var(--hairline)]",
-            // Wider: the section sidebar, 32px rows, the active one a raised chip.
-            "md:w-[220px] md:items-stretch md:justify-start md:gap-0.5 md:rounded-none md:bg-transparent md:p-3",
-          )}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <Tabs
+          value={tab}
+          onValueChange={(v) =>
+            v &&
+            navigate(
+              href(account.id, "connections", {
+                tab: v === shown[0]?.id ? null : (v as string),
+              }),
+              { replace: true },
+            )
+          }
+          orientation="vertical"
+          className={clsx(PAGE_BODY, "gap-4 md:flex-row md:items-start md:gap-8")}
         >
-          {shown.map(({ id, label, Icon }) => (
-            <TabsTrigger
-              key={id}
-              value={id}
-              className={clsx(
-                "gap-2 text-label! transition-[background-color,box-shadow,color] duration-150 ease-out after:hidden! hover:text-text! focus-visible:ring-0! focus-visible:outline-2! focus-visible:outline-brand! data-[selected]:border-transparent! data-[selected]:bg-surface! data-[selected]:text-strong! data-[selected]:shadow-[0_0_0_1px_var(--line),var(--shadow-xs)]! motion-reduce:transition-none",
-                "max-md:h-full! max-md:rounded-full! max-md:px-3",
-                "md:h-8! md:flex-none md:justify-start md:rounded-lg! md:px-2.5! md:hover:bg-tint! md:data-[selected]:hover:bg-surface!",
-              )}
-            >
-              <span className="max-md:hidden">
-                <Icon weight={tab === id ? "fill" : "regular"} />
-              </span>
-              <span className="min-w-0 truncate md:flex-1 md:text-left">{label}</span>
-              {counts[id] > 0 && <span className="text-xs font-normal text-subtle tabular-nums">{compact(counts[id])}</span>}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-          {d.mcpUrl != null && (
-            <TabsContent value="apps">
-              <Section title="Aplikasi" line="Hubungkan Claude atau klien MCP lain lewat URL ini">
-                <div className="px-5 pb-5">
-                  <CopyField id="mcp-url" label="URL MCP" value={d.mcpUrl} copyLabel="Salin URL MCP" done="URL tersalin" />
-                </div>
-                {d.connections.length === 0 ? (
-                  <None icon={<PlugsIcon />}>Belum ada aplikasi terhubung</None>
-                ) : (
-                  <Rows label="Aplikasi terhubung">
-                    {d.connections.map((c) => (
-                      <AppRow key={c.id} c={c} labels={labels} tz={tz} now={now} act={act} />
-                    ))}
-                  </Rows>
+          <TabsList
+            aria-label="Bagian koneksi"
+            className={clsx(
+              "shrink-0",
+              // Phones: a pill segmented control across the top.
+              "max-md:h-9! max-md:w-full max-md:flex-row! max-md:rounded-full max-md:bg-tint max-md:p-[3px] max-md:shadow-[inset_0_0_0_1px_var(--hairline)]",
+              // Wider: the section list on the left of the page column, rows the size of the main sidebar's, the active one a raised chip.
+              "md:sticky md:top-0 md:w-[200px] md:items-stretch md:justify-start md:gap-1 md:rounded-none md:bg-transparent md:p-0",
+            )}
+          >
+            {shown.map(({ id, label, Icon }) => (
+              <TabsTrigger
+                key={id}
+                value={id}
+                className={clsx(
+                  "gap-2 text-label! transition-[background-color,box-shadow,color] duration-150 ease-out after:hidden! hover:text-text! focus-visible:ring-0! focus-visible:outline-2! focus-visible:outline-brand! data-[selected]:border-transparent! data-[selected]:bg-surface! data-[selected]:text-strong! data-[selected]:shadow-[0_0_0_1px_var(--line),var(--shadow-xs)]! motion-reduce:transition-none",
+                  "max-md:h-full! max-md:rounded-full! max-md:px-3",
+                  "md:h-9! md:flex-none md:justify-start md:gap-3 md:rounded-lg! md:px-3! md:text-base md:hover:bg-tint! md:data-[selected]:hover:bg-surface! md:[&_svg]:size-[18px]!",
                 )}
-              </Section>
-            </TabsContent>
-          )}
+              >
+                <span className="max-md:hidden">
+                  <Icon weight={tab === id ? "fill" : "regular"} />
+                </span>
+                <span className="min-w-0 truncate md:flex-1 md:text-left">{label}</span>
+                {counts[id] > 0 && <span className="text-xs font-normal text-subtle tabular-nums">{compact(counts[id])}</span>}
+              </TabsTrigger>
+            ))}
+          </TabsList>
 
-          {d.keys && (
-            <TabsContent value="keys">
-              <Section title="API key" line="Untuk skrip dan layanan yang memanggil REST" action={d.keys.length > 0 && <NewKey accounts={accounts} onDone={res.reload} primary />}>
-                {d.keys.length === 0 ? (
-                  <None icon={<KeyIcon />} action={<NewKey accounts={accounts} onDone={res.reload} primary />}>
-                    Belum ada key
-                  </None>
-                ) : (
-                  <Rows label="API key">
-                    {d.keys.map((k) => (
-                      <KeyRow key={k.id} k={k} labels={labels} tz={tz} now={now} act={act} />
-                    ))}
-                  </Rows>
-                )}
-              </Section>
-            </TabsContent>
-          )}
-        </div>
-      </Tabs>
+          <div className="min-w-0 flex-1">
+            {d.mcpUrl != null && (
+              <TabsContent value="apps">
+                <Section title="Aplikasi" line="Hubungkan Claude atau klien MCP lain lewat URL ini">
+                  <div className="px-5 pb-5">
+                    <CopyField id="mcp-url" label="URL MCP" value={d.mcpUrl} copyLabel="Salin URL MCP" done="URL tersalin" />
+                  </div>
+                  {d.connections.length === 0 ? (
+                    <None icon={<PlugsIcon />}>Belum ada aplikasi terhubung</None>
+                  ) : (
+                    <Rows label="Aplikasi terhubung">
+                      {d.connections.map((c) => (
+                        <AppRow key={c.id} c={c} labels={labels} tz={tz} now={now} act={act} />
+                      ))}
+                    </Rows>
+                  )}
+                </Section>
+              </TabsContent>
+            )}
+
+            {d.keys && (
+              <TabsContent value="keys">
+                <Section title="API key" line="Untuk skrip dan layanan yang memanggil REST" action={d.keys.length > 0 && <NewKey accounts={accounts} onDone={res.reload} primary />}>
+                  {d.keys.length === 0 ? (
+                    <None icon={<KeyIcon />} action={<NewKey accounts={accounts} onDone={res.reload} primary />}>
+                      Belum ada key
+                    </None>
+                  ) : (
+                    <Rows label="API key">
+                      {d.keys.map((k) => (
+                        <KeyRow key={k.id} k={k} labels={labels} tz={tz} now={now} act={act} />
+                      ))}
+                    </Rows>
+                  )}
+                </Section>
+              </TabsContent>
+            )}
+          </div>
+        </Tabs>
+      </div>
     </>
   );
 }

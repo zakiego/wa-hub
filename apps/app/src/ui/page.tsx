@@ -47,6 +47,9 @@ export function PageHeader({ title, icon, children, className }: { title: ReactN
   );
 }
 
+/** Every page's content column: one width and one position, so the first card never jumps between pages. */
+export const PAGE_BODY = "mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8";
+
 export function Kbd({ children }: { children: ReactNode }) {
   return (
     <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] px-1 font-sans text-2xs font-medium text-subtle shadow-[0_0_0_1px_var(--line)]">
