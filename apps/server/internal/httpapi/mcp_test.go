@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -116,6 +117,21 @@ func callTool(t *testing.T, s *mcp.ClientSession, name string, args map[string]a
 		t.Fatalf("%s: %v", name, err)
 	}
 	return r
+}
+
+// int64Of reads a number out of structured content. go-sdk 1.9 decodes
+// numbers as json.Number so large ids keep their precision.
+func int64Of(t *testing.T, v any) int64 {
+	t.Helper()
+	n, ok := v.(json.Number)
+	if !ok {
+		t.Fatalf("not a number: %#v", v)
+	}
+	i, err := n.Int64()
+	if err != nil {
+		t.Fatalf("not an integer: %v", err)
+	}
+	return i
 }
 
 func textOf(r *mcp.CallToolResult) string {
@@ -244,7 +260,7 @@ func TestMCPListsReadsAndSearches(t *testing.T) {
 	if fmt.Sprint(first["id"]) != chatID || first["awaitingSince"] == nil || first["kind"] != "dm" || first["preview"] == "" {
 		t.Fatalf("%#v", first)
 	}
-	later := callTool(t, s, "list_chats", map[string]any{"account": "vorneo", "since": int64(first["awaitingSince"].(float64)) + 1})
+	later := callTool(t, s, "list_chats", map[string]any{"account": "vorneo", "since": int64Of(t, first["awaitingSince"]) + 1})
 	if left, _ := later.StructuredContent.(map[string]any)["chats"].([]any); len(left) >= len(chats) {
 		t.Fatalf("since keeps only later waits: %d of %d", len(left), len(chats))
 	}

@@ -99,6 +99,8 @@ test("an added number can be removed from the Nomor page after a confirm", async
   await screen.findByRole("list", { name: "Daftar nomor" });
   expect(screen.queryByRole("button", { name: "Hapus Vorneo" })).toBeNull();
   await act({ ref: "Hapus Toko", action: "press" });
-  await act({ ref: "Hapus Toko?", action: "press", args: ["Hapus nomor"] });
+  // The row's "Hapus Toko" button and the "Hapus Toko?" dialog match the same words, so press the dialog by its ref.
+  const confirm = await waitFor(() => agent.snapshot().find((e) => e.label === "Hapus Toko?")!.ref);
+  await act({ ref: confirm, action: "press", args: ["Hapus nomor"] });
   await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/accounts/toko")).toBe(true));
 });
