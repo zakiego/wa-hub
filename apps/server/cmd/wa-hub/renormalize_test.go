@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,7 +32,7 @@ func TestRenormalizeRefusesBadArguments(t *testing.T) {
 func TestRenormalizeAFile(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "accounts.json"), []byte(`{"accounts":[{"id":"vorneo"}]}`), 0o644)
+	writeHub(t, dir, `{"accounts":[{"id":"vorneo"}]}`)
 	path := filepath.Join(dir, "inbox.db")
 	d, err := db.Open(ctx, db.FileConfig(path), "vorneo", "vorneo")
 	if err != nil {

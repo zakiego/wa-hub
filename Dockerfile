@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # One Dockerfile, two images: `--target app` (REST, MCP and the dashboard) and
-# `--target ingest` (one WhatsApp socket per container, ADR 0003). Go builds are
+# `--target ingest` (one WhatsApp socket per process, ADR 0003 and 0012). Go builds are
 # reproducible with -trimpath and no build id or version stamp, so a change that
 # only touches the app gives a byte-identical ingest binary, an unchanged image
 # layer, and compose leaves the WhatsApp socket running (ADR 0007).
@@ -36,20 +36,19 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 FROM scratch AS app
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /out/wa-hub /wa-hub
-COPY accounts.json /accounts.json
 COPY --from=web /src/apps/app/dist /web
 COPY --from=build --chown=65532:65532 /out/data /data
-ENV WA_HUB_ACCOUNTS=/accounts.json WA_HUB_WEB_DIR=/web DATA_DIR=/data PORT=3000 HOST=0.0.0.0
+ENV WA_HUB_WEB_DIR=/web DATA_DIR=/data PORT=3000 HOST=0.0.0.0
 USER 65532:65532
 EXPOSE 3000
 ENTRYPOINT ["/wa-hub"]
 
-# One ingest per account, picked by ACCOUNT_ID. /data holds whatsmeow.db.
+# The supervisor and one child process per account in /data/hub.db. /data is the
+# app's volume: hub.db, and each account's whatsmeow.db under /data/<account>/.
 FROM scratch AS ingest
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /out/wa-hub-ingest /wa-hub-ingest
-COPY accounts.json /accounts.json
 COPY --from=build --chown=65532:65532 /out/data /data
-ENV WA_HUB_ACCOUNTS=/accounts.json DATA_DIR=/data
+ENV DATA_DIR=/data
 USER 65532:65532
 ENTRYPOINT ["/wa-hub-ingest"]

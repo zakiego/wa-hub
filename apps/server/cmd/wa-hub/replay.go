@@ -35,7 +35,7 @@ func runReplay(ctx context.Context, args []string, getenv func(string) string, c
 		fmt.Fprintln(stderr, "refusing to replay into main, where the ingest process writes: use a fresh branch")
 		return 1
 	}
-	reg, err := accounts.Load(getenv, cwd)
+	reg, err := loadRegistry(ctx, getenv, cwd)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -93,10 +93,10 @@ func replayConfig(spec string, getenv func(string) string, a accounts.Account) (
 	if getenv("LUMBUNG_URL") == "" {
 		return db.Config{}, fmt.Errorf("%s needs LUMBUNG_URL", spec)
 	}
-	// An added account has no Lumbung database (ADR 0010): ConfigFor would
-	// hand back its live file for any branch.
-	if a.Added {
-		return db.Config{}, fmt.Errorf("%s: account %s was added from the dashboard and has no Lumbung database; replay between file paths", spec, a.ID)
+	// An account kept in local files has no Lumbung database (ADR 0010):
+	// ConfigFor would hand back its live file for any branch.
+	if !a.Lumbung {
+		return db.Config{}, fmt.Errorf("%s: account %s is kept in local files and has no Lumbung database; replay between file paths", spec, a.ID)
 	}
 	// ConfigFor reads "" as main.
 	if branch == "" {

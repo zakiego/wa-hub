@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -13,14 +14,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/zakiego/wa-hub/internal/accounts"
+	"github.com/zakiego/wa-hub/internal/hubdb"
 )
 
-// The supervisor (ADR 0010) runs the sockets of the accounts added from the
-// dashboard: ACCOUNT_ID=added. It reads the added-accounts file every
-// ReloadEvery and keeps one child process per account in it, each this same
-// binary with ACCOUNT_ID set to the account. One socket per process still
-// holds (ADR 0003): a crash or a park stays with its own child.
+// The supervisor (ADR 0010, 0012) runs every account's socket: it is what
+// wa-hub-ingest does with no ACCOUNT_ID. It reads the accounts in hub.db every
+// ReloadEvery and keeps one child process per account, each this same binary
+// with ACCOUNT_ID set to the account. One socket per process still holds
+// (ADR 0003): a crash or a park stays with its own child. A child whose
+// account changed (its label, policy or storage) starts again, since a child
+// reads its account once, at start.
 const (
 	ReloadEvery = 5 * time.Second
 	// StopGrace is how long a child gets after SIGTERM before SIGKILL. It is
@@ -49,7 +52,10 @@ type childExit struct {
 }
 
 type child struct {
-	id       string
+	id string
+	// version is the account as the child was asked to run it. A new one
+	// restarts a running child.
+	version  string
 	p        proc // nil while not running
 	wanted   bool
 	started  time.Time
@@ -74,19 +80,39 @@ func newSupervisor(start starter, now func() time.Time, logf func(string, ...any
 	return &supervisor{start: start, now: now, logf: logf, grace: StopGrace, children: map[string]*child{}, exits: make(chan childExit, 64)}
 }
 
-// reconcile makes the wanted set the one the file holds: new accounts start,
-// removed ones get SIGTERM.
+// reconcile is reconcileVersions with every account at one version.
 func (s *supervisor) reconcile(ids []string) {
+	want := make(map[string]string, len(ids))
 	for _, id := range ids {
+		want[id] = ""
+	}
+	s.reconcileVersions(want)
+}
+
+// reconcileVersions makes the wanted set want, account id to version: new
+// accounts start, changed ones start again, removed ones get SIGTERM.
+func (s *supervisor) reconcileVersions(want map[string]string) {
+	for id, version := range want {
 		c := s.children[id]
 		if c == nil {
-			s.children[id] = &child{id: id, wanted: true, retryAt: s.now()}
+			s.children[id] = &child{id: id, version: version, wanted: true, retryAt: s.now()}
 			continue
 		}
 		c.wanted = true
+		if c.version == version {
+			continue
+		}
+		c.version = version
+		if c.p != nil && c.stopAt.IsZero() {
+			// exited starts it again at once, as for one removed and added
+			// back while it stopped.
+			s.logf("[supervisor] %s: changed; starting again", id)
+			c.stopAt = s.now()
+			c.p.Signal(syscall.SIGTERM)
+		}
 	}
 	for id, c := range s.children {
-		if slices.Contains(ids, id) {
+		if _, ok := want[id]; ok {
 			continue
 		}
 		c.wanted = false
@@ -155,7 +181,8 @@ func (s *supervisor) exited(id string, err error) {
 		return
 	}
 	if stopping {
-		// Removed and added back while it stopped: start the new one now.
+		// Changed, or removed and added back, while it stopped: start the
+		// new one now.
 		c.retryAt = s.now()
 		return
 	}
@@ -190,15 +217,15 @@ func (s *supervisor) ids() []string {
 
 // run keeps the children in line with load until ctx ends, then stops them
 // all: SIGTERM, then SIGKILL after the grace period.
-func (s *supervisor) run(ctx context.Context, load func() ([]string, error), reloadEvery, tickEvery time.Duration) {
+func (s *supervisor) run(ctx context.Context, load func() (map[string]string, error), reloadEvery, tickEvery time.Duration) {
 	reload := func() {
-		ids, err := load()
+		want, err := load()
 		if err != nil {
-			// Keep what runs: a bad file must not stop every socket.
+			// Keep what runs: a read that fails must not stop every socket.
 			s.logf("[supervisor] %v", err)
 			return
 		}
-		s.reconcile(ids)
+		s.reconcileVersions(want)
 	}
 	reload()
 	last := s.now()
@@ -237,17 +264,28 @@ func (s *supervisor) shutdown(tickEvery time.Duration) {
 	}
 }
 
-// supervise is ACCOUNT_ID=added.
+// supervise is wa-hub-ingest with no ACCOUNT_ID.
 func supervise(ctx context.Context, e env, dataDir string) int {
 	logf := func(f string, a ...any) { fmt.Fprintf(e.out, f+"\n", a...) }
-	file := accounts.NewAddedFile(accounts.AddedPath(e.getenv, e.cwd))
+	path := hubPath(dataDir)
+	hub, err := hubdb.Open(ctx, path, nowMs)
+	if err != nil {
+		logf("[supervisor] %v", err)
+		return 1
+	}
+	defer hub.Close()
 	exe, err := os.Executable()
 	if err != nil {
 		logf("[supervisor] %v", err)
 		return 1
 	}
-	logf("[supervisor] running the accounts in %s, one process each", file.Path())
+	logf("[supervisor] running the accounts in %s, one process each", path)
 	start := func(id string, exited func(error)) (proc, error) {
+		// Under go test the executable is the test binary, and a child of
+		// it would run every test again, supervisor included.
+		if strings.HasSuffix(exe, ".test") {
+			return nil, fmt.Errorf("not starting %s from a test binary", exe)
+		}
 		cmd := exec.Command(exe)
 		cmd.Dir = e.cwd
 		cmd.Env = childEnv(os.Environ(), id, dataDir)
@@ -263,24 +301,31 @@ func supervise(ctx context.Context, e env, dataDir string) int {
 		}()
 		return cmd.Process, nil
 	}
-	load := func() ([]string, error) {
-		list, err := file.Load()
+	load := func() (map[string]string, error) {
+		rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		list, err := hub.Accounts(rctx)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("accounts: %w", err)
 		}
-		ids := make([]string, len(list))
-		for i, a := range list {
-			ids[i] = a.ID
+		want := make(map[string]string, len(list))
+		for _, a := range list {
+			b, err := json.Marshal(a)
+			if err != nil {
+				return nil, err
+			}
+			want[a.ID] = string(b)
 		}
-		return ids, nil
+		return want, nil
 	}
 	newSupervisor(start, time.Now, logf).run(ctx, load, ReloadEvery, time.Second)
 	return 0
 }
 
 // childEnv is env for one child: ACCOUNT_ID is the account, DATA_DIR the
-// supervisor's, so the child's archive is the file the app opens. A pair
-// number set on the supervisor is for no child in particular, so it goes.
+// supervisor's, so the child's archive and hub.db are the files the app
+// opens. A pair number set on the supervisor is for no child in particular,
+// so it goes.
 func childEnv(env []string, id, dataDir string) []string {
 	out := make([]string, 0, len(env)+2)
 	for _, kv := range env {

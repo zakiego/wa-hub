@@ -36,13 +36,14 @@ func (s *syncBuf) String() string {
 // stops cleanly when its context ends.
 func TestServeEndToEnd(t *testing.T) {
 	dir := t.TempDir()
-	reg := filepath.Join(dir, "accounts.json")
-	os.WriteFile(reg, []byte(`{"accounts":[{"id":"vorneo","label":"Vorneo","database":"vorneo-wa","bucket":"vorneo-wa-media"}]}`), 0o600)
+	os.MkdirAll(filepath.Join(dir, "data"), 0o700)
+	writeHub(t, filepath.Join(dir, "data"), `{"accounts":[{"id":"vorneo","label":"Vorneo","database":"vorneo-wa","bucket":"vorneo-wa-media"}]}`)
+	// An account made from the dashboard before hub.db held them moves in.
+	os.WriteFile(filepath.Join(dir, "data", "accounts.added.json"), []byte(`{"accounts":[{"id":"shop","label":"Shop"}]}`), 0o600)
 	web := filepath.Join(dir, "dist")
 	os.MkdirAll(web, 0o700)
 	os.WriteFile(filepath.Join(web, "index.html"), []byte(`<div id="root"></div>`), 0o600)
 	env := map[string]string{
-		"WA_HUB_ACCOUNTS":     reg,
 		"DATA_DIR":            filepath.Join(dir, "data"),
 		"WA_HUB_TOKENS":       filepath.Join(dir, "tokens.json"),
 		"WA_HUB_DEV_IDENTITY": "dev@example.com",
@@ -110,10 +111,15 @@ func TestServeEndToEnd(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("serve did not stop")
 	}
+	if _, err := os.Stat(filepath.Join(dir, "data", "accounts.added.json.imported")); err != nil {
+		t.Errorf("added file not renamed: %v", err)
+	}
 	logs := out.String()
 	for _, want := range []string{
 		"[app] listening on 127.0.0.1:",
 		"[app] vorneo: database " + filepath.Join(dir, "data", "vorneo", "inbox.db") + "; media local " + filepath.Join(dir, "data", "vorneo", "media-store"),
+		"[app] shop: database " + filepath.Join(dir, "data", "shop", "inbox.db"),
+		"[app] shop: moved from " + filepath.Join(dir, "data", "accounts.added.json") + " into hub.db",
 		"[app] tokens: none; access: dev identity",
 		"[app] dashboard: " + web,
 		"[api] GET /app/api/accounts 200 access=dev@example.com",

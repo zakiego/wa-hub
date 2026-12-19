@@ -1,25 +1,21 @@
-// Command wa-hub-ingest is one ingest container: one whatsmeow socket on one
-// account's number (ADR 0003), writing into that account's Lumbung database
-// and bucket (ADR 0002). It reads everything and sends only the texts the
-// app queued for it, on accounts whose policy allows sending (ADR 0009).
-// Port of src/ingest/main.ts.
+// Command wa-hub-ingest is the ingest container. With no ACCOUNT_ID it is the
+// supervisor (supervisor.go, ADR 0012): one child process per account in
+// hub.db. With ACCOUNT_ID it is one such child: one whatsmeow socket on one
+// account's number (ADR 0003), writing into that account's archive (a
+// Lumbung database and bucket, ADR 0002, or files under DATA_DIR/<id>/). It
+// reads everything and sends only the texts the app queued for it, on
+// accounts whose policy allows sending (ADR 0009).
 //
 // Env:
 //
-//	ACCOUNT_ID          required: which account this process holds, from accounts.json
-//	                    or the added-accounts file. "added" runs the supervisor
-//	                    instead (supervisor.go, ADR 0010): one child process per
-//	                    account added from the dashboard
-//	WA_HUB_ACCOUNTS     the registry file, default ./accounts.json
-//	WA_HUB_ADDED_ACCOUNTS
-//	                    the accounts added from the dashboard, default
-//	                    DATA_DIR/accounts.added.json
-//	LUMBUNG_URL         the engine's base URL. Unset: a local file
-//	                    (DATA_DIR/<account>/inbox.db) and local media, for dev.
+//	ACCOUNT_ID          the account this process holds, from hub.db. Unset runs
+//	                    the supervisor, which sets it for each child
+//	LUMBUNG_URL         the engine's base URL, for the accounts kept in Lumbung.
+//	                    Unset: every archive is a local file (DATA_DIR/<account>/inbox.db)
+//	                    with local media, as in dev
 //	LUMBUNG_TOKEN_<ID>  else the Docker secret /run/secrets/lumbung-token-<id>
-//	DATA_DIR            default /data; holds whatsmeow.db (the pairing) either way. An
-//	                    added account keeps its own at DATA_DIR/<id>/whatsmeow.db,
-//	                    beside its archive, since its children share one DATA_DIR
+//	DATA_DIR            default /data. Holds hub.db, the app's database, and each
+//	                    account's pairing at DATA_DIR/<id>/whatsmeow.db
 //	WA_PAIR_NUMBER      digits, only needed to pair from the shell. The dashboard's
 //	                    Status page pairs a parked account without it (internal/pairing).
 //	WA_PAIR_POLL        "off" stops looking for pair requests from the dashboard
@@ -47,6 +43,7 @@ import (
 	"github.com/zakiego/wa-hub/internal/accounts"
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/event"
+	"github.com/zakiego/wa-hub/internal/hubdb"
 	"github.com/zakiego/wa-hub/internal/ingest"
 	"github.com/zakiego/wa-hub/internal/ingest/wasocket"
 	"github.com/zakiego/wa-hub/internal/objects"
@@ -105,16 +102,12 @@ func run(ctx context.Context, e env) int {
 	if dataDir == "" {
 		dataDir = "/data"
 	}
-	if getenv("ACCOUNT_ID") == accounts.SupervisorID {
+	id := getenv("ACCOUNT_ID")
+	if id == "" {
 		return supervise(ctx, e, dataDir)
 	}
 
-	reg, err := accounts.Load(getenv, e.cwd)
-	if err != nil {
-		logf("[ingest] %v", err)
-		return 1
-	}
-	account, err := reg.Require(getenv("ACCOUNT_ID"))
+	account, err := loadAccount(ctx, dataDir, id)
 	if err != nil {
 		logf("[ingest] %v", err)
 		return 1
@@ -134,16 +127,12 @@ func run(ctx context.Context, e env) int {
 
 	newSocket := e.newSocket
 	if newSocket == nil {
-		deviceDir := dataDir
-		if account.Added {
-			// Children of the supervisor share one DATA_DIR, so each keeps
-			// its pairing beside its archive. Accounts from accounts.json
-			// keep DATA_DIR/whatsmeow.db in their own volume, as before.
-			deviceDir = filepath.Join(dataDir, account.ID)
-			if err := os.MkdirAll(deviceDir, 0o755); err != nil {
-				logf("[ingest] %v", err)
-				return 1
-			}
+		// Children of the supervisor share one DATA_DIR, so each keeps its
+		// pairing in its own folder, beside its archive when that is local.
+		deviceDir := filepath.Join(dataDir, account.ID)
+		if err := os.MkdirAll(deviceDir, 0o755); err != nil {
+			logf("[ingest] %v", err)
+			return 1
 		}
 		c, err := wasocket.Open(ctx, deviceDir, getenv("LOG_LEVEL"), nowMs)
 		if err != nil {
@@ -303,6 +292,24 @@ func run(ctx context.Context, e env) int {
 			return 0
 		}
 	}
+}
+
+// hubPath is the app's database, which holds the accounts (ADR 0012).
+func hubPath(dataDir string) string { return filepath.Join(dataDir, "hub.db") }
+
+// loadAccount reads account id from hub.db once. A child that should run a
+// changed account is started again by the supervisor.
+func loadAccount(ctx context.Context, dataDir, id string) (accounts.Account, error) {
+	hub, err := hubdb.Open(ctx, hubPath(dataDir), nowMs)
+	if err != nil {
+		return accounts.Account{}, err
+	}
+	defer hub.Close()
+	reg, err := hub.Registry(ctx)
+	if err != nil {
+		return accounts.Account{}, err
+	}
+	return reg.Require(id)
 }
 
 func onOff(on bool) string {

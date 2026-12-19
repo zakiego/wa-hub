@@ -2,8 +2,6 @@ package accounts
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"testing"
@@ -11,7 +9,7 @@ import (
 
 func mustRegistry(t *testing.T, js string) *Registry {
 	t.Helper()
-	r, err := ParseRegistry([]byte(js))
+	r, err := parseRegistry([]byte(js))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,10 +76,9 @@ func TestNoSharedDatabaseOrBucket(t *testing.T) {
 		{`{"accounts": [{"id": "a", "database": "x"}, {"id": "b", "database": "x"}]}`, `database x is used twice`},
 		{`{"accounts": [{"id": "a", "bucket": "x"}, {"id": "b", "bucket": "x"}]}`, `bucket x is used twice`},
 		{`{"accounts": [{"id": "a"}, {"id": "a"}]}`, `duplicate id a`},
-		{`{"accounts": [{"id": "added"}]}`, `reserved`},
 	}
 	for _, c := range cases {
-		_, err := ParseRegistry([]byte(c.js))
+		_, err := parseRegistry([]byte(c.js))
 		wantErr(t, err, c.pattern)
 	}
 }
@@ -131,42 +128,27 @@ func TestChecksPolicyValues(t *testing.T) {
 	}
 }
 
-// Node: "loads from WA_HUB_ACCOUNTS and fails loudly when the file is missing".
-func TestLoadFromVariableAndMissingFile(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "accts.json")
-	if err := os.WriteFile(file, []byte(`{"accounts": [{"id": "vorneo"}]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	vars := map[string]string{"WA_HUB_ACCOUNTS": file}
-	r, err := Load(func(k string) string { return vars[k] }, "/nowhere")
+func TestParseListReadsLumbung(t *testing.T) {
+	list, err := ParseList([]byte(`{"accounts": [{"id": "vorneo", "lumbung": true}, {"id": "shop"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := r.IDs(); !reflect.DeepEqual(got, []string{"vorneo"}) {
-		t.Errorf("IDs = %v", got)
+	if !list[0].Lumbung || list[1].Lumbung {
+		t.Fatalf("lumbung = %t, %t", list[0].Lumbung, list[1].Lumbung)
 	}
-	_, err = Load(func(string) string { return "" }, dir)
-	wantErr(t, err, `accounts\.json not found`)
+	_, err = ParseList([]byte(`{"accounts": [{"id": "vorneo", "lumbung": "yes"}]}`))
+	wantErr(t, err, `lumbung must be true or false`)
+	_, err = ParseList([]byte(`[]`))
+	wantErr(t, err, `expected \{ "accounts"`)
 }
 
-// Node: "ships an accounts.json that parses".
-func TestShippedAccountsJSONParses(t *testing.T) {
-	r, err := Load(func(string) string { return "" }, filepath.Join("..", "..", "..", ".."))
+// parseRegistry is ParseList then NewRegistry, as hub.db's Registry checks.
+func parseRegistry(b []byte) (*Registry, error) {
+	list, err := ParseList(b)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	v, err := r.Require("vorneo")
-	if v = mustAccount(t, v, err); v.Database != "vorneo-wa" || v.Bucket != "vorneo-wa" {
-		t.Errorf("vorneo database/bucket = %s/%s", v.Database, v.Bucket)
-	}
-	p, err := r.Require("personal")
-	p = mustAccount(t, p, err)
-	for _, a := range []Account{v, p} {
-		if a.Policy.Media != "on-demand" || !reflect.DeepEqual(a.Policy.Skip, []string{"video"}) {
-			t.Errorf("%s media = %s, skip = %v", a.ID, a.Policy.Media, a.Policy.Skip)
-		}
-	}
+	return NewRegistry(list)
 }
 
 func mustParse(t *testing.T, js string) Account {

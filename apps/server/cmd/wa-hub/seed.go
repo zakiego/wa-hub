@@ -23,8 +23,8 @@ func init() {
 const seedUsage = "usage: wa-hub seed [--account id] [--worst] [--force] [path]  (default path data/<account>/inbox.db, deleted first)"
 
 // runSeed is `wa-hub seed`: a demo inbox for the dashboard in development.
-// The account comes from accounts.json when it is listed there, else it gets
-// every default. It deletes the file it is pointed at, so a path outside the
+// The account comes from hub.db, and is added there with every default when
+// it is missing. It deletes the file it is pointed at, so a path outside the
 // working directory needs --force.
 func runSeed(ctx context.Context, args []string, getenv func(string) string, cwd string, now func() int64, stdout, stderr io.Writer) int {
 	id := "vorneo"
@@ -66,10 +66,34 @@ func runSeed(ctx context.Context, args []string, getenv func(string) string, cwd
 		return 1
 	}
 
-	account := accounts.Of(id, func(a *accounts.Account) { a.Label = strings.ToUpper(id[:1]) + id[1:] })
-	if reg, err := accounts.Load(getenv, cwd); err == nil {
-		if a, ok := reg.Get(id); ok {
-			account = a
+	// The account lives in hub.db (ADR 0012), DATA_DIR's or else data/'s,
+	// where `pnpm dev:server` reads it. A new one is added with every default.
+	if getenv("DATA_DIR") == "" {
+		getenv = func(k string) string {
+			if k == "DATA_DIR" {
+				return "data"
+			}
+			return ""
+		}
+	}
+	hub, err := openHub(ctx, getenv, cwd)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer hub.Close()
+	account, removed, err := hub.Account(ctx, id)
+	if err != nil || removed {
+		account = accounts.Of(id, func(a *accounts.Account) { a.Label = strings.ToUpper(id[:1]) + id[1:] })
+		if _, err := hub.ImportAccount(ctx, account); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if removed {
+			if err := hub.AddAccount(ctx, account); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
 		}
 	}
 	counts, err := seed.Run(ctx, seed.Options{Account: account, Path: path, Worst: worst, Now: now})

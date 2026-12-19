@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -66,16 +67,11 @@ func servePort(getenv func(string) string) int {
 }
 
 // runServe is the app container: REST, MCP and the dashboard over every
-// account in the registry, until ctx ends.
+// account in hub.db (ADR 0012), until ctx ends.
 //
 // Env:
 //
-//	WA_HUB_ACCOUNTS     the registry file, default ./accounts.json
-//	WA_HUB_ADDED_ACCOUNTS
-//	                    the accounts added from the dashboard (ADR 0010), default
-//	                    DATA_DIR/accounts.added.json. They always keep their archive
-//	                    and media under DATA_DIR/<id>/, even with LUMBUNG_URL set
-//	WA_HUB_TOKENS       the token file, else the Docker secret
+//	WA_HUB_TOKENS      the token file, else the Docker secret
 //	                    /run/secrets/wa-hub-tokens; none means /v1 and /mcp answer 503
 //	ACCESS_TEAM_DOMAIN, ACCESS_AUD, ACCESS_EMAILS
 //	                    Cloudflare Access for /app/api; unset turns /app/api off
@@ -85,10 +81,11 @@ func servePort(getenv func(string) string) int {
 //	WA_HUB_WEB_DIR      the built dashboard (apps/app/dist); served at /app when it holds index.html
 //	PORT                default 3000
 //	HOST                default 0.0.0.0
-//	LUMBUNG_URL         the engine's base URL. Unset: local files under DATA_DIR/<account>/.
+//	LUMBUNG_URL         the engine's base URL, for the accounts kept in Lumbung.
+//	                    Unset: every archive is local files under DATA_DIR/<account>/.
 //	LUMBUNG_TOKEN_<ID>  per account, else the Docker secret /run/secrets/lumbung-token-<id>
-//	DATA_DIR            default /data. Holds oauth.db and hub.db (API keys), and the
-//	                    archives without LUMBUNG_URL
+//	DATA_DIR            default /data. Holds hub.db (the accounts and API keys),
+//	                    oauth.db, and the archives kept in local files
 //	WA_HUB_PUBLIC_URL   the origin MCP clients reach, like https://wa-hub.zakiego.com,
 //	                    for OAuth's metadata. Unset: taken from each request
 //	WA_HUB_OAUTH        off turns OAuth for /mcp off. It is on whenever Access
@@ -98,7 +95,19 @@ func runServe(ctx context.Context, env serveEnv) int {
 	logger := log.New(env.out, "", 0)
 	log.SetOutput(env.out)
 	log.SetFlags(0)
-	reg, err := accounts.Load(getenv, env.cwd)
+	dataDir := dataDir(getenv, env.cwd)
+	// The app's own database: the accounts (ADR 0012) and the API keys.
+	hub, err := hubdb.Open(ctx, filepath.Join(dataDir, "hub.db"), nowMs)
+	if err != nil {
+		logger.Printf("[app] %v", err)
+		return 1
+	}
+	defer hub.Close()
+	if err := importAddedFile(ctx, hub, dataDir, logger.Printf); err != nil {
+		logger.Printf("[app] %v", err)
+		return 1
+	}
+	list, err := hub.Accounts(ctx)
 	if err != nil {
 		logger.Printf("[app] %v", err)
 		return 1
@@ -112,19 +121,12 @@ func runServe(ctx context.Context, env serveEnv) int {
 		}
 		return httpapi.AccountCtx{Account: a, DB: d, Objects: objects.For(getenv, a)}, nil
 	}
-	var ctxs []httpapi.AccountCtx
-	for _, a := range reg.Accounts() {
-		c, err := openAccount(ctx, a)
-		if err != nil {
-			logger.Printf("[app] %s: %v", a.ID, err)
-			for _, c := range ctxs {
-				c.DB.Close()
-			}
-			return 1
-		}
-		ctxs = append(ctxs, c)
+	set := httpapi.NewAccountSet(nil)
+	// An account whose archive doesn't open is left out and tried again by
+	// syncLoop, so one bad token never keeps the dashboard down.
+	if err := set.Sync(ctx, list, openAccount, 0); err != nil {
+		logger.Printf("[app] %v", err)
 	}
-	set := httpapi.NewAccountSet(ctxs)
 	defer func() {
 		for _, c := range set.List() {
 			c.DB.Close()
@@ -141,32 +143,12 @@ func runServe(ctx context.Context, env serveEnv) int {
 	}
 	var store *oauth.Store
 	if (acc != nil || dev != "") && getenv("WA_HUB_OAUTH") != "off" {
-		dir := getenv("DATA_DIR")
-		if dir == "" {
-			dir = "/data"
-		}
-		store, err = oauth.Open(ctx, filepath.Join(dir, "oauth.db"))
+		store, err = oauth.Open(ctx, filepath.Join(dataDir, "oauth.db"))
 		if err != nil {
 			logger.Printf("[app] %v", err)
 			return 1
 		}
 		defer store.Close()
-	}
-	dataDir := getenv("DATA_DIR")
-	if dataDir == "" {
-		dataDir = "/data"
-	}
-	added := accounts.NewAddedFile(accounts.AddedPath(getenv, env.cwd))
-	// The dashboard's own database. Without it the dashboard still reads and
-	// triages; API keys are off.
-	var hub *hubdb.Store
-	if acc != nil || dev != "" {
-		hub, err = hubdb.Open(ctx, filepath.Join(dataDir, "hub.db"), nowMs)
-		if err != nil {
-			logger.Printf("[app] %v", err)
-			return 1
-		}
-		defer hub.Close()
 	}
 	var web fs.FS
 	if dir := getenv("WA_HUB_WEB_DIR"); dir != "" {
@@ -187,10 +169,8 @@ func runServe(ctx context.Context, env serveEnv) int {
 		Now:         nowMs,
 		Log:         func(l string) { logger.Println(l) },
 	}
-	// Adding accounts writes the added file and keeps archives under DATA_DIR,
-	// so it is the dashboard's alone, like pairing.
+	// Managing accounts is the dashboard's alone, like pairing.
 	if acc != nil || dev != "" {
-		opts.Added = added
 		opts.OpenAccount = openAccount
 		opts.HasData = func(id string) bool {
 			_, err := os.Stat(filepath.Join(dataDir, id))
@@ -214,19 +194,14 @@ func runServe(ctx context.Context, env serveEnv) int {
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	addr := ln.Addr().(*net.TCPAddr)
 	logger.Printf("[app] listening on %s:%d", addr.IP, addr.Port)
+	ctxs := set.List()
 	for _, c := range ctxs {
-		from := ""
-		if c.Account.Added {
-			from = "; added from the dashboard"
-		}
-		logger.Printf("[app] %s: database %s; media %s%s", c.Account.ID, c.DB.Label(), c.Objects.Label(), from)
+		logger.Printf("[app] %s: database %s; media %s", c.Account.ID, c.DB.Label(), c.Objects.Label())
 	}
-	if len(ctxs) == 0 {
+	if len(list) == 0 {
 		logger.Printf("[app] no accounts yet: add one from the dashboard")
 	}
-	if opts.Added != nil {
-		logger.Printf("[app] added accounts: %s", added.Path())
-	}
+	logger.Printf("[app] accounts: %s", filepath.Join(dataDir, "hub.db"))
 	tokensSeen := "none"
 	if _, err := os.Stat(tokenFile); err == nil {
 		tokensSeen = tokenFile
@@ -262,6 +237,7 @@ func runServe(ctx context.Context, env serveEnv) int {
 	// A pair request no ingest took (stopped, or polling off) still has its
 	// number cleared once it runs out, whether or not anyone opens the page.
 	go sweepPairs(ctx, set, logger.Printf)
+	go syncLoop(ctx, hub, set, openAccount, logger.Printf)
 
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
@@ -277,6 +253,66 @@ func runServe(ctx context.Context, env serveEnv) int {
 		srv.Shutdown(shut)
 	}
 	return 0
+}
+
+// SyncEvery is how often the app reads the accounts in hub.db again, for the
+// changes made outside it (`wa-hub accounts import`) and the archives that
+// didn't open before. The dashboard's own changes apply at once.
+const SyncEvery = 5 * time.Second
+
+func syncLoop(ctx context.Context, hub *hubdb.Store, set *httpapi.AccountSet, open httpapi.OpenFunc, logf func(string, ...any)) {
+	t := time.NewTicker(SyncEvery)
+	defer t.Stop()
+	last := ""
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			list, err := hub.Accounts(ctx)
+			if err == nil {
+				err = set.Sync(ctx, list, open, 0)
+			}
+			// The same failure every 5 s is logged once.
+			msg := ""
+			if err != nil && ctx.Err() == nil {
+				msg = err.Error()
+			}
+			if msg != "" && msg != last {
+				logf("[app] accounts: %s", msg)
+			}
+			last = msg
+		}
+	}
+}
+
+// importAddedFile moves the accounts made from the dashboard before ADR 0012,
+// in DATA_DIR/accounts.added.json, into hub.db once, then renames the file
+// so it is never read again. They keep their archive in local files.
+func importAddedFile(ctx context.Context, hub *hubdb.Store, dataDir string, logf func(string, ...any)) error {
+	path := filepath.Join(dataDir, "accounts.added.json")
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	list, err := importList(b, true)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	for _, a := range list {
+		a.Lumbung = false
+		added, err := hub.ImportAccount(ctx, a)
+		if err != nil {
+			return err
+		}
+		if added {
+			logf("[app] %s: moved from %s into hub.db", a.ID, path)
+		}
+	}
+	return os.Rename(path, path+".imported")
 }
 
 func sweepPairs(ctx context.Context, set *httpapi.AccountSet, logf func(string, ...any)) {

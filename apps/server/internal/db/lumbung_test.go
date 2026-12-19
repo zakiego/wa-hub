@@ -440,8 +440,9 @@ func TestLumbungPace(t *testing.T) {
 // Node: "get their own Lumbung database, bucket and token" (test/isolation.test.ts),
 // the database half.
 func TestAccountsGetTheirOwnLumbungDatabaseAndToken(t *testing.T) {
-	vorneo := accounts.Of("vorneo", func(a *accounts.Account) { a.Database, a.Bucket = "vorneo-wa", "vorneo-wa" })
-	personal := accounts.Of("personal", func(a *accounts.Account) { a.Policy.Media = accounts.MediaOnDemand })
+	vorneo := accounts.Of("vorneo", func(a *accounts.Account) { a.Lumbung, a.Database, a.Bucket = true, "vorneo-wa", "vorneo-wa" })
+	personal := accounts.Of("personal", func(a *accounts.Account) { a.Lumbung, a.Policy.Media = true, accounts.MediaOnDemand })
+	local := accounts.Of("shop", nil)
 	vars := map[string]string{
 		"LUMBUNG_URL":            "http://lumbung:4805/",
 		TokenEnvName("vorneo"):   "lmb_v",
@@ -465,6 +466,10 @@ func TestAccountsGetTheirOwnLumbungDatabaseAndToken(t *testing.T) {
 	vars["LUMBUNG_MAX_RPS"] = "5"
 	if r := ConfigFor(getenv, vorneo, "").MaxRPS; r != 5 {
 		t.Errorf("MaxRPS = %v", r)
+	}
+	// An account kept in local files stays a file whatever LUMBUNG_URL says.
+	if c := ConfigFor(getenv, local, ""); c.Remote || c.URL != "file:/data/shop/inbox.db" {
+		t.Errorf("local config = %+v", c)
 	}
 	if TokenEnvName("my-shop") != "LUMBUNG_TOKEN_MY_SHOP" {
 		t.Error("TokenEnvName")

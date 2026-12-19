@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # zaki-selfhost's deploy.sh runs this after the pull and before the build, and stops
-# the deploy when it fails. For every account in accounts.json it takes a Lumbung
-# snapshot of the account's database (main branch), labelled pre-deploy-<UTC time>,
+# the deploy when it fails. For every account kept in Lumbung, as the running app's
+# hub.db lists them (ADR 0012), it takes a Lumbung snapshot of the account's database
+# (main branch), labelled pre-deploy-<UTC time>,
 # with that account's own token from ~/.secrets/wa-hub/. A new migration never runs
 # without one. Recover with `lumbung snapshot restore <id> --db <db> --into <branch>`
 # (docs/deploy.md, runbook 9).
@@ -23,11 +24,27 @@ KEEP=3
 
 command -v jq >/dev/null || { echo "pre-deploy: jq not found" >&2; exit 1; }
 
-# One line per account: id and database (default wa-<id>, as the registry says).
-accounts=$(jq -r '.accounts[] | "\(.id) \(.database // ("wa-" + .id))"' accounts.json)
-# Accounts added from the dashboard live in the app's volume, not Lumbung (ADR 0010),
-# so with none in accounts.json there is nothing to snapshot.
-[ -n "$accounts" ] || { echo "pre-deploy: no accounts in accounts.json, no snapshot to take"; exit 0; }
+# One line per account kept in Lumbung: id and database. The accounts live in hub.db
+# in the app's volume, so the running app lists them. This runs before the build, so
+# the app is still the last deploy.
+if [ -z "$(docker compose ps -q app 2>/dev/null)" ]; then
+  echo "pre-deploy: the app isn't running (a first deploy), no snapshot to take"
+  exit 0
+fi
+if ! accounts=$(docker compose exec -T app /wa-hub accounts list --lumbung 2>/dev/null); then
+  # The deploy before ADR 0012 had no `accounts` command; its image still holds the
+  # old /accounts.json. Remove this after the first deploy of ADR 0012.
+  old=$(mktemp -d)
+  if ! docker compose cp app:/accounts.json "$old/accounts.json" >/dev/null 2>&1; then
+    echo "pre-deploy: could not list the accounts from the running app" >&2
+    rm -rf "$old"
+    exit 1
+  fi
+  accounts=$(jq -r '.accounts[] | "\(.id) \(.database // ("wa-" + .id))"' "$old/accounts.json")
+  rm -rf "$old"
+fi
+# Accounts kept in local files live in the app's volume, not Lumbung (ADR 0010).
+[ -n "$accounts" ] || { echo "pre-deploy: no account is kept in Lumbung, no snapshot to take"; exit 0; }
 
 # The checkout's migration count: each migration opens with a line that is a lone tab
 # and "{" (internal/schema's TestMigrationLinesForPreDeploy keeps that true).

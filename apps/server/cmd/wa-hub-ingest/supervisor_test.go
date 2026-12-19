@@ -13,8 +13,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/zakiego/wa-hub/internal/accounts"
 )
 
 // fakeProc is a child that runs until the test ends it.
@@ -212,7 +210,7 @@ func TestSupervisorNeverRunsTwoOfOneAccount(t *testing.T) {
 func TestSupervisorRunStopsEveryChild(t *testing.T) {
 	s, f, _, _ := newTestSupervisor()
 	s.now = time.Now
-	load := func() ([]string, error) { return []string{"shop", "office"}, nil }
+	load := func() (map[string]string, error) { return map[string]string{"shop": "", "office": ""}, nil }
 	// Exit as soon as told, like a real child after SIGTERM.
 	s.start = func(id string, exited func(error)) (proc, error) {
 		p, err := f.start(id, exited)
@@ -260,12 +258,12 @@ func TestSupervisorKeepsChildrenOnABadFile(t *testing.T) {
 	s, f, _, lines := newTestSupervisor()
 	s.now = time.Now
 	calls := 0
-	load := func() ([]string, error) {
+	load := func() (map[string]string, error) {
 		calls++
 		if calls == 1 {
-			return []string{"shop"}, nil
+			return map[string]string{"shop": ""}, nil
 		}
-		return nil, errors.New("added accounts: bad json")
+		return nil, errors.New("accounts: bad json")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
@@ -285,8 +283,36 @@ func TestSupervisorKeepsChildrenOnABadFile(t *testing.T) {
 	}
 }
 
+// A changed account starts again; an unchanged one keeps running.
+func TestSupervisorRestartsAChangedAccount(t *testing.T) {
+	s, f, _, lines := newTestSupervisor()
+	s.reconcileVersions(map[string]string{"shop": "v1", "office": "v1"})
+	shop := f.last("shop")
+	s.reconcileVersions(map[string]string{"shop": "v2", "office": "v1"})
+	if len(shop.signals) != 1 || shop.signals[0] != syscall.SIGTERM {
+		t.Fatalf("shop got %v", shop.signals)
+	}
+	if p := f.last("office"); len(p.signals) != 0 {
+		t.Fatalf("office got %v", p.signals)
+	}
+	// Changed again while it stops: still one SIGTERM.
+	s.reconcileVersions(map[string]string{"shop": "v3", "office": "v1"})
+	if len(shop.signals) != 1 {
+		t.Fatalf("shop got %v", shop.signals)
+	}
+	shop.exited(nil)
+	s.drain()
+	s.tick()
+	if len(f.starts) != 3 || f.last("shop") == shop {
+		t.Fatalf("not started again: %v", f.starts)
+	}
+	if !slices.ContainsFunc(*lines, func(l string) bool { return strings.Contains(l, "shop: changed") }) {
+		t.Errorf("logs %v", *lines)
+	}
+}
+
 func TestChildEnv(t *testing.T) {
-	got := childEnv([]string{"PATH=/bin", "ACCOUNT_ID=added", "DATA_DIR=/old", "WA_PAIR_NUMBER=62800000001", "LOG_LEVEL=warn"}, "shop", "/data")
+	got := childEnv([]string{"PATH=/bin", "ACCOUNT_ID=old", "DATA_DIR=/old", "WA_PAIR_NUMBER=62800000001", "LOG_LEVEL=warn"}, "shop", "/data")
 	want := []string{"PATH=/bin", "LOG_LEVEL=warn", "ACCOUNT_ID=shop", "DATA_DIR=/data"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("childEnv = %v", got)
@@ -304,10 +330,10 @@ func TestPrefixWriter(t *testing.T) {
 	}
 }
 
-// ACCOUNT_ID=added runs the supervisor, even with no accounts.json around.
-func TestAddedRunsTheSupervisor(t *testing.T) {
+// No ACCOUNT_ID runs the supervisor over hub.db, made when it isn't there.
+func TestNoAccountRunsTheSupervisor(t *testing.T) {
 	dir := t.TempDir()
-	vars := map[string]string{"ACCOUNT_ID": accounts.SupervisorID, "DATA_DIR": dir, "WA_HUB_ACCOUNTS": filepath.Join(dir, "missing.json")}
+	vars := map[string]string{"DATA_DIR": dir}
 	var out syncBuf
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -315,7 +341,7 @@ func TestAddedRunsTheSupervisor(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
-	if !strings.Contains(out.String(), "[supervisor] running the accounts in "+filepath.Join(dir, "accounts.added.json")) {
+	if !strings.Contains(out.String(), "[supervisor] running the accounts in "+filepath.Join(dir, "hub.db")) {
 		t.Fatalf("out %s", out.String())
 	}
 }
