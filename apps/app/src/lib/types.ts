@@ -87,9 +87,23 @@ export type Account = {
   scopes: string[];
   health: Health;
   counts: Counts | null;
-  /** Added from the dashboard (not accounts.json): it can be removed there too. */
-  added?: boolean;
 };
+
+export type MediaKind = "image" | "video" | "audio" | "document" | "sticker";
+
+/** An account's whole policy, as /accounts/{id}/settings reads and changes it. Left-out fields are off or empty. */
+export type AccountPolicy = {
+  timezone: string;
+  businessHours: { open: number; close: number };
+  quietHours: { from: number; until: number };
+  media: "all" | "on-demand" | "none";
+  skip?: MediaKind[];
+  groups: boolean;
+  transcription: string | null;
+  send?: boolean;
+};
+
+export type AccountSettings = { id: string; label: string; policy: AccountPolicy };
 
 export type AccountList = { accounts: Account[]; now: number };
 export type ChatPage = { chats: Chat[]; nextCursor: string | null; counts: Counts; now: number };
