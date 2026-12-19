@@ -1,18 +1,14 @@
-// Package accounts is the account registry (ADR 0002, 0003, 0005): which
+// Package accounts is the account model (ADR 0002, 0005, 0012): which
 // WhatsApp accounts wa-hub holds, where each one's data lives, and how each
-// one behaves. It loads from accounts.json (or WA_HUB_ACCOUNTS), so adding an
-// account is config, not code.
+// one behaves. The accounts themselves are rows in hub.db (internal/hubdb);
+// this package parses, checks and fills in one account.
 //
-//	{ "accounts": [
-//	    { "id": "vorneo", "label": "Vorneo", "database": "vorneo-wa", "bucket": "vorneo-wa" },
-//	    { "id": "personal", "label": "Personal", "policy": { "media": "on-demand", "skip": ["video"] } }
-//	] }
+//	{ "id": "vorneo", "label": "Vorneo", "lumbung": true, "database": "vorneo-wa", "bucket": "vorneo-wa",
+//	  "policy": { "media": "on-demand", "skip": ["video"] } }
 //
 // Anything left out takes DefaultPolicy, which copies what vorneo's wa-inbox
-// did. Validation follows src/shared/accounts.ts, error texts included.
-//
-// Accounts added from the dashboard live in a second file of the same shape
-// (AddedFile, ADR 0010), merged after accounts.json.
+// did. ParseList reads the old accounts.json shape, { "accounts": [...] },
+// for `wa-hub accounts import`.
 package accounts
 
 import (
@@ -21,8 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -68,16 +62,17 @@ type Account struct {
 	// Lowercase letters, digits and dashes: it goes into object keys and URLs.
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	// Lumbung keeps the archive and media in the Lumbung database and bucket
+	// below when LUMBUNG_URL is set (ADR 0002). False keeps them in plain
+	// files under DATA_DIR/<id>/ whatever LUMBUNG_URL says, which is how an
+	// account made from the dashboard starts (ADR 0010): nobody made a
+	// Lumbung database or token for it.
+	Lumbung bool `json:"lumbung,omitempty"`
 	// The Lumbung database, default wa-<id>.
 	Database string `json:"database"`
 	// The Lumbung bucket, default wa-<id>.
 	Bucket string `json:"bucket"`
 	Policy Policy `json:"policy"`
-	// Added marks an account made from the dashboard (ADR 0010). It always
-	// keeps its archive and media under DATA_DIR/<id>/, even with LUMBUNG_URL
-	// set, and runs under the ingest supervisor. It comes from which file the
-	// account is in, never from the JSON.
-	Added bool `json:"-"`
 }
 
 const (
@@ -106,7 +101,7 @@ var (
 	transcriptionRe = regexp.MustCompile("^[a-z]{2,3}$")
 )
 
-// Registry is the loaded set of accounts, in file order.
+// Registry is a loaded set of accounts, in the order given.
 type Registry struct {
 	accounts []Account
 	byID     map[string]Account
@@ -120,9 +115,6 @@ func NewRegistry(accounts []Account) (*Registry, error) {
 	databases := map[string]bool{}
 	buckets := map[string]bool{}
 	for _, a := range accounts {
-		if a.ID == SupervisorID {
-			return nil, fmt.Errorf("accounts: id %s is reserved for the ingest supervisor", a.ID)
-		}
 		if _, ok := r.byID[a.ID]; ok {
 			return nil, fmt.Errorf("accounts: duplicate id %s", a.ID)
 		}
@@ -287,6 +279,10 @@ func parseValue(v any) (Account, error) {
 	if err != nil {
 		return Account{}, err
 	}
+	lumbung, err := boolField(r, "lumbung", at)
+	if err != nil {
+		return Account{}, err
+	}
 
 	label := id
 	if x, ok := field(r, "label"); ok {
@@ -296,6 +292,7 @@ func parseValue(v any) (Account, error) {
 	return Account{
 		ID:       id,
 		Label:    label,
+		Lumbung:  lumbung,
 		Database: database,
 		Bucket:   bucket,
 		Policy: Policy{
@@ -311,7 +308,7 @@ func parseValue(v any) (Account, error) {
 	}, nil
 }
 
-// boolField is an optional true or false under policy, false when absent.
+// boolField is an optional true or false in m, false when absent.
 func boolField(p map[string]any, name, at string) (bool, error) {
 	x, ok := field(p, name)
 	if !ok {
@@ -324,16 +321,8 @@ func boolField(p map[string]any, name, at string) (bool, error) {
 	return b, nil
 }
 
-// ParseRegistry reads { "accounts": [...] }.
-func ParseRegistry(b []byte) (*Registry, error) {
-	accounts, err := parseList(b)
-	if err != nil {
-		return nil, err
-	}
-	return NewRegistry(accounts)
-}
-
-func parseList(b []byte) ([]Account, error) {
+// ParseList reads the old registry file's shape, { "accounts": [...] }.
+func ParseList(b []byte) ([]Account, error) {
 	var root any
 	if err := json.Unmarshal(b, &root); err != nil {
 		return nil, fmt.Errorf("accounts: %w", err)
@@ -352,42 +341,6 @@ func parseList(b []byte) ([]Account, error) {
 		accounts = append(accounts, a)
 	}
 	return accounts, nil
-}
-
-// Load reads WA_HUB_ACCOUNTS, else ./accounts.json, resolved against cwd, then
-// the accounts added from the dashboard (AddedPath) after them. A missing
-// accounts.json is an error: no account is assumed. A missing added file is
-// no added accounts.
-func Load(getenv func(string) string, cwd string) (*Registry, error) {
-	file, err := loadFile(getenv, cwd)
-	if err != nil {
-		return nil, err
-	}
-	added, err := NewAddedFile(AddedPath(getenv, cwd)).Load()
-	if err != nil {
-		return nil, err
-	}
-	return NewRegistry(append(file, added...))
-}
-
-func loadFile(getenv func(string) string, cwd string) ([]Account, error) {
-	name := getenv("WA_HUB_ACCOUNTS")
-	if name == "" {
-		name = "accounts.json"
-	}
-	path := name
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(cwd, path)
-	}
-	path = filepath.Clean(path)
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("accounts: %s not found (set WA_HUB_ACCOUNTS)", path)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("accounts: %w", err)
-	}
-	return parseList(b)
 }
 
 // Of builds one account with every default, for tests and the demo. mut may

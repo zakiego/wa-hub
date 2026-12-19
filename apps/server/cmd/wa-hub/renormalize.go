@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/zakiego/wa-hub/internal/accounts"
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/store"
 )
@@ -46,7 +45,7 @@ func runRenormalize(ctx context.Context, args []string, getenv func(string) stri
 		fmt.Fprintln(stderr, renormalizeUsage)
 		return 1
 	}
-	reg, err := accounts.Load(getenv, cwd)
+	reg, err := loadRegistry(ctx, getenv, cwd)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

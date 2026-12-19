@@ -12,7 +12,7 @@ apps/site                 the landing page and the docs (Next.js static export w
 apps/edge                 Cloudflare Worker on wa-hub.zakiego.com: app paths go to the server, the rest to the site
 docs/                     the ADRs, deploy runbooks, the plan, the style docs, the site contract
 scripts/                  go.sh, repro.sh, pre-deploy.sh, worktree setup and cleanup, the style check, the release script
-accounts.json             the account registry; compose.yaml is generated from it
+compose.yaml               the two services, app and ingest, edited by hand
 ```
 
 `README.md` (Development) lists what each `apps/server/internal` package does.
@@ -27,9 +27,9 @@ wa-hub reads everything and writes one thing: a plain text a person asked it to 
 
 The ingest binary must come out byte-identical when only the app changes, so a deploy doesn't restart any WhatsApp socket. `bash scripts/repro.sh` builds both binaries twice with the Dockerfile's flags and compares them. Don't add a version stamp, build id or VCS info to the Go build.
 
-### accounts.json and compose.yaml move together
+### Accounts live in hub.db
 
-`compose.yaml` is generated. After changing `accounts.json`, run `pnpm compose` and commit both. `go test ./...` fails while `compose.yaml` is stale.
+Every account is a row in the `accounts` table of `DATA_DIR/hub.db` (ADR 0012). There is no account file. `compose.yaml` is edited by hand: an account kept in Lumbung needs its `lumbung-token-<id>` secret listed there on both `app` and `ingest`.
 
 ### Fixtures use made-up data
 
@@ -41,7 +41,7 @@ CI (`.github/workflows/ci.yml`) runs these on every push and pull request. Run t
 
 ```bash
 pnpm typecheck                  # tsc over every workspace package, then gofmt and go vet
-pnpm test                       # vitest, then go test ./... (contract goldens and compose.yaml included)
+pnpm test                       # vitest, then go test ./... (contract goldens included)
 pnpm build                      # the dashboard and the site, then go build ./...
 bash scripts/repro.sh           # both binaries build byte-identical twice
 bash scripts/check-style.sh     # writing rules
@@ -60,7 +60,7 @@ pnpm dev                        # the dashboard on http://127.0.0.1:5829/app/, p
 pnpm site:dev                   # the landing page and docs
 ```
 
-`pnpm cli <args>` builds `cmd/wa-hub` and runs it from the repo root, where `accounts.json` and `data/` live.
+`pnpm cli <args>` builds `cmd/wa-hub` and runs it from the repo root, where `data/` lives.
 
 The REST contract tests compare against goldens in `apps/server/internal/httpapi/testdata/contract`, recorded from the Node app this server replaced. A deliberate change to a response means updating the golden and saying why in the PR.
 

@@ -1,6 +1,9 @@
 // Package hubdb is the app's own small database, DATA_DIR/hub.db: what the
 // dashboard manages that belongs to no single account's archive (ADR 0009).
 //
+//   - The accounts (ADR 0012): which numbers wa-hub holds, where each one's
+//     archive lives, and its policy. The app serves them and the ingest
+//     supervisor, which shares the volume, runs a socket for each.
 //   - API keys minted in the dashboard. Same format and checks as the token
 //     file (internal/tokens), which keeps working beside it. A key is stored
 //     hashed and shown once.
@@ -62,7 +65,7 @@ func Open(ctx context.Context, path string, now func() int64) (*Store, error) {
 		return nil, err
 	}
 	sdb.SetMaxOpenConns(1)
-	if _, err := sdb.ExecContext(ctx, schema); err != nil {
+	if _, err := sdb.ExecContext(ctx, schema+accountsSchema); err != nil {
 		sdb.Close()
 		return nil, fmt.Errorf("hubdb: %s: %w", path, err)
 	}

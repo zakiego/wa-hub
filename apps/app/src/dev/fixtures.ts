@@ -1,7 +1,7 @@
 // Dev only (break-ui): answers /app/api JSON from worst-case or empty data, or a
 // realistic account that the phone logged out ("parked"), instead of the server. Media URLs still hit the dev API, which has the seeded keys.
 import type { DevData } from "../lib/api.ts";
-import type { Account, Chat, Connections, OutboxItem, PairRequest, PairState, ChatEvent, ExternalRef, Media, Message, Stats, Status, Thread } from "../lib/types.ts";
+import type { Account, AccountSettings, Chat, Connections, OutboxItem, PairRequest, PairState, ChatEvent, ExternalRef, Media, Message, Stats, Status, Thread } from "../lib/types.ts";
 
 export type { DevData };
 
@@ -269,7 +269,6 @@ export function answer(mode: DevData, path: string, init?: RequestInit): unknown
     const a: Account = {
       id,
       label: body.label,
-      added: true,
       policy: { timezone: "Asia/Makassar", media: "on-demand", groups: true, send: body.policy?.send ?? true },
       scopes: ["read", "triage", "send"],
       health: { ok: false, socket: "parked", socketAt: Date.now(), stale: false, heartbeatAt: Date.now(), lastEventAt: null },
@@ -283,6 +282,30 @@ export function answer(mode: DevData, path: string, init?: RequestInit): unknown
   if (removeMatch && method === "DELETE") {
     devAdded = devAdded.filter((a) => a.id !== removeMatch[1]);
     return { ok: true };
+  }
+  const settingsMatch = /^\/accounts\/([^/]+)\/settings$/.exec(p);
+  if (settingsMatch) {
+    const id = decodeURIComponent(settingsMatch[1] ?? "");
+    const a = [...accounts(mode).accounts, ...devAdded].find((x) => x.id === id);
+    const saved: AccountSettings = {
+      id,
+      label: a?.label ?? id,
+      policy: {
+        timezone: a?.policy.timezone ?? "Asia/Makassar",
+        businessHours: { open: 8, close: 21 },
+        quietHours: { from: 23, until: 6 },
+        media: a?.policy.media ?? "on-demand",
+        skip: ["video"],
+        groups: a?.policy.groups ?? true,
+        transcription: null,
+        send: a?.policy.send,
+      },
+    };
+    if (method === "PATCH") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Partial<AccountSettings>;
+      return { account: { ...saved, ...body, policy: { ...saved.policy, ...body.policy } } };
+    }
+    return { account: saved };
   }
   if (p === "/accounts") return accounts(mode);
   if (p === "/connections") return connections(mode);

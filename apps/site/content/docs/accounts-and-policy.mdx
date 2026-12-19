@@ -1,19 +1,23 @@
 ---
 title: Accounts and policy
-description: Each WhatsApp number is an account, added from the dashboard or listed in accounts.json, with a policy that decides what it stores, when it's quiet and whether it may send.
+description: Each WhatsApp number is an account, added and edited in the dashboard, with a policy that decides what it stores, when it's quiet and whether it may send.
 ---
 
-An account is one WhatsApp number. There are two ways to add one.
+An account is one WhatsApp number. Every account is a row in the `accounts` table of `hub.db`, the app's own database, and the dashboard is where you add, edit and remove them. There's no account file.
 
 ## From the dashboard
 
 Press **Tambah nomor**, give the number a label and save, then pair it on its Status page. No file to edit and no redeploy. The id comes from the label (`Toko Banjar` becomes `toko-banjar`), and the account starts with media on demand (video skipped), groups on and sending on.
 
-These accounts are kept in `DATA_DIR/accounts.added.json`, and each one's archive, media and pairing in plain files under `DATA_DIR/<id>/`, even when a storage server is set. One `ingest-added` container runs a WhatsApp link for each of them, one process per number. Removing one from the dashboard stops its link and keeps its files, so adding the same id again brings it back.
+Each account's archive, media and pairing are plain files under `DATA_DIR/<id>/`, even when a storage server is set. One `ingest` container runs a WhatsApp link for every account, one process per number.
 
-## In accounts.json
+The **Nomor** page edits an account's label and its whole policy. A change restarts only that number's link. It never moves the archive between a storage server and local files.
 
-A number that needs its own database and bucket on the storage server goes in `accounts.json` at the repo root, which both images read:
+Removing an account from the Nomor page stops its link within about 5 seconds and keeps its row and files. Adding the same id again brings it back, pairing included.
+
+## On a storage server
+
+A number that needs its own database and bucket on the storage server (the `lumbung` field) is imported from a file once. The file has the shape below:
 
 ```json title="accounts.json"
 {
@@ -24,16 +28,24 @@ A number that needs its own database and bucket on the storage server goes in `a
 }
 ```
 
-A new account needs only an `id` and a `label`. Everything else has a default. The list may be empty when every number comes from the dashboard. An id can't be in both places.
+Create the database, bucket and token first, list the token's secret in `compose.yaml` on both `app` and `ingest`, and deploy. Then import the file inside the app container:
+
+```bash
+docker compose exec -T app /wa-hub accounts import - < accounts.json
+docker compose exec -T app /wa-hub accounts list
+```
+
+Imported accounts are kept on the storage server. Pass `--local`, or set `"lumbung": false` on an entry, to keep one in local files instead. Link the new number as usual ([Self-hosting](/docs/self-hosting)).
 
 ## Account fields
 
 | Field | What it does | Default |
 | --- | --- | --- |
-| `id` | Lowercase letters, digits and hyphens, up to 32 characters. Used in URLs and container names. | required |
+| `id` | Lowercase letters, digits and hyphens, up to 32 characters. Used in URLs and log lines. | required |
 | `label` | The name the dashboard shows. | required |
-| `database` | The database that holds this number's archive. | `wa-<id>` |
-| `bucket` | The bucket that holds its media. | `wa-<id>` |
+| `lumbung` | `true` keeps the archive on the storage server, `false` in local files. | `false` for a dashboard account |
+| `database` | The database that holds this number's archive. Only used when `lumbung` is on. | `wa-<id>` |
+| `bucket` | The bucket that holds its media. Only used when `lumbung` is on. | `wa-<id>` |
 | `policy` | The rules below. | all defaults |
 
 ## Policy
@@ -50,13 +62,3 @@ A new account needs only an `id` and a `label`. Everything else has a default. T
 | `send` | Lets this number send text messages a person asked for. See [Safety](/docs/safety). | `false` |
 
 A skipped or `none` media row keeps only the facts about the file. The file itself is never fetched, even when someone asks for it.
-
-## After you change accounts.json
-
-`compose.yaml` has one ingest service per account in `accounts.json`, and it's generated from that file. Regenerate it and commit both files together:
-
-```bash
-pnpm compose
-```
-
-The test suite fails while `compose.yaml` is stale. Then rebuild, deploy and link the new number ([Self-hosting](/docs/self-hosting)).

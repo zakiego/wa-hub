@@ -236,8 +236,8 @@ func TestLumbungFailedUploadIsAnError(t *testing.T) {
 // media folder without Lumbung" and "get their own Lumbung database, bucket
 // and token".
 func TestAccountsKeepTheirMediaApart(t *testing.T) {
-	vorneo := accounts.Of("vorneo", func(a *accounts.Account) { a.Database, a.Bucket = "vorneo-wa", "vorneo-wa" })
-	personal := accounts.Of("personal", nil)
+	vorneo := accounts.Of("vorneo", func(a *accounts.Account) { a.Lumbung, a.Database, a.Bucket = true, "vorneo-wa", "vorneo-wa" })
+	personal := accounts.Of("personal", func(a *accounts.Account) { a.Lumbung = true })
 	dataDir := t.TempDir()
 	local := func(k string) string {
 		if k == "DATA_DIR" {

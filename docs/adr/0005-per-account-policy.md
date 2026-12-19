@@ -22,3 +22,5 @@ Defaults copy vorneo's current values. `personal` starts with media `on-demand` 
 ## Consequences
 
 Every place that used WITA constants takes the account's policy. A new account needs only an id and a label; everything else defaults.
+
+Update (2026-12-19): the policy now lives in the account's row in `hub.db`, not in `accounts.json`, and the dashboard edits it (0012). The shape is unchanged.

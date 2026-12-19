@@ -18,19 +18,6 @@ cd wa-hub
 </Step>
 <Step>
 
-### Name one demo account
-
-`accounts.json` at the repo root lists the numbers wa-hub holds. The image copies it in, so set it before you build:
-
-```json title="accounts.json"
-{ "accounts": [{ "id": "demo", "label": "Demo" }] }
-```
-
-An id is lowercase letters, digits and hyphens. Everything else about an account has a default ([Accounts and policy](/docs/accounts-and-policy)).
-
-</Step>
-<Step>
-
 ### Build the app image
 
 ```bash
@@ -48,7 +35,7 @@ docker run --rm -v wa-hub-demo:/data -w /data --entrypoint /wa-hub wa-hub \
   seed --worst --account demo demo/inbox.db
 ```
 
-`--worst` adds the hard cases: a 2,000 message thread, a chat of voice notes only, names in other scripts, no name at all and very long text. Without a storage server configured, each account lives in plain files under `/data/<account>/`, which is where this writes.
+`--worst` adds the hard cases: a 2,000 message thread, a chat of voice notes only, names in other scripts, no name at all and very long text. It also adds the `demo` account to `hub.db` in the volume. Without a storage server configured, each account lives in plain files under `/data/<account>/`, which is where this writes. An id is lowercase letters, digits and hyphens, and everything else about an account has a default ([Accounts and policy](/docs/accounts-and-policy)).
 
 </Step>
 <Step>

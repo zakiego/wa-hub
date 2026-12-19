@@ -8,7 +8,7 @@
 #   scripts/go.sh test        go test ./...
 #   scripts/go.sh build       go build ./...
 #   scripts/go.sh run <args>  build cmd/wa-hub and run it from the repo root, where
-#                             accounts.json, compose.yaml and data/ live (pnpm cli)
+#                             data/ lives (pnpm cli)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,7 +36,7 @@ case "${1:-}" in
     go build ./...
     ;;
   run)
-    # wa-hub reads accounts.json and writes compose.yaml and data/ in its
+    # wa-hub reads and writes data/ (hub.db and the local archives) in its
     # working directory, so it runs from the repo root, not apps/server.
     bin=$(mktemp -d)
     trap 'rm -rf "$bin"' EXIT

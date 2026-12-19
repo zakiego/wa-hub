@@ -1,4 +1,4 @@
-import { DeviceMobileIcon, LinkIcon, PlusIcon, PulseIcon, TrashIcon } from "@phosphor-icons/react";
+import { DeviceMobileIcon, GearSixIcon, LinkIcon, PlusIcon, PulseIcon, TrashIcon } from "@phosphor-icons/react";
 import { toast } from "@ui-sdk/react/toast";
 import { useContext, useState } from "react";
 import {
@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { NumberSettingsDialog } from "../components/number-settings.tsx";
 import { api, revalidate, useResource } from "../lib/api.ts";
 import { compact } from "../lib/format.ts";
 import { href, linkClick, navigate } from "../lib/router.ts";
@@ -20,7 +21,19 @@ import { Dot, Empty } from "../ui/misc.tsx";
 import { Monogram, PAGE_BODY, PageHeader, ShellContext } from "../ui/page.tsx";
 import { Tip } from "../ui/popups.tsx";
 
-function Row({ account, current, onLink, onRemove }: { account: Account; current: boolean; onLink: () => void; onRemove: () => void }) {
+function Row({
+  account,
+  current,
+  onLink,
+  onEdit,
+  onRemove,
+}: {
+  account: Account;
+  current: boolean;
+  onLink: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
   const s = healthOf(account);
   const unanswered = account.counts?.unanswered ?? 0;
   const traits = account.policy.send ? "Balas dari dashboard" : "";
@@ -60,13 +73,16 @@ function Row({ account, current, onLink, onRemove }: { account: Account; current
             </Button>
           )
         )}
-        {account.added && (
-          <Tip label="Hapus nomor">
-            <IconButton aria-label={`Hapus ${account.label}`} size="sm" className="text-subtle hover:text-bad-text" onClick={onRemove}>
-              <TrashIcon />
-            </IconButton>
-          </Tip>
-        )}
+        <Tip label="Atur nomor">
+          <IconButton aria-label={`Atur ${account.label}`} size="sm" className="text-subtle hover:text-text" onClick={onEdit}>
+            <GearSixIcon />
+          </IconButton>
+        </Tip>
+        <Tip label="Hapus nomor">
+          <IconButton aria-label={`Hapus ${account.label}`} size="sm" className="text-subtle hover:text-bad-text" onClick={onRemove}>
+            <TrashIcon />
+          </IconButton>
+        </Tip>
       </div>
     </li>
   );
@@ -78,6 +94,7 @@ export function NumbersView({ account }: { account: Account }) {
   const res = useResource<AccountList>("/accounts", { poll: 15_000 });
   const list = res.data?.accounts ?? [];
   const [removing, setRemoving] = useState<Account | null>(null);
+  const [editing, setEditing] = useState<Account | null>(null);
 
   async function remove(a: Account) {
     try {
@@ -110,12 +127,20 @@ export function NumbersView({ account }: { account: Account }) {
           ) : (
             <ul aria-label="Daftar nomor" className="flex flex-col divide-y divide-hairline overflow-hidden rounded-2xl bg-control card-edge">
               {list.map((a) => (
-                <Row key={a.id} account={a} current={a.id === account.id} onLink={() => addNumber(a)} onRemove={() => setRemoving(a)} />
+                <Row
+                  key={a.id}
+                  account={a}
+                  current={a.id === account.id}
+                  onLink={() => addNumber(a)}
+                  onEdit={() => setEditing(a)}
+                  onRemove={() => setRemoving(a)}
+                />
               ))}
             </ul>
           )}
         </div>
       </div>
+      <NumberSettingsDialog account={editing} onOpenChange={(o) => !o && setEditing(null)} />
       <AlertDialog open={removing != null} onOpenChange={(o) => !o && setRemoving(null)}>
         <AlertDialogContent size="sm">
           <AlertDialogHeader>

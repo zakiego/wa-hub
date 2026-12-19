@@ -26,7 +26,7 @@ export function HowItWorksDiagram({ children }: Props) {
       <Fork join>
         {[
           <Node key="a" stack icon={RadioTower} title="Ingest" detail="ingest-shop" />,
-          <Node key="b" stack icon={RadioTower} title="Ingest" detail="ingest-personal" />,
+          <Node key="b" stack icon={RadioTower} title="Ingest" detail="ingest" />,
           <Node key="c" stack icon={RadioTower} title="Ingest" detail="ingest-help" />,
         ]}
       </Fork>

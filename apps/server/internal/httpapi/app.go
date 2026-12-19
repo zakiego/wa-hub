@@ -14,6 +14,9 @@
 //	/app/api/connections, /app/api/keys
 //	              who may reach wa-hub (connections.go), dashboard only
 //	GET|POST|DELETE /app/api/accounts/{account}/pair  relink a parked account (pair.go), dashboard only
+//	POST /app/api/accounts, DELETE /app/api/accounts/{account},
+//	GET|PATCH /app/api/accounts/{account}/settings
+//	              add, remove and change accounts in hub.db (accounts.go), dashboard only
 //
 //	GET    /accounts                              the accounts the caller may read
 //	GET    /accounts/{account}/chats?tab=&cursor=&limit=&sort=&kind=dm|group&late=1
@@ -86,17 +89,14 @@ type AccountCtx struct {
 type Options struct {
 	// Accounts are served when Set is nil.
 	Accounts []AccountCtx
-	// Set is the live account set, which the dashboard can add to (ADR 0010).
-	// Nil: one is made from Accounts. serve passes its own so its loops see
-	// the accounts added while it runs.
+	// Set is the live account set, which follows hub.db (ADR 0012). Nil: one
+	// is made from Accounts. serve passes its own so its loops see the
+	// accounts added while it runs.
 	Set *AccountSet
-	// Added is the file the dashboard adds accounts to. With OpenAccount it
-	// turns on POST /app/api/accounts and DELETE /app/api/accounts/{id};
-	// without them those answer 503.
-	Added *accounts.AddedFile
-	// OpenAccount opens a new account's archive and media, as serve does for
-	// each account at boot.
-	OpenAccount func(ctx context.Context, a accounts.Account) (AccountCtx, error)
+	// OpenAccount opens an account's archive and media, as serve does for
+	// each account at boot. With Hub it turns on the dashboard's account
+	// routes (add, remove, settings); without them those answer 503.
+	OpenAccount OpenFunc
 	// HasData reports whether an account id still has data on disk from an
 	// account removed earlier; an id made from a label skips those. Nil: none.
 	HasData func(id string) bool
@@ -532,12 +532,15 @@ func (a *app) api(w http.ResponseWriter, r *http.Request, rest string) error {
 		case http.MethodGet:
 			return a.listAccounts(w, r, p)
 		case http.MethodPost:
-			return a.accountsWrite(w, r, "")
+			return a.accountsWrite(w, r, "", false)
 		}
 		return notFound(w)
 	}
 	if len(segs) == 2 && segs[1] != "" && r.Method == http.MethodDelete {
-		return a.accountsWrite(w, r, segs[1])
+		return a.accountsWrite(w, r, segs[1], false)
+	}
+	if len(segs) == 3 && segs[1] != "" && segs[2] == "settings" && (r.Method == http.MethodGet || r.Method == http.MethodPatch) {
+		return a.accountsWrite(w, r, segs[1], true)
 	}
 	// Every account route: the caller must hold the account, then it must exist.
 	id := segs[1]
@@ -670,11 +673,8 @@ func (a *app) outbox(w http.ResponseWriter, r *http.Request, c *AccountCtx, id s
 }
 
 type accountView struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	// Added marks an account made from the dashboard (ADR 0010), the only
-	// kind it can remove. Left out otherwise, so the answer reads as before.
-	Added  bool `json:"added,omitempty"`
+	ID     string `json:"id"`
+	Label  string `json:"label"`
 	Policy struct {
 		Timezone string `json:"timezone"`
 		Media    string `json:"media"`

@@ -14,7 +14,6 @@
     "typecheck": "pnpm -r typecheck && bash scripts/go.sh typecheck",
     "test": "pnpm -r test && bash scripts/go.sh test",
     "cli": "bash scripts/go.sh run",
-    "compose": "bash scripts/go.sh run compose",
     "site:dev": "pnpm --filter @wa-hub/site dev",
     "site:build": "pnpm --filter @wa-hub/site build",
     "release": "node scripts/release.ts",

@@ -5,15 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/zakiego/wa-hub/internal/accounts"
 	"github.com/zakiego/wa-hub/internal/db"
 	"github.com/zakiego/wa-hub/internal/event"
+	"github.com/zakiego/wa-hub/internal/hubdb"
 	"github.com/zakiego/wa-hub/internal/ingest"
 	w "github.com/zakiego/wa-hub/internal/watest"
 )
@@ -69,12 +70,16 @@ type harness struct {
 func newHarness(t *testing.T, vars map[string]string) *harness {
 	t.Helper()
 	dir := t.TempDir()
-	reg := filepath.Join(dir, "accounts.json")
-	if err := os.WriteFile(reg, []byte(`{"accounts":[{"id":"vorneo","label":"Vorneo"}]}`), 0o644); err != nil {
+	hub, err := hubdb.Open(context.Background(), filepath.Join(dir, "hub.db"), nowMs)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := hub.ImportAccount(context.Background(), accounts.Of("vorneo", func(a *accounts.Account) { a.Label = "Vorneo" })); err != nil {
+		t.Fatal(err)
+	}
+	hub.Close()
 	h := &harness{dir: dir, out: &syncBuf{}, connected: make(chan func(ingest.SocketEvent), 1), done: make(chan int, 1),
-		vars: map[string]string{"WA_HUB_ACCOUNTS": reg, "DATA_DIR": dir, "ACCOUNT_ID": "vorneo",
+		vars: map[string]string{"DATA_DIR": dir, "ACCOUNT_ID": "vorneo",
 			// Keep the background loops quiet: they'd only find the socket offline.
 			"WA_AVATARS": "off", "WA_REUPLOAD": "off"}}
 	for k, v := range vars {
@@ -250,14 +255,14 @@ func TestBackfillOffStartsNoBackfill(t *testing.T) {
 	}
 }
 
-func TestMissingAccountIDExits(t *testing.T) {
-	h := newHarness(t, map[string]string{"ACCOUNT_ID": ""})
+func TestUnknownAccountIDExits(t *testing.T) {
+	h := newHarness(t, map[string]string{"ACCOUNT_ID": "nope"})
 	code := run(context.Background(), env{getenv: func(k string) string { return h.vars[k] }, cwd: h.dir, out: h.out,
 		newSocket: func(func(ingest.SocketEvent)) (ingest.Socket, error) { t.Fatal("made a socket"); return nil, nil }})
 	if code == 0 {
-		t.Fatal("exit 0 without ACCOUNT_ID")
+		t.Fatal("exit 0 for an account hub.db lacks")
 	}
-	if out := h.out.String(); !strings.Contains(out, "[ingest] ") || !strings.Contains(strings.ToLower(out), "account") {
+	if out := h.out.String(); !strings.Contains(out, `[ingest] unknown account "nope"; known: vorneo`) {
 		t.Errorf("output: %s", out)
 	}
 }

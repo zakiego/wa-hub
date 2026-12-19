@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/zakiego/wa-hub/internal/accounts"
+	"github.com/zakiego/wa-hub/internal/hubdb"
 	"github.com/zakiego/wa-hub/internal/mcpserver"
 	"github.com/zakiego/wa-hub/internal/oauth"
 	"github.com/zakiego/wa-hub/internal/pairing"
@@ -20,13 +23,15 @@ import (
 	"github.com/zakiego/wa-hub/internal/tokens"
 )
 
-// AccountSet is the accounts the app serves. The dashboard adds to it and
-// takes from it while the app runs (ADR 0010), so every reader takes a
-// snapshot through List or Get rather than keeping the slice.
+// AccountSet is the accounts the app serves. It follows the accounts in
+// hub.db (ADR 0012) while the app runs, so every reader takes a snapshot
+// through List or Get rather than keeping the slice.
 type AccountSet struct {
 	mu   sync.RWMutex
 	list []*AccountCtx
 	byID map[string]*AccountCtx
+	// syncMu makes one Sync at a time.
+	syncMu sync.Mutex
 }
 
 // NewAccountSet holds list, in its order.
@@ -54,11 +59,16 @@ func (s *AccountSet) Get(id string) *AccountCtx {
 	return s.byID[id]
 }
 
-func (s *AccountSet) add(c AccountCtx) *AccountCtx {
+// put adds c, or puts it in the place of the account with its id.
+func (s *AccountSet) put(c AccountCtx) *AccountCtx {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := &c
-	s.list = append(s.list, p)
+	if old := s.byID[c.Account.ID]; old != nil {
+		s.list[slices.Index(s.list, old)] = p
+	} else {
+		s.list = append(s.list, p)
+	}
 	s.byID[c.Account.ID] = p
 	return p
 }
@@ -73,6 +83,57 @@ func (s *AccountSet) remove(id string) *AccountCtx {
 	delete(s.byID, id)
 	s.list = slices.DeleteFunc(s.list, func(x *AccountCtx) bool { return x == c })
 	return c
+}
+
+// OpenFunc opens an account's archive and media.
+type OpenFunc func(ctx context.Context, a accounts.Account) (AccountCtx, error)
+
+// sameStorage is whether a and b keep their archive and media in one place.
+func sameStorage(a, b accounts.Account) bool {
+	return a.Lumbung == b.Lumbung && a.Database == b.Database && a.Bucket == b.Bucket
+}
+
+// Sync makes the set hold want: new accounts are opened, changed ones take
+// their new label and policy, and the ones gone are dropped. A dropped (or
+// moved) archive stays open for closeDelay, for the requests still reading
+// it. An account that fails to open is left out and its error returned; the
+// rest still sync.
+func (s *AccountSet) Sync(ctx context.Context, want []accounts.Account, open OpenFunc, closeDelay time.Duration) error {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if closeDelay <= 0 {
+		closeDelay = defaultCloseDelay
+	}
+	later := func(c *AccountCtx) { time.AfterFunc(closeDelay, func() { c.DB.Close() }) }
+	var errs []error
+	keep := map[string]bool{}
+	for _, a := range want {
+		keep[a.ID] = true
+		cur := s.Get(a.ID)
+		switch {
+		case cur != nil && reflect.DeepEqual(cur.Account, a):
+		case cur != nil && sameStorage(cur.Account, a):
+			s.put(AccountCtx{Account: a, DB: cur.DB, Objects: cur.Objects})
+		default:
+			c, err := open(ctx, a)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", a.ID, err))
+				continue
+			}
+			c.Account = a
+			s.put(c)
+			if cur != nil {
+				later(cur)
+			}
+		}
+	}
+	for _, c := range s.List() {
+		if !keep[c.Account.ID] {
+			s.remove(c.Account.ID)
+			later(c)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (s *AccountSet) configs() []accounts.Account {
@@ -116,33 +177,49 @@ const maxLabel = 64
 // requests still reading it.
 const defaultCloseDelay = 30 * time.Second
 
-// errTaken is an id, database or bucket another account holds.
-var errTaken = errors.New("taken")
+// policyKeys are the policy fields the dashboard may set.
+var policyKeys = []string{"timezone", "businessHours", "quietHours", "media", "skip", "groups", "transcription", "send"}
 
-// addAccount makes a new account from the dashboard (ADR 0010): it opens the
-// account's archive, writes it to the added-accounts file and serves it at
-// once. The ingest supervisor starts its socket on its next look at the file;
-// the socket parks as not paired until the dashboard pairs it.
-//
-//	POST /app/api/accounts  { label, id?, policy?: { send?, media?, groups?, timezone? } }
-//	                        201 { account }, the shape GET /app/api/accounts lists
-func (a *app) addAccount(w http.ResponseWriter, r *http.Request) error {
-	if a.o.Added == nil || a.o.OpenAccount == nil {
-		return writeJSON(w, http.StatusServiceUnavailable, codeErr{"adding accounts is not configured", "not_configured"})
+// cleanLabel is the label in m, trimmed, or "" with ok false when it isn't
+// one line of 1 to 64 characters.
+func cleanLabel(m map[string]any) (string, bool) {
+	raw, _ := m["label"].(string)
+	label := strings.TrimSpace(raw)
+	return label, label != "" && utf8.RuneCountInString(label) <= maxLabel && !strings.ContainsAny(label, "\r\n\t")
+}
+
+// syncAccounts brings the set in line with hub.db.
+func (a *app) syncAccounts(ctx context.Context) error {
+	list, err := a.o.Hub.Accounts(ctx)
+	if err != nil {
+		return err
 	}
+	return a.set.Sync(ctx, list, a.o.OpenAccount, a.o.CloseDelay)
+}
+
+// addAccount makes a new account from the dashboard (ADR 0010, 0012): it
+// writes the account to hub.db, opens its archive and serves it at once. The
+// ingest supervisor starts its socket on its next look at hub.db; the socket
+// parks as not paired until the dashboard pairs it.
+//
+//	POST /app/api/accounts  { label, id?, policy?: { send?, media?, groups?, timezone?, ... } }
+//	                        201 { account }, the shape GET /app/api/accounts lists
+//
+// Naming the id of an account removed earlier brings it back, archive and
+// all, in the place its archive was kept.
+func (a *app) addAccount(w http.ResponseWriter, r *http.Request) error {
 	if ct := r.Header.Get("content-type"); !strings.HasPrefix(strings.ToLower(ct), "application/json") {
 		return writeJSON(w, http.StatusUnsupportedMediaType, codeErr{"send JSON", "content_type"})
 	}
 	m := body(r)
-	rawLabel, _ := m["label"].(string)
-	label := strings.TrimSpace(rawLabel)
-	if label == "" || utf8.RuneCountInString(label) > maxLabel || strings.ContainsAny(label, "\r\n\t") {
+	label, ok := cleanLabel(m)
+	if !ok {
 		return writeJSON(w, http.StatusBadRequest, codeErr{"label must be 1 to 64 characters on one line", "invalid_label"})
 	}
 	explicit := ""
 	if v, ok := m["id"]; ok && v != nil {
 		s, isStr := v.(string)
-		if !isStr || !accounts.IDRe.MatchString(s) || s == accounts.SupervisorID {
+		if !isStr || !accounts.IDRe.MatchString(s) {
 			return writeJSON(w, http.StatusBadRequest, codeErr{"id must be 1 to 32 lowercase letters, digits and dashes, starting and ending with a letter or digit", "invalid_id"})
 		}
 		explicit = s
@@ -158,18 +235,20 @@ func (a *app) addAccount(w http.ResponseWriter, r *http.Request) error {
 		if !isObj {
 			return writeJSON(w, http.StatusBadRequest, codeErr{"policy must be an object", "invalid_policy"})
 		}
-		for _, k := range []string{"send", "media", "groups", "timezone"} {
+		for _, k := range policyKeys {
 			if x, ok := p[k]; ok && x != nil {
 				policy[k] = x
 			}
 		}
 	}
 
+	ctx := r.Context()
 	a.addMu.Lock()
 	defer a.addMu.Unlock()
 	live := a.set.configs()
-	conflicts := func(id string) bool {
-		return accounts.Conflict(accounts.Account{ID: id, Database: "wa-" + id, Bucket: "wa-" + id}, live) != nil
+	hasRow := func(id string) bool {
+		_, _, err := a.o.Hub.Account(ctx, id)
+		return err == nil
 	}
 	id := explicit
 	if id == "" {
@@ -177,11 +256,12 @@ func (a *app) addAccount(w http.ResponseWriter, r *http.Request) error {
 		if base == "" {
 			base = "account"
 		}
-		// A slug never lands on an id whose data is still on disk from an
-		// account removed earlier: that archive and pairing belong to
+		// A slug never lands on an id an account removed earlier had, or
+		// whose data is still on disk: that archive and pairing belong to
 		// another number. Naming the id on purpose brings it back.
 		id = accounts.FreeID(base, func(id string) bool {
-			return conflicts(id) || (a.o.HasData != nil && a.o.HasData(id))
+			return accounts.Conflict(accounts.Account{ID: id, Database: "wa-" + id, Bucket: "wa-" + id}, live) != nil ||
+				hasRow(id) || (a.o.HasData != nil && a.o.HasData(id))
 		})
 	}
 	raw, err := json.Marshal(map[string]any{"id": id, "label": label, "policy": policy})
@@ -192,28 +272,28 @@ func (a *app) addAccount(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return writeJSON(w, http.StatusBadRequest, codeErr{strings.TrimPrefix(err.Error(), "account "+id+": "), "invalid_policy"})
 	}
-	acc.Added = true
+	if old, removed, err := a.o.Hub.Account(ctx, id); err == nil && removed {
+		// Coming back: its archive stays where it was.
+		acc.Lumbung, acc.Database, acc.Bucket = old.Lumbung, old.Database, old.Bucket
+	}
 	if err := accounts.Conflict(acc, live); err != nil {
 		return writeJSON(w, http.StatusConflict, codeErr{"account " + id + " already exists", "id_taken"})
 	}
-
-	ctx := r.Context()
-	c, err := a.o.OpenAccount(ctx, acc)
-	if err != nil {
-		return err
-	}
-	err = a.o.Added.Add(acc, func(existing []accounts.Account) error {
-		if accounts.Conflict(acc, existing) != nil {
-			return errTaken
-		}
-		return nil
-	})
-	if err != nil {
-		c.DB.Close()
-		if errors.Is(err, errTaken) {
+	if err := a.o.Hub.AddAccount(ctx, acc); err != nil {
+		if errors.Is(err, hubdb.ErrExists) {
 			return writeJSON(w, http.StatusConflict, codeErr{"account " + id + " already exists", "id_taken"})
 		}
 		return err
+	}
+	if err := a.syncAccounts(ctx); err != nil {
+		a.o.Log("[accounts] sync: " + err.Error())
+	}
+	c := a.set.Get(id)
+	if c == nil {
+		// It is in hub.db but its archive didn't open: take it out again,
+		// so the page and the supervisor agree it isn't there.
+		_ = a.o.Hub.RemoveAccount(ctx, id)
+		return fmt.Errorf("account %s: its archive did not open", id)
 	}
 	// A new archive has no socket row until the supervisor starts its
 	// child. It has no number either, so it reads as parked and not paired
@@ -226,69 +306,158 @@ func (a *app) addAccount(w http.ResponseWriter, r *http.Request) error {
 			a.o.Log("[accounts] " + id + ": could not mark it not paired: " + err.Error())
 		}
 	}
-	c.Account = acc
-	added := a.set.add(c)
 	p := stateOf(r).principal
 	stateOf(r).actor = p.Name
 	a.o.Log("[accounts] " + p.Name + " added " + id)
 	return writeJSON(w, http.StatusCreated, struct {
 		Account accountView `json:"account"`
-	}{a.viewOf(ctx, added, p)})
+	}{a.viewOf(ctx, c, p)})
 }
 
-// removeAccount takes an account added from the dashboard out of the
-// added-accounts file and the app. Its archive and pairing stay on disk, so
-// adding the same id again brings it back. The supervisor stops its socket
-// on its next look at the file. Accounts from accounts.json are config and
-// stay.
+// removeAccount takes an account out of hub.db and the app. Its row, archive
+// and pairing stay, so adding the same id again brings it back. The
+// supervisor stops its socket on its next look at hub.db.
 //
 //	DELETE /app/api/accounts/{id}  { ok: true }
 func (a *app) removeAccount(w http.ResponseWriter, r *http.Request, id string) error {
-	if a.o.Added == nil {
-		return writeJSON(w, http.StatusServiceUnavailable, codeErr{"adding accounts is not configured", "not_configured"})
-	}
+	ctx := r.Context()
 	a.addMu.Lock()
 	defer a.addMu.Unlock()
-	c := a.set.Get(id)
-	if c == nil {
+	if a.set.Get(id) == nil {
 		return writeJSON(w, http.StatusNotFound, codeErr{"not found", "not_found"})
 	}
-	if !c.Account.Added {
-		return writeJSON(w, http.StatusConflict, codeErr{"account " + id + " is in accounts.json; remove it there", "not_removable"})
-	}
-	if _, err := a.o.Added.Remove(id); err != nil {
+	if err := a.o.Hub.RemoveAccount(ctx, id); err != nil && !errors.Is(err, hubdb.ErrNotFound) {
 		return err
 	}
-	a.set.remove(id)
-	delay := a.o.CloseDelay
-	if delay <= 0 {
-		delay = defaultCloseDelay
+	if err := a.syncAccounts(ctx); err != nil {
+		a.o.Log("[accounts] sync: " + err.Error())
 	}
-	time.AfterFunc(delay, func() { c.DB.Close() })
 	p := stateOf(r).principal
 	stateOf(r).actor = p.Name
 	a.o.Log("[accounts] " + p.Name + " removed " + id)
 	return writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// accountsWrite routes the dashboard's account writes. A wa-hub token or an
-// MCP client gets 404, as for pairing.
-func (a *app) accountsWrite(w http.ResponseWriter, r *http.Request, id string) error {
+// accountSettings is one account's label and whole policy, for the editor.
+type accountSettings struct {
+	ID     string          `json:"id"`
+	Label  string          `json:"label"`
+	Policy accounts.Policy `json:"policy"`
+}
+
+func settingsOf(acc accounts.Account) accountSettings {
+	s := accountSettings{ID: acc.ID, Label: acc.Label, Policy: acc.Policy}
+	if s.Policy.Skip == nil {
+		s.Policy.Skip = []string{}
+	}
+	return s
+}
+
+// settings reads and changes an account's label and policy (ADR 0012).
+// Where its archive lives never changes here. The supervisor starts its
+// socket again with the new policy on its next look at hub.db.
+//
+//	GET   /app/api/accounts/{id}/settings  { account: { id, label, policy } }
+//	PATCH /app/api/accounts/{id}/settings  { label?, policy?: { timezone?, businessHours?,
+//	                                         quietHours?, media?, skip?, groups?, transcription?, send? } }
+//	                                       200 { account: { id, label, policy } }
+func (a *app) settings(w http.ResponseWriter, r *http.Request, id string) error {
+	ctx := r.Context()
+	a.addMu.Lock()
+	defer a.addMu.Unlock()
+	c := a.set.Get(id)
+	if c == nil {
+		return writeJSON(w, http.StatusNotFound, codeErr{"not found", "not_found"})
+	}
+	type answer struct {
+		Account accountSettings `json:"account"`
+	}
+	if r.Method == http.MethodGet {
+		return writeJSON(w, http.StatusOK, answer{settingsOf(c.Account)})
+	}
+	if ct := r.Header.Get("content-type"); !strings.HasPrefix(strings.ToLower(ct), "application/json") {
+		return writeJSON(w, http.StatusUnsupportedMediaType, codeErr{"send JSON", "content_type"})
+	}
+	m := body(r)
+	// Start from the account as it is, through its JSON shape, so Parse
+	// checks the result exactly as it checks a new account.
+	var cur map[string]any
+	b, err := json.Marshal(c.Account)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, &cur); err != nil {
+		return err
+	}
+	if _, ok := m["label"]; ok {
+		label, ok := cleanLabel(m)
+		if !ok {
+			return writeJSON(w, http.StatusBadRequest, codeErr{"label must be 1 to 64 characters on one line", "invalid_label"})
+		}
+		cur["label"] = label
+	}
+	if v, ok := m["policy"]; ok && v != nil {
+		p, isObj := v.(map[string]any)
+		if !isObj {
+			return writeJSON(w, http.StatusBadRequest, codeErr{"policy must be an object", "invalid_policy"})
+		}
+		policy, _ := cur["policy"].(map[string]any)
+		for _, k := range policyKeys {
+			if x, ok := p[k]; ok {
+				policy[k] = x
+			}
+		}
+	}
+	raw, err := json.Marshal(cur)
+	if err != nil {
+		return err
+	}
+	acc, err := accounts.Parse(raw)
+	if err != nil {
+		return writeJSON(w, http.StatusBadRequest, codeErr{strings.TrimPrefix(err.Error(), "account "+id+": "), "invalid_policy"})
+	}
+	if err := a.o.Hub.UpdateAccount(ctx, acc); err != nil {
+		if errors.Is(err, hubdb.ErrNotFound) {
+			return writeJSON(w, http.StatusNotFound, codeErr{"not found", "not_found"})
+		}
+		return err
+	}
+	if err := a.syncAccounts(ctx); err != nil {
+		a.o.Log("[accounts] sync: " + err.Error())
+	}
+	p := stateOf(r).principal
+	stateOf(r).actor = p.Name
+	a.o.Log("[accounts] " + p.Name + " changed " + id)
+	if c := a.set.Get(id); c != nil {
+		acc = c.Account
+	}
+	return writeJSON(w, http.StatusOK, answer{settingsOf(acc)})
+}
+
+// accountsWrite routes the dashboard's account management. A wa-hub token or
+// an MCP client gets 404, as for pairing.
+func (a *app) accountsWrite(w http.ResponseWriter, r *http.Request, id string, settings bool) error {
 	p := stateOf(r).principal
 	if p == nil || p.Kind != "access" {
 		return notFound(w)
 	}
-	if !sameOrigin(r) {
+	if r.Method != http.MethodGet && !sameOrigin(r) {
 		return fail(w, http.StatusForbidden, "cross-site request")
 	}
-	if id == "" {
+	if a.o.Hub == nil || a.o.OpenAccount == nil {
+		return writeJSON(w, http.StatusServiceUnavailable, codeErr{"managing accounts is not configured", "not_configured"})
+	}
+	switch {
+	case settings:
+		return a.settings(w, r, id)
+	case id == "":
 		return a.addAccount(w, r)
 	}
 	return a.removeAccount(w, r, id)
 }
 
 func (a *app) viewOf(ctx context.Context, c *AccountCtx, p *tokens.Principal) accountView {
-	v := accountView{ID: c.Account.ID, Label: c.Account.Label, Added: c.Account.Added, Scopes: p.Scopes}
+	v := accountView{ID: c.Account.ID, Label: c.Account.Label, Scopes: p.Scopes}
 	if v.Scopes == nil {
 		v.Scopes = []string{}
 	}

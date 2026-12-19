@@ -6,14 +6,14 @@ description: One ingest process per number writes into that number's storage, an
 wa-hub is two programs built from one Dockerfile. The ingest holds one WhatsApp number. The app serves every number.
 
 <HowItWorksDiagram>
-  Each WhatsApp number is linked as one device to its own ingest container (for example ingest-shop, ingest-personal and ingest-help). Each ingest writes into that number's own storage: a database and a bucket. One app container reads every number's storage and serves it over REST at /v1, MCP at /mcp and the dashboard at /app.
+  Each WhatsApp number is linked as one device to its own process inside the ingest container. Each process writes into that number's own storage: a database and a bucket, or plain files. One app container reads every number's storage and serves it over REST at /v1, MCP at /mcp and the dashboard at /app.
 </HowItWorksDiagram>
 
 ## The ingest
 
-One container per number, all from the same image and picked by `ACCOUNT_ID`. Each one:
+One container runs every number. A supervisor reads the accounts in `hub.db` every 5 seconds and keeps one process per number, restarting it when its row changes. Each process:
 
-- Holds the link to WhatsApp. The pairing lives in one file in its own volume.
+- Holds the link to WhatsApp. The pairing lives in one file, `DATA_DIR/<id>/whatsmeow.db`.
 - Stores every event it receives as it arrived (`raw_events`), then turns it into chats, messages and media rows. A restart applies whatever was left from the last stop.
 - Downloads media per the number's policy.
 - Asks the phone for older history, looks up profile photos and asks the phone to re-upload expired media, all on one slow pace. See [Safety](/docs/safety).

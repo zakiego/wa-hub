@@ -76,3 +76,5 @@ The advisor costs money per draft and sends chat content to the model provider. 
 A lost `wa-hub_app-data` volume now also loses dashboard API keys, MCP server entries, advisor threads and learned styles. Keys must be made again; the rest rebuilds itself or is re-entered.
 
 Deploying needs one new file before `docker compose up`: `~/.secrets/wa-hub/advisor-key` (it may be empty to keep the advisor off).
+
+Update (2026-12-19): `policy.send` is part of the account's row in `hub.db` now, not `accounts.json` (0012). The Nomor page turns it on and off.

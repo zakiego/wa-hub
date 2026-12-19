@@ -61,14 +61,13 @@ func LumbungToken(getenv func(string) string, id string) string {
 	return Secret(getenv, "LUMBUNG_TOKEN", "lumbung-token")
 }
 
-// ConfigFor is the account's Lumbung database when LUMBUNG_URL is set, a
-// local file under DATA_DIR/<id>/ otherwise (dev and tests). branch is for
+// ConfigFor is the account's Lumbung database when the account is kept in
+// Lumbung and LUMBUNG_URL is set, a local file under DATA_DIR/<id>/
+// otherwise (dev, tests, and accounts made from the dashboard). branch is for
 // replay and live tests, which must never touch main; "" means main.
 func ConfigFor(getenv func(string) string, a accounts.Account, branch string) Config {
 	base := getenv("LUMBUNG_URL")
-	// An account added from the dashboard has no Lumbung database or token
-	// (ADR 0010), so it stays a local file whatever LUMBUNG_URL says.
-	if base == "" || a.Added {
+	if base == "" || !a.Lumbung {
 		dir := getenv("DATA_DIR")
 		if dir == "" {
 			dir = "/data"

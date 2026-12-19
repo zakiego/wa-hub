@@ -14,7 +14,19 @@ No release yet. The version in `package.json` is `0.0.0` until the first one.
 
 ## Unreleased
 
-Nothing yet.
+### Breaking
+
+- Changed: Accounts live in `hub.db` instead of `accounts.json`, and one `ingest` service runs every number. Moving an install over is a one-time runbook, step 11 of `docs/deploy.md`. ([#45](https://github.com/zakiego/wa-hub/pull/45))
+
+### Dashboard
+
+- Added: Each number on the Nomor page has Atur, which edits its name and whole policy: replies, groups, media, skipped kinds, time zone, hours and voice transcripts. ([#45](https://github.com/zakiego/wa-hub/pull/45))
+- Changed: Any number can be removed from the Nomor page, not only the ones added there. ([#45](https://github.com/zakiego/wa-hub/pull/45))
+
+### Self-hosting
+
+- Added: `wa-hub accounts import` moves an old `accounts.json` into `hub.db`, and `wa-hub accounts list` prints the accounts. ([#45](https://github.com/zakiego/wa-hub/pull/45))
+- Changed: `compose.yaml` is a plain file with `app` and `ingest`. `pnpm compose`, the `ingest-<id>` services and pairing from the shell with `WA_PAIR_NUMBER_<ID>` are gone. ([#45](https://github.com/zakiego/wa-hub/pull/45))
 
 ## 0.2.0 (2026-12-18)
 

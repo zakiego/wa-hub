@@ -30,3 +30,5 @@ One socket per process still holds, so a crash, a park or a logout stays with it
 Added accounts aren't in Lumbung, so Lumbung's snapshots and branches don't cover them, and the pre-deploy snapshot before a migration skips them. Their backup is the `wa-hub_app-data` volume, which already holds `oauth.db` and `hub.db`.
 
 `accounts.json` stays for accounts that need Lumbung, such as one a client app reads directly.
+
+Update (2026-12-19): changed by 0012. `accounts.added.json` and `ingest-added` are gone. Every account is a row in `hub.db`, the dashboard can remove any of them, and the app moves an old `accounts.added.json` in at boot.
