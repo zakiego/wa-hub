@@ -40,7 +40,7 @@ body:
         - REST API or changes feed
         - MCP or OAuth
         - Dashboard
-        - Self-hosting (Docker, compose, accounts.json)
+        - Self-hosting (Docker, compose)
         - Docs or site
         - Other
   - type: textarea

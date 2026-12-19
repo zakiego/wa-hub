@@ -15,6 +15,8 @@ Accounts on day one:
 | `vorneo` | Vorneo's business number, live today in `vorneo-wa` | Reuse the existing `wa-auth` volume, no re-pair |
 | `personal` | Zaki's personal number | New pairing code, needs Zaki's phone |
 
+Update (2026-12-19): ADR 0012 superseded the per-container layout below. Accounts are rows in `hub.db`, and one `ingest` container runs a process per account, each pairing at `/data/<id>/whatsmeow.db`. The text below is kept as the history of how it was planned.
+
 ## Shape
 
 ```

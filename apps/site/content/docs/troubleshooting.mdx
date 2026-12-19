@@ -1,9 +1,9 @@
 ---
 title: Troubleshooting
-description: Why an ingest parked and how to link it again, plus the symptoms that point at a missing setting.
+description: Why a number parked and how to link it again, plus the symptoms that point at a missing setting.
 ---
 
-Start with the dashboard's Status page or the ingest's log. A parked ingest logs `PARKED: <reason>` and idles until you act.
+Start with the dashboard's Status page or the ingest's log (`docker compose logs --tail 100 ingest`, where each line carries `[<id>]`). A parked number logs `PARKED: <reason>` and idles until you act.
 
 ## A parked number
 
@@ -11,18 +11,21 @@ Start with the dashboard's Status page or the ingest's log. A parked ingest logs
 | --- | --- | --- |
 | `not paired` | Nothing is linked yet. | Press **Tautkan ulang** on the Status page. |
 | 401 | The phone unlinked this device. | **Tautkan ulang**. The old pairing is already gone. |
-| 440 | Another session took this device's place. | Find what else is linked as this device, then pair again from the shell. |
-| 403, 463 | WhatsApp restricted or banned the number. | Stop the ingest (`docker compose stop ingest-<id>`) and decide before linking again. |
+| 440 | Another session took this device's place. | Find what else is linked as this device, then pair again. The dashboard doesn't offer it: remove the number from the Nomor page, move the old pairing aside (below), add the same id again and pair. |
+| 403, 463 | WhatsApp restricted or banned the number. | Remove the number from the Nomor page, which stops its link within about 5 seconds and keeps its data. Decide before adding it again. |
 | 405 | WhatsApp says the client is out of date. | Upgrade wa-hub. The pairing survives. |
 | `pairing failed`, `pairing request expired`, `pairing cancelled` | A pairing from the dashboard didn't finish. | **Tautkan ulang** again. |
-| `pair request refused: the device store still holds a device` | Asked to pair while an old device is still stored. | Move the old pairing aside (below), restart the ingest, then pair. |
+| `pair request refused: the device store still holds a device` | Asked to pair while an old device is still stored. | Move the old pairing aside (below), then pair. |
 
 To move a damaged pairing aside and start over:
 
+Remove the number from the Nomor page first, so its link stops. Then:
+
 ```bash
-docker compose stop ingest-<id>
-docker run --rm -v wa-hub_<id>:/data alpine sh -c 'mv /data/whatsmeow.db /data/whatsmeow.db.old-$(date +%s)'
+docker run --rm -v wa-hub_app-data:/data alpine sh -c 'mv /data/<id>/whatsmeow.db /data/<id>/whatsmeow.db.old-$(date +%s)'
 ```
+
+Add the same id again with **Tambah nomor** and pair it.
 
 History comes back through the phone's first sync and the slow backfill.
 
@@ -32,11 +35,11 @@ History comes back through the phone's first sync and the slow backfill.
 
 | Symptom | Cause and fix |
 | --- | --- |
-| No heartbeat for 15 minutes | That ingest crashed or hangs. Read `docker compose logs ingest-<id>`, then restart it. |
+| No heartbeat for 15 minutes | That number's link crashed or hangs. Read `docker compose logs --tail 100 ingest` (lines carry `[<id>]`), then restart the ingest. Saving the number's policy on the Nomor page restarts only its link. |
 | Media stays downloading | The number's storage token is missing or can't write to its bucket. The ingest logs the upload's status. |
 | `/v1` or `/mcp` answers 503 | No token file. See [API](/docs/api). |
 | `/app/api` answers 503 | The `ACCESS_*` settings are missing. See [Self-hosting](/docs/self-hosting). |
-| "Ingest belum menjawab" while pairing | The ingest isn't running, or has `WA_PAIR_POLL=off`. |
+| "Ingest belum menjawab" while pairing | The `ingest` container isn't running, or has `WA_PAIR_POLL=off`. |
 | Failed events above 0 on the Status page | A message the archive couldn't apply. Its raw event is kept, so a fixed version can replay it into a fresh database. |
 
 The phone must open WhatsApp at least every 14 days, or the linked device drops.

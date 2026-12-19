@@ -23,3 +23,5 @@ Sending, the `send` scope and the rest of 0009 are unchanged.
 No chat content goes to a model provider anymore. Saved advisor threads, learned styles and MCP server entries are deleted on the first start after the upgrade and can't be brought back.
 
 The dashboard no longer ships the AI SDK, AI Elements or a markdown renderer, and the server no longer depends on the Anthropic SDK.
+
+Update (2026-12-19): accounts live in `hub.db` now (0012), so an old `accounts.json` or `accounts.added.json` is only read by `wa-hub accounts import`. The `advisor` key is still ignored there.

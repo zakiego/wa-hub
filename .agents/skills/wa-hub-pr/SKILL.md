@@ -12,14 +12,14 @@ description: Open a pull request in zakiego/wa-hub the repo's way. Branches from
 3. Run the checks from the repo root:
    ```bash
    pnpm typecheck                  # tsc over every workspace package, then gofmt and go vet
-   pnpm test                       # vitest, then go test ./... (contract goldens and compose.yaml included)
+   pnpm test                       # vitest, then go test ./... (contract goldens included)
    pnpm build                      # the dashboard and the site, then go build ./...
    bash scripts/repro.sh           # both binaries build byte-identical twice
    bash scripts/check-style.sh
    ```
 4. Changelog: if the change is user-visible, `## Unreleased` in `apps/site/content/docs/changelog.mdx` has its line (`wa-hub-changelog`), one short sentence. `node scripts/release.ts check` passes. Don't bump the version in the PR: that happens in the release PR (`wa-hub-release`).
 5. Schema changed? Follow the Migrations section of `AGENTS.md`.
-6. `accounts.json` changed? `pnpm compose` rewrote `compose.yaml` in the same commit.
+6. A Lumbung account added or removed? Its `lumbung-token-<id>` secret is listed in `compose.yaml` on both `app` and `ingest`.
 - Visible change? You have before and after screenshots.
 - No em dashes in code, comments, docs or the PR. English everywhere.
 

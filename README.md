@@ -35,7 +35,7 @@ Try the dashboard on demo data. You need Go (the version in `apps/server/go.mod`
 ```bash
 git clone https://github.com/zakiego/wa-hub && cd wa-hub
 pnpm install
-pnpm cli seed --worst     # data/vorneo/inbox.db and media: 28 chats, 2,062 messages
+pnpm cli seed --worst     # the vorneo account in data/hub.db, its inbox and media: 28 chats, 2,062 messages
 pnpm dev:server           # the app on 127.0.0.1:4829, with a dev identity
 pnpm dev                  # the dashboard on http://127.0.0.1:5829/app/
 ```
@@ -44,9 +44,9 @@ The demo data is synthetic, in the `62800000xxxx` test range. [The docs](https:/
 
 ## Configuration
 
-The dashboard adds a number: **Tambah nomor** makes the account, then the Status page pairs it. Nothing to edit and no redeploy. Those accounts go in `DATA_DIR/accounts.added.json` and keep their archive and media under `DATA_DIR/<account>/`, even with `LUMBUNG_URL` set ([ADR 0010](docs/adr/0010-accounts-added-from-the-dashboard.md)). One `ingest-added` container runs a socket for each, one process per account.
+Every account is a row in the `accounts` table of `DATA_DIR/hub.db` (ADR 0012). There's no account file. The dashboard adds one: **Tambah nomor** makes the account, then the Status page pairs it. The Nomor page removes an account (the row and its data stay, and the same id brings it back) and edits its label and policy. Nothing to edit and no redeploy, and one `ingest` container runs a socket for each, one process per account.
 
-Accounts that need their own Lumbung database and bucket live in `accounts.json`:
+An account made in the dashboard keeps its archive and media under `DATA_DIR/<account>/`, even with `LUMBUNG_URL` set, and its pairing at `DATA_DIR/<account>/whatsmeow.db`. An account that needs its own Lumbung database and bucket (the field `lumbung`) is imported from a file once:
 
 ```json
 {
@@ -60,20 +60,22 @@ Accounts that need their own Lumbung database and bucket live in `accounts.json`
 }
 ```
 
-`policy.send` is off unless set. After changing the file, run `pnpm compose` to regenerate `compose.yaml` and commit both. The list may be empty (`{"accounts": []}`) when every number comes from the dashboard.
+```bash
+docker compose exec -T app /wa-hub accounts import - < accounts.json
+docker compose exec -T app /wa-hub accounts list
+```
 
-Every variable is optional except `ACCOUNT_ID` for the ingest.
+Imported accounts are kept in Lumbung unless you pass `--local` or the entry says `"lumbung": false`. `policy.send` is off unless set. A Lumbung account also needs its `lumbung-token-<id>` secret listed in `compose.yaml` on both `app` and `ingest`.
+
+Every variable is optional. `ACCOUNT_ID` on the ingest picks one account instead of the supervisor.
 
 | Variable | Process | What |
 |---|---|---|
-| `WA_HUB_ACCOUNTS` | both | the registry file, default `./accounts.json` |
-| `WA_HUB_ADDED_ACCOUNTS` | both | the accounts added from the dashboard, default `DATA_DIR/accounts.added.json` |
-| `ACCOUNT_ID` | ingest | which account this process holds. `added` runs the supervisor for the accounts added from the dashboard |
+| `ACCOUNT_ID` | ingest | which account this process holds. Unset: the supervisor, which runs one process per account in `hub.db` |
 | `LUMBUNG_URL` | both | the storage engine's base URL. Unset: local files under `DATA_DIR/<account>/` (`inbox.db`, `media-store/`) |
 | `LUMBUNG_TOKEN_<ID>` | both | an account's Lumbung token, else the Docker secret `/run/secrets/lumbung-token-<id>` |
 | `LUMBUNG_MAX_RPS` | both | requests a second each process sends Lumbung |
-| `DATA_DIR` | both | default `/data`. The ingest keeps `whatsmeow.db` (the pairing) here, or in `DATA_DIR/<account>/` for an added account, and the app `oauth.db` and `hub.db` (API keys) |
-| `WA_PAIR_NUMBER` | ingest | digits, only while pairing. The dashboard's Status page pairs without it |
+| `DATA_DIR` | both | default `/data`. `hub.db` (the accounts and the API keys) and `oauth.db` live here, and each account's pairing (`whatsmeow.db`) and local archive in `DATA_DIR/<account>/` |
 | `WA_PAIR_POLL` | ingest | `off` stops looking for pair requests from the dashboard |
 | `WA_BACKFILL`, `WA_AVATARS`, `WA_REUPLOAD` | ingest | `off` stops that background loop |
 | `WA_SEND` | ingest | `off` stops sending queued texts, whatever the account's policy says |
@@ -102,9 +104,9 @@ MCP lists `send_message` only for a caller that may send. `POST /v1/accounts/:ac
 
 ## Deployment
 
-One `Dockerfile` builds two images: `--target app` and `--target ingest`. Both are `scratch` images with no shell. `compose.yaml` is generated from `accounts.json` (`pnpm compose`): one `app` service, one `ingest-<account>` service per account in the file, each with its own volume for the pairing, and one `ingest-added` service that runs the accounts added from the dashboard on the app's volume.
+One `Dockerfile` builds two images: `--target app` and `--target ingest`. Both are `scratch` images with no shell. `compose.yaml` is edited by hand and has two services: `app`, and `ingest`, a supervisor that runs one process per account in `hub.db`. Both mount the `app-data` volume.
 
-[`docs/deploy.md`](docs/deploy.md) is the runbook for the reference deploy: storage and tokens, secrets, the hostname and Access, the first deploy, pairing and re-pairing, backups and replay, rollback, and adding an account. [Self-hosting](https://wa-hub.zakiego.com/docs/self-hosting) in the docs has the same in general terms.
+[`docs/deploy.md`](docs/deploy.md) is the runbook for the reference deploy: storage and tokens, secrets, the hostname and Access, the first deploy, pairing and re-pairing, backups and replay, rollback, adding an account, and moving an old install to `hub.db`. [Self-hosting](https://wa-hub.zakiego.com/docs/self-hosting) in the docs has the same in general terms.
 
 ### Rules the socket keeps
 
@@ -133,19 +135,20 @@ bash scripts/repro.sh           # both binaries build byte-identical twice
 pnpm site:dev                   # the landing page and docs
 ```
 
-`pnpm cli <args>` builds `wa-hub` and runs it from the repo root, so `pnpm cli seed --account personal` adds a second account for the switcher and `pnpm cli token mint --name dev --accounts vorneo` mints a token. Run the ingest by hand only without a pair number, so it parks instead of dialing:
+`pnpm cli <args>` builds `wa-hub` and runs it from the repo root, so `pnpm cli seed --account personal` adds a second account for the switcher and `pnpm cli token mint --name dev --accounts vorneo` mints a token. Run the ingest by hand only on a seeded account, which isn't paired, so it parks instead of dialing:
 
 ```bash
-cd apps/server && ACCOUNT_ID=vorneo DATA_DIR=$(mktemp -d) WA_HUB_ACCOUNTS=../../accounts.json go run ./cmd/wa-hub-ingest
+pnpm cli seed --worst
+cd apps/server && ACCOUNT_ID=vorneo DATA_DIR=../../data go run ./cmd/wa-hub-ingest
 ```
 
 The layout:
 
 ```
-apps/server/cmd/wa-hub          serve (default), token, replay, compose, seed, healthcheck
-apps/server/cmd/wa-hub-ingest   one account per process
+apps/server/cmd/wa-hub          serve (default), token, accounts, replay, seed, healthcheck
+apps/server/cmd/wa-hub-ingest   one account per process, or the supervisor
 apps/server/internal/
-  accounts      the registry (accounts.json) and per-account policy
+  accounts      the account model: ids, fields and per-account policy
   db            SQLite file and Lumbung over libSQL HTTP; schema in internal/schema
   objects       object store: Lumbung buckets, or local files in dev
   event         the wm.* events stored raw
@@ -155,12 +158,11 @@ apps/server/internal/
   httpapi       REST and the dashboard files; tokens, access, queries, stats beside it
   mcpserver     MCP tools; internal/reader reads media for them (Workers AI)
   outbox        texts on their way out: the app queues, the ingest sends
-  hubdb         the app's own database: API keys
+  hubdb         the app's own database (hub.db): the accounts and the API keys
   oauth         OAuth 2.1 for /mcp: discovery, registration, consent page, tokens
   ingest        pace, backoff, lifecycle, media, backfill, photos, re-upload
   ingest/wasocket   the only package that imports whatsmeow's client
   guard         tests that keep every WhatsApp write but the one text send out
-  composegen    compose.yaml from accounts.json
   seed          the demo inbox
 apps/app        the dashboard (Vite, React, ui-sdk)
 apps/site       the landing page and docs (Next.js, Fumadocs)

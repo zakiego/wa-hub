@@ -3,15 +3,14 @@ title: Self-hosting
 description: Run wa-hub for real with Docker Compose, a storage server, secrets, a sign-in in front of the dashboard and your own linked numbers.
 ---
 
-A real deploy is the app container plus the ingest containers that hold the WhatsApp links, from one `compose.yaml` that wa-hub writes for you.
+A real deploy is the app container plus one ingest container that holds every WhatsApp link, from one `compose.yaml` you edit by hand.
 
 ## What runs
 
 | Service | Image | What |
 | --- | --- | --- |
 | `app` | `wa-hub:latest` | REST, MCP and the dashboard for every number. Listens on port 3000 inside the container. |
-| `ingest-<id>` | `wa-hub-ingest:latest` | One WhatsApp link per number in `accounts.json`. Its volume holds only the pairing. |
-| `ingest-added` | `wa-hub-ingest:latest` | The links of the numbers added from the dashboard, one process each. It shares the app's volume, where those numbers keep their files. |
+| `ingest` | `wa-hub-ingest:latest` | The WhatsApp links of every number, one process each, started from the accounts in `hub.db`. It shares the app's volume, where each number keeps its pairing at `/data/<id>/whatsmeow.db`. |
 
 Both images are built from the repo's `Dockerfile` (`--target app` and `--target ingest`). They're `scratch` images with no shell, so you run a subcommand instead:
 
@@ -19,17 +18,11 @@ Both images are built from the repo's `Dockerfile` (`--target app` and `--target
 docker compose run --rm --no-deps --entrypoint /wa-hub app <subcommand>
 ```
 
-## 1. List your numbers
+## 1. Plan your numbers
 
-The simplest start lists none: set `accounts.json` to `{"accounts": []}` and add every number from the dashboard after the deploy ([Accounts and policy](/docs/accounts-and-policy)). Those keep their data in the app's volume and need no storage server.
+The simplest start has none: deploy, then add every number from the dashboard ([Accounts and policy](/docs/accounts-and-policy)). Those keep their data in the app's volume and need no storage server. Accounts live in `hub.db`, so adding one never changes `compose.yaml`.
 
-A number that should live on a storage server goes in `accounts.json`. After any change to it, generate the compose file:
-
-```bash
-pnpm compose
-```
-
-For those numbers the generated file expects a [Lumbung](https://github.com/zakiego/lumbung) server on the Docker host at port 4805, with one database and one bucket per number. Create those, and one token per number with write access to just its own database and bucket.
+A number that should live on a storage server needs a [Lumbung](https://github.com/zakiego/lumbung) server on the Docker host at port 4805, with one database and one bucket for it. Create those, and a token with write access to just that database and bucket. List the token's secret in `compose.yaml` on both `app` and `ingest`, deploy, then import the account with `wa-hub accounts import`.
 
 ## 2. Secrets
 
@@ -37,7 +30,7 @@ For those numbers the generated file expects a [Lumbung](https://github.com/zaki
 
 | File | Used by | What |
 | --- | --- | --- |
-| `lumbung-token-<id>` | `app`, `ingest-<id>` | That number's storage token. |
+| `lumbung-token-<id>` | `app`, `ingest` | That number's storage token. Only for a number kept on a storage server. |
 | `tokens.json` | `app` | wa-hub's own bearer tokens, hashed. Start it as `{"tokens":[]}`. |
 
 ```bash
@@ -69,40 +62,32 @@ docker compose up -d
 docker compose ps
 ```
 
-The app's healthcheck is `/wa-hub healthcheck`, which asks `/livez`. Each ingest starts parked, because nothing is linked yet.
+The app's healthcheck is `/wa-hub healthcheck`, which asks `/livez`. The ingest starts with nothing to run until you add a number, and each number starts parked, because nothing is linked yet.
 
 ## 5. Link a number
 
 From the dashboard:
 
-1. Open `/app/<id>/status` and press **Tautkan ulang**.
+1. Add the number with **Tambah nomor** if it isn't there yet, then open `/app/<id>/status` and press **Tautkan ulang**.
 2. Type the number. `0812...`, `+62 812...` and `62812...` all work, and the form shows what it will use.
 3. Within about 5 seconds the page shows a code. On the phone, open WhatsApp, Linked devices, Link a device, Link with phone number instead, and type it.
 4. The device shows up as "Chrome (Mac OS)", and the page switches to connected.
 
-A code that runs out is replaced by itself, up to 5 times. From the shell instead, start that number's ingest with the number set, and read the code from its log:
+A code that runs out is replaced by itself, up to 5 times. Pairing only works from the dashboard.
 
-```bash
-WA_PAIR_NUMBER_<ID>=62xxxxxxxxxx docker compose up -d ingest-<id>
-docker compose logs --tail 20 ingest-<id>
-```
-
-Once linked, WhatsApp sends the first history in one go, which can take minutes to hours. Don't restart the ingest during it. If you paired from the shell, recreate the ingest without `WA_PAIR_NUMBER_<ID>` once the Status page shows history done.
+Once linked, WhatsApp sends the first history in one go, which can take minutes to hours. Don't restart the ingest during it.
 
 ## Configuration
 
-Every variable is optional except `ACCOUNT_ID` for the ingest, which compose sets.
+Every variable is optional.
 
 | Variable | Process | What |
 | --- | --- | --- |
-| `WA_HUB_ACCOUNTS` | both | The accounts file, default `./accounts.json`. |
-| `WA_HUB_ADDED_ACCOUNTS` | both | The numbers added from the dashboard, default `DATA_DIR/accounts.added.json`. |
-| `ACCOUNT_ID` | ingest | Which account this process holds. `added` runs one process per number added from the dashboard. |
+| `ACCOUNT_ID` | ingest | Which account this process holds. Unset: the supervisor, which runs one process per account in `hub.db`. |
 | `LUMBUNG_URL` | both | The storage server. Unset: plain files under `DATA_DIR/<account>/`. |
 | `LUMBUNG_TOKEN_<ID>` | both | A number's storage token, else the Docker secret `lumbung-token-<id>`. |
 | `LUMBUNG_MAX_RPS` | both | Requests a second each process sends the storage server. |
-| `DATA_DIR` | both | Default `/data`. The ingest keeps its pairing here, the app `oauth.db` and `hub.db`. |
-| `WA_PAIR_NUMBER` | ingest | Digits, only while pairing from the shell. |
+| `DATA_DIR` | both | Default `/data`. `hub.db` (the accounts and the API keys) and `oauth.db` live here, and each number's pairing in `DATA_DIR/<id>/`. |
 | `WA_PAIR_POLL` | ingest | `off` stops looking for pairing requests from the dashboard. |
 | `WA_BACKFILL`, `WA_AVATARS`, `WA_REUPLOAD` | ingest | `off` stops asking for older history, profile photos or expired media. |
 | `WA_SEND` | ingest | `off` stops sending, whatever the policy says. |
@@ -119,4 +104,4 @@ Every variable is optional except `ACCOUNT_ID` for the ingest, which compose set
 
 Pull, then `docker compose build` and `docker compose up -d`. A change that only touches the app leaves the ingest image byte for byte the same, so the WhatsApp links stay up.
 
-The app migrates each number's database on its first open after an upgrade. Take a snapshot of every database before you deploy a version with a migration: once it has run, older code refuses the newer schema, and rolling back means restoring the snapshot.
+The app migrates each number's database on its first open after an upgrade. Back up the app's volume too: `hub.db` holds your accounts. Take a snapshot of every database before you deploy a version with a migration: once it has run, older code refuses the newer schema, and rolling back means restoring the snapshot.

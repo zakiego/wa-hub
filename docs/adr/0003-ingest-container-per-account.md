@@ -19,3 +19,5 @@ A park or crash on one number never touches the other. Each socket has its own p
 Update (2026-11-18): the generator is `wa-hub compose` (`internal/composegen`), not `scripts/compose.ts`.
 
 Update (2026-12-16): an account can also be added from the dashboard. Those run as one process each under a single `ingest-added` container (0010).
+
+Update (2026-12-19): superseded by 0012. One `ingest` container runs a process per account, read from `hub.db`, and `accounts.json`, `wa-hub compose` and the generated `compose.yaml` are gone.

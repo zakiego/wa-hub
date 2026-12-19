@@ -8,7 +8,7 @@ What gets deployed (zaki-selfhost, compose project `wa-hub`, checkout `~/selfhos
 | Service | Image | What |
 |---|---|---|
 | `app` | `wa-hub:latest` (rollback `wa-hub:prev`) | REST, MCP and the dashboard for every account, on `127.0.0.1:4810` |
-| `ingest-<id>` | `wa-hub-ingest:latest` | One read-only WhatsApp socket per account, volume `wa-hub_<id>` (only `whatsmeow.db`, the pairing) |
+| `ingest` | `wa-hub-ingest:latest` | The WhatsApp sockets of every account: a supervisor that runs one read-only process per account in `hub.db` (ADR 0012). Each pairing is `/data/<id>/whatsmeow.db` in the `wa-hub_app-data` volume |
 
 Both images are `scratch`: no shell. Where an old runbook said `docker compose exec app sh`,
 run a subcommand instead:
@@ -17,8 +17,9 @@ run a subcommand instead:
 docker compose run --rm --no-deps --entrypoint /wa-hub app <subcommand>
 ```
 
-Rows and media live in Lumbung, one database and one bucket per account (ADR 0002):
-`vorneo-wa` for vorneo, `wa-personal` for personal.
+The accounts are rows in the `accounts` table of `hub.db`, in the `wa-hub_app-data` volume. There's no account file, and adding a number never changes `compose.yaml` (ADR 0012).
+
+An account kept in Lumbung has one database and one bucket (ADR 0002): `vorneo-wa` for vorneo, `wa-personal` for personal. An account made in the dashboard keeps its archive and media as files under `/data/<id>/` in the same volume.
 
 ## 1. Lumbung databases, buckets and tokens
 
@@ -50,10 +51,12 @@ secret's file is missing, and Workers AI is optional, so it's an env var instead
 
 | File | Mounted in | What |
 |---|---|---|
-| `lumbung-token-vorneo` | `app`, `ingest-vorneo` | the `wa-hub-vorneo` token from step 1 |
-| `lumbung-token-personal` | `app`, `ingest-personal` | the `wa-hub-personal` token |
+| `lumbung-token-vorneo` | `app`, `ingest` | the `wa-hub-vorneo` token from step 1 |
+| `lumbung-token-personal` | `app`, `ingest` | the `wa-hub-personal` token |
 | `tokens.json` | `app` | wa-hub's own bearer tokens, hashed (ADR 0004) |
 | `lumbung-admin-token` | none, read by `scripts/pre-deploy.sh` on the host | optional: the `wa-hub-pre-deploy` token, to prune old snapshots |
+
+A new Lumbung account adds a `lumbung-token-<id>` entry under `secrets:` in `compose.yaml`, and to the `secrets` of both `app` and `ingest`.
 
 ```bash
 mkdir -p ~/.secrets/wa-hub && chmod 700 ~/.secrets/wa-hub
@@ -159,15 +162,17 @@ the newest 3 `pre-deploy-*` snapshots per database are kept. It then
 builds both images, waits for `app` to be healthy (`/wa-hub healthcheck`, which asks
 `/livez`) and keeps `wa-hub:prev`.
 
-The first `up` also starts one ingest per account. Each one parks at once with
-`PARKED: not paired` and dials nothing until step 5 (the dashboard's Tautkan ulang, or the shell).
-It starts `ingest-added` too, which runs nothing until an account is added from the
-dashboard (runbook 10).
+The first `up` starts one `ingest`. It runs nothing until there's an account in `hub.db`,
+so a fresh install has no sockets until the first number is added from the dashboard
+(runbook 10). Each account's socket parks at once with `PARKED: not paired` and dials
+nothing until step 5 (the dashboard's Tautkan ulang).
+
+An install that still runs from `accounts.json` moves over once: runbook 11.
 
 Then:
 
 1. Add the row to zaki-selfhost's Apps table: port 4810, host `wa-hub.zakiego.com`, Go
-   app and ingest (scratch images), volumes `wa-hub_vorneo` and `wa-hub_personal`, secrets
+   app and ingest (scratch images), volume `wa-hub_app-data`, secrets
    in `~/.secrets/wa-hub`, gated auto-deploy.
 2. Add `https://wa-hub.zakiego.com/livez` to the `http` list in
    `~/.agents/skills/m4-alerts/config.default.json`.
@@ -177,7 +182,7 @@ Then:
    ```json
    "zakiego/wa-hub": {
      "app": "wa-hub",
-     "paths": ["apps/server/", "apps/app/", "Dockerfile", "compose.yaml", "accounts.json", "package.json", "pnpm-lock.yaml"],
+     "paths": ["apps/server/", "apps/app/", "Dockerfile", "compose.yaml", "package.json", "pnpm-lock.yaml"],
      "quietHours": { "tz": "Asia/Makassar", "from": 23, "to": 6 },
      "minGapMinutes": 30
    }
@@ -192,9 +197,7 @@ the ingest image doesn't change and compose leaves the sockets up.
 
 ## 5. Pair an account
 
-Only after step 7 for vorneo. Never two of our devices on one number.
-
-### From the dashboard (default)
+Never two of our devices on one number.
 
 1. Open `https://wa-hub.zakiego.com/app/<id>/status`. A parked account that a pairing fixes
    (logged out, not paired, pairing failed) shows **Tautkan ulang**.
@@ -205,55 +208,28 @@ Only after step 7 for vorneo. Never two of our devices on one number.
    countdown. On the phone: WhatsApp, Perangkat tertaut, Tautkan perangkat, Tautkan dengan
    nomor telepon, type the code. The device shows up as "Chrome (Mac OS)".
 4. A code that runs out is replaced by itself (up to 5 times), or press **Minta kode baru**.
-   **Batal** stops the pairing and parks the ingest again.
-5. The page switches to Tersambung once the phone links. Then follow step 4 and 5 of the
-   shell path below for the history sync. No recreate is needed afterwards: the number
-   lives only in the `pair_requests` row and is cleared when the request ends (paired,
-   failed, cancelled, or 10 minutes after the click).
+   **Batal** stops the pairing and parks the socket again.
+5. The page switches to Tersambung once the phone links. History sync then runs for
+   minutes to hours, and the status page shows it moving to done and media draining.
+   WhatsApp sends the initial history once. Each blob is written to `raw_events` as it
+   arrives, so a restart doesn't lose it: the next start applies what was left
+   (`[ingest] applied N events left from the last stop`). Still, don't restart the
+   container during the sync without a reason. Hold deploys that change the ingest image
+   until the status page shows history done.
 
 How it works: the app writes the request into the account's database
-(`pair_requests`, one row per account), the parked ingest polls it every 5 s, and writes
-the code back (`internal/pairing`). Only the dashboard (Cloudflare Access) can start one;
-`/v1` and `/mcp` get 404. The app refuses a number another account holds or is pairing.
-"Ingest belum menjawab" on the page means the ingest container isn't running, or runs a
-build from before this, or has `WA_PAIR_POLL=off`.
+(`pair_requests`, one row per account), the parked socket polls it every 5 s, and writes
+the code back (`internal/pairing`). The number lives only in that row and is cleared when
+the request ends (paired, failed, cancelled, or 10 minutes after the click). Only the
+dashboard (Cloudflare Access) can start one; `/v1` and `/mcp` get 404. The app refuses a
+number another account holds or is pairing. "Ingest belum menjawab" on the page means the
+`ingest` container isn't running, or has `WA_PAIR_POLL=off`.
 
-### From the shell (fallback)
+A number WhatsApp refuses ends the request at once and shows on the page. Fix it and press
+Tautkan ulang again.
 
-1. Start that account's ingest with the number from the shell, so it's never stored:
-
-   ```bash
-   cd ~/selfhost/wa-hub
-   WA_PAIR_NUMBER_PERSONAL=62xxxxxxxxxx docker compose up -d ingest-personal
-   ```
-
-2. `docker compose logs --tail 20 ingest-personal` prints
-   `[ingest] PAIRING CODE for 62…xxxx: ABCD-EFGH` (the number is masked in the log).
-3. On the phone: WhatsApp, Linked devices, Link a device, Link with phone number instead,
-   type the code. The device shows up as "Chrome (Mac OS)". The code expires in about a
-   minute; ingest asks for a new one by itself, up to 5 times, then parks.
-4. The log says `[ingest] connected as 62...`. History sync runs for minutes to hours;
-   the dashboard's status page shows it moving to done and media draining. WhatsApp sends
-   the initial history once. Each blob is written to `raw_events` as it arrives, so a
-   restart doesn't lose it: the next start applies what was left
-   (`[ingest] applied N events left from the last stop`). Still, don't restart the
-   container during the sync without a reason.
-5. Hold deploys until the status page shows history done. A deploy runs
-   `docker compose up -d` without `WA_PAIR_NUMBER_PERSONAL` in its shell, so it recreates
-   the container. Don't merge anything that triggers a deploy (the `paths` in step 4) in
-   that window.
-6. Once history is done, recreate the container without the number:
-
-   ```bash
-   docker compose up -d ingest-personal
-   ```
-
-`pairing code request failed: ... 400` means WhatsApp refused the number as written. Check
-it's digits only with the country code (`62...`, no `+`, no leading `0`), then step 1 again.
-From the dashboard the same refusal ends the request at once and shows on the page; fix
-the number and press Tautkan ulang again.
-
-The phone must open WhatsApp at least every 14 days or the linked device drops.
+The pairing is `/data/<id>/whatsmeow.db` in the `wa-hub_app-data` volume. The phone must
+open WhatsApp at least every 14 days or the linked device drops.
 
 ## 6. Re-pair after it parks
 
@@ -262,81 +238,44 @@ The status page and the log (`PARKED: <reason>`) say why. By code:
 | Code | Meaning | Do |
 |---|---|---|
 | 401 | logged out: the phone unlinked this device | **Tautkan ulang** on the status page (step 5). whatsmeow already deleted its device store, nothing to clear. |
-| 440 | replaced: another session took over | Find what else is linked as this device, then pair again from the shell (step 5). The dashboard doesn't offer it. |
-| 403, 463 | restricted or banned | Stop: `docker compose stop ingest-<id>`. Decide before re-linking. No dashboard button. |
+| 440 | replaced: another session took over | Find what else is linked as this device. The dashboard doesn't offer a re-pair here: remove the account from the Nomor page, move the device store aside (below), add the same id again and pair. |
+| 403, 463 | restricted or banned | Stop: remove the account from the Nomor page, and its socket stops within about 5 s. The data stays. Decide before adding it again. |
 | 405 | client outdated | Update whatsmeow (`go get go.mau.fi/whatsmeow@<new version>`), test, merge, deploy. The pairing survives. |
 | `not paired` | no device yet | **Tautkan ulang** (step 5). |
 | `pairing failed ...`, `pairing request expired ...`, `pairing cancelled ...` | a dashboard pairing that didn't finish | **Tautkan ulang** again. |
-| `pair request refused: the device store still holds a device` | asked to pair while whatsmeow still has a device | Move the device store aside (below), restart the container, then Tautkan ulang. |
+| `pair request refused: the device store still holds a device` | asked to pair while whatsmeow still has a device | Move the device store aside (below), then Tautkan ulang. |
 
 If the device store is damaged rather than logged out, move it aside and pair again:
 
+Remove the account from the Nomor page first, so its socket stops. Then:
+
 ```bash
-docker compose stop ingest-<id>
-docker run --rm -v wa-hub_<id>:/data alpine sh -c 'mv /data/whatsmeow.db /data/whatsmeow.db.old-$(date +%s)'
+docker run --rm -v wa-hub_app-data:/data alpine sh -c 'mv /data/<id>/whatsmeow.db /data/<id>/whatsmeow.db.old-$(date +%s)'
 ```
+
+Add the same id again with **Tambah nomor** and pair it.
 
 ## 7. The vorneo cutover
 
-A re-pair, not a volume copy: Baileys' `wa-auth/` and whatsmeow's device store are
-different formats (ADR 0007). Needs the Vorneo phone, in a quiet window.
+Done. Vorneo moved from the old Baileys app to wa-hub with a re-pair, not a volume copy:
+Baileys' `wa-auth/` and whatsmeow's device store are different formats (ADR 0007). It writes
+into the same `vorneo-wa` database, so the archive carried on, and messages dedupe on
+`(account_id, wa_message_id)`.
 
-Until then vorneo is not in `accounts.json`, on purpose: wa-hub's first open migrates a
-database to the current schema, and the old vorneo-wa containers refuse to start on a
-schema newer than theirs. So vorneo-wa keeps running untouched. Step 0 of the cutover adds
-it back, in a commit to `main` that deploys:
-
-```json
-{ "id": "vorneo", "label": "Vorneo", "database": "vorneo-wa", "bucket": "vorneo-wa" }
-```
-
-Then `pnpm compose`, and in `apps/server/internal/accounts/accounts_test.go` turn
-`TestShippedAccountsJSONParses` back to expecting vorneo.
-
-The Vorneo site reads the inbox from the old app (`vorneo-wa-api.zakiego.com`), and that
-app stops working once the migration runs. So the site's switch to wa-hub (plan phase 9,
-a PR in kalimantan-sites-group) is ready before the window and merges inside it.
-
-Before the window:
-
-- Mint the site's token: `wa-hub token mint --name vorneo-site --accounts vorneo` (add
-  `--triage` if the site writes triage state or notes). Its secret goes in a file under
-  `~/.secrets/wa-hub/`, never in the transcript.
-- The kalimantan-sites-group PR is open and green, not merged.
-- The step 0 commit is on a branch, not merged.
-
-In the window, in this order:
-
-1. `lumbung --url http://127.0.0.1:4805 snapshot create --db vorneo-wa --label before-cutover`.
-2. Stop the old ingest: `cd ~/selfhost/vorneo-wa/apps/vorneo/wa-inbox && docker compose stop ingest`.
-3. On the Vorneo phone, Linked devices: unlink the old "Chrome (Mac OS)" device. Only now
-   is the number free of our devices.
-4. Merge step 0 and deploy (`deploy.sh wa-hub`). The pre-deploy snapshot runs, the app
-   migrates `vorneo-wa` to the current schema, and `ingest-vorneo` parks as not paired.
-5. Pair `ingest-vorneo` (step 5, with `WA_PAIR_NUMBER_VORNEO`). It writes into the same
-   `vorneo-wa` database, so the archive carries on. Messages dedupe on
-   `(account_id, wa_message_id)`.
-6. Merge and deploy the kalimantan-sites-group PR, then stop the old app:
-   `docker compose stop app` in the old checkout.
-7. Check a new message lands, the backfill starts (status page), and the Vorneo admin's
-   inbox link and MCP tools answer.
-8. Keep the `vorneo-wa` containers stopped, not removed, for 7 days as the rollback. Don't
-   start its ingest again while `ingest-vorneo` is linked. A rollback after step 4 means
-   restoring the `before-cutover` snapshot, since the old code refuses the new schema.
-9. After 7 days: remove `zakiego/kalimantan-sites-group` from `webhook/apps.json` and the
-   vorneo-wa row from the Apps table, then remove vorneo-wa (zaki-selfhost, "Removing an
-   app").
-
-`ingest-vorneo` gets the new volume `wa-hub_vorneo`. Never mount `vorneo-wa_data`: it holds
-Baileys' files, owned by another uid.
+What's still true: never mount `vorneo-wa_data`, which holds Baileys' files owned by another
+uid, and never link the old app's device to the number again while wa-hub's is linked. Once
+the seven day rollback window is over, remove `zakiego/kalimantan-sites-group` from
+`webhook/apps.json` and the vorneo-wa row from the Apps table, then remove vorneo-wa
+(zaki-selfhost, "Removing an app"), if that hasn't happened yet.
 
 ## 8. Backups and replay
 
 The archive is in Lumbung, so Lumbung's nightly backup covers it, and every deploy takes a
-snapshot per account in `accounts.json` first when it brings a new migration. Accounts added
-from the dashboard are files in the `wa-hub_app-data` volume (`/data/<id>/`), so neither
-covers them: back that volume up, and copy `/data/<id>/inbox.db` before a deploy that brings
-a migration. Take a Lumbung snapshot by hand before a risky change:
+snapshot per Lumbung account in `hub.db` first when it brings a new migration. Everything
+else is in the `wa-hub_app-data` volume: `hub.db` (the accounts and the API keys), `oauth.db`,
+every pairing and the local archives of accounts made in the dashboard (`/data/<id>/`).
+Lumbung's backup doesn't cover that volume, so back it up, and copy `/data/<id>/inbox.db`
+before a deploy that brings a migration. Take a Lumbung snapshot by hand before a risky change:
 
 ```bash
 lumbung --url http://127.0.0.1:4805 snapshot create --db vorneo-wa --label before-<what>
@@ -369,8 +308,9 @@ docker compose run --rm --no-deps --entrypoint /wa-hub -e ACCOUNT_ID=vorneo app 
 docker compose run --rm --no-deps --entrypoint /wa-hub -e ACCOUNT_ID=vorneo app renormalize lumbung:main --apply
 ```
 
-The pairing lives only in the account's volume. After losing it, pair again (step 5);
-history comes back through the phone's sync and the paced backfill.
+The pairing lives only in `/data/<id>/whatsmeow.db` in the `wa-hub_app-data` volume. After
+losing it, pair again (step 5); history comes back through the phone's sync and the paced
+backfill.
 
 ## 9. Rollback
 
@@ -395,45 +335,114 @@ before you promote it.
 
 1. Press **Tambah nomor**, give it a label, and save. The account exists at once, with media
    on demand (video skipped), groups on and sending on.
-2. Pair it on its Status page (step 5). `ingest-added` starts its socket within about 5
-   seconds of the save, and takes the pairing request when it parks.
+2. Pair it on its Status page (step 5). The `ingest` supervisor starts its socket within
+   about 5 seconds of the save, and takes the pairing request when it parks.
 
-Nothing to commit, no secret and no deploy. The account goes in
-`/data/accounts.added.json` in the `wa-hub_app-data` volume, and its archive, media and
-pairing in `/data/<id>/` beside it, not in Lumbung (ADR 0010). Its socket runs as a child
-process of `ingest-added`, so its log lines carry `[<id>]`:
+Nothing to commit, no secret and no deploy. The account is a row in `hub.db`, and its
+archive, media and pairing are files in `/data/<id>/` in the `wa-hub_app-data` volume, not
+in Lumbung. Its socket is a child process of `ingest`, so its log lines carry `[<id>]`:
 
 ```bash
-docker compose logs --tail 100 ingest-added
+docker compose logs --tail 100 ingest
 ```
 
-Removing it from the dashboard stops its socket within about 5 seconds and keeps
-`/data/<id>/`. Adding the same id again brings it back, pairing included. Accounts in
-`accounts.json` can't be removed from the dashboard.
+The Nomor page also edits an account's label and its whole policy (media, skipped kinds,
+groups, quiet hours, sending). A change restarts only that number's socket. It never changes
+where the archive lives.
 
-### In accounts.json, for an account that needs Lumbung
+Removing an account from the Nomor page stops its socket within about 5 seconds and keeps
+the row and `/data/<id>/`. Adding the same id again brings it back, pairing included.
 
-1. Add it to `accounts.json` (id, label, and `database`/`bucket` if not `wa-<id>`).
-2. `pnpm compose` and commit `accounts.json` and `compose.yaml` together.
-   `pnpm test` fails if `compose.yaml` is stale.
-3. On the mini: step 1 (database, bucket, token) and step 2 (its `lumbung-token-<id>`).
-4. Deploy, then pair it (step 5).
+### For an account that needs Lumbung
 
-An id can't be in both files: the app and every ingest refuse to start.
+Use this when something else reads the archive straight from Lumbung. The page can't move a
+dashboard account there later.
+
+1. On the mini: step 1 (database, bucket, token) and step 2 (its `lumbung-token-<id>` file).
+2. Add the secret to `compose.yaml`: under `secrets:`, and in the `secrets` of `app` and
+   `ingest`. Commit it.
+3. Deploy (`deploy.sh wa-hub`).
+4. Import a one-entry file. It's kept in Lumbung, with database and bucket `wa-<id>` unless
+   the entry names others:
+
+   ```bash
+   cd ~/selfhost/wa-hub
+   echo '{"accounts":[{"id":"shop","label":"Shop"}]}' | docker compose exec -T app /wa-hub accounts import -
+   docker compose exec -T app /wa-hub accounts list
+   ```
+
+5. Pair it (step 5).
+
+`wa-hub accounts import --local` keeps the imported accounts in local files instead.
+
+## 11. Moving from accounts.json to hub.db (ADR 0012, one time)
+
+For the install that still runs `ingest-legacy`, `ingest-personal`, `ingest-vorneo` and
+`ingest-added`. Each account's pairing moves from its own volume into `wa-hub_app-data`, so
+no phone needs to re-link. Expect a few minutes with no sockets.
+
+1. Before merging or deploying, save the old file from the running app and stop the old
+   supervisor:
+
+   ```bash
+   cd ~/selfhost/wa-hub
+   docker compose cp app:/accounts.json ~/wa-hub-accounts.json
+   docker compose stop ingest-added
+   ```
+
+2. Deploy as usual. `scripts/pre-deploy.sh` reads the old image's `/accounts.json` on this
+   first deploy, because the old app has no `accounts` command. The old `ingest-legacy`,
+   `ingest-personal` and `ingest-vorneo` keep running as orphans meanwhile. The new app
+   moves `accounts.added.json` into `hub.db` at boot and renames it `accounts.added.json.imported`.
+3. For each id in `legacy`, `personal` and `vorneo`, stop its old container and copy its
+   pairing into the new volume. The new `compose.yaml` no longer names those services, so
+   stop the container by its name:
+
+   ```bash
+   docker stop wa-hub-ingest-<id>-1
+   docker run --rm -v wa-hub_<id>:/from:ro -v wa-hub_app-data:/to alpine \
+     sh -c 'mkdir -p /to/<id> && cp -a /from/whatsmeow.db* /to/<id>/ && chown -R 65532:65532 /to/<id>'
+   ```
+
+4. Import the saved file. The accounts are kept in Lumbung, as before:
+
+   ```bash
+   docker compose exec -T app /wa-hub accounts import - < ~/wa-hub-accounts.json
+   ```
+
+   The `ingest` supervisor starts their sockets within 5 seconds. Check:
+
+   ```bash
+   docker compose logs --tail 50 ingest
+   ```
+
+   Each account's lines carry its `[<id>]` prefix. The Nomor page should show all three as
+   Tersambung, with no Tautkan button.
+5. Drop the old containers:
+
+   ```bash
+   docker compose up -d --remove-orphans
+   ```
+
+   Keep the old volumes for a week as the rollback, then remove them:
+
+   ```bash
+   docker volume rm wa-hub_legacy wa-hub_personal wa-hub_vorneo
+   ```
 
 ## Everyday
 
 ```bash
 cd ~/selfhost/wa-hub
 docker compose ps
-docker compose logs --tail 100 ingest-vorneo   # or app; never -f in an agent shell
+docker compose logs --tail 100 ingest          # or app; never -f in an agent shell
 docker compose restart app                     # the API; the sockets stay up
 ```
 
 | Symptom | Cause and fix |
 |---|---|
 | Status: parked, needs re-pairing | Runbook 6. |
-| Status: no heartbeat for 15 minutes | That ingest crashed or hangs. `docker compose logs ingest-<id>`, then `docker compose restart ingest-<id>`. |
+| Status: no heartbeat for 15 minutes | That account's socket crashed or hangs. `docker compose logs --tail 100 ingest` (lines carry `[<id>]`), then `docker compose restart ingest`, which restarts every socket. Saving the account's policy on the Nomor page restarts only its socket. |
 | Media stays downloading | The account's Lumbung token is missing or lacks the bucket grant. The ingest logs the object PUT's status. |
 | Everything fails, logs show `connection refused` on `host.docker.internal:4805` | Lumbung is down. `docker compose ps` in `~/selfhost/lumbung`. |
 | `/v1` answers 503 | `tokens.json` is missing or unreadable. Step 2. |
