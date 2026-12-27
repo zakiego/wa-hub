@@ -7,6 +7,8 @@
 //	/v1/...       a wa-hub bearer token (internal/tokens), scoped to accounts
 //	/api/v1/changes  the same tokens: the changes feed Recall pulls (changes.go)
 //	/mcp          MCP over streamable HTTP, the same tokens (internal/mcpserver)
+//	GET /v1/media-link?t=...  one attachment, for whoever holds a link from MCP's
+//	              get_media_link: no bearer, one download, 10 minutes (internal/medialink)
 //	/app/api/...  the same routes for the dashboard, behind Cloudflare Access
 //	/.well-known/oauth-*, /oauth/*, /app/oauth/authorize
 //	              OAuth for /mcp when Options.OAuth is set (internal/oauth)
@@ -53,6 +55,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -67,6 +70,7 @@ import (
 	"github.com/zakiego/wa-hub/internal/hubdb"
 	"github.com/zakiego/wa-hub/internal/jsstr"
 	"github.com/zakiego/wa-hub/internal/mcpserver"
+	"github.com/zakiego/wa-hub/internal/medialink"
 	"github.com/zakiego/wa-hub/internal/oauth"
 	"github.com/zakiego/wa-hub/internal/objects"
 	"github.com/zakiego/wa-hub/internal/outbox"
@@ -150,6 +154,8 @@ type app struct {
 	tokens tokens.Source
 	// mcpTokens is those plus OAuth's, for /mcp.
 	mcpTokens tokens.Source
+	// links are the download links get_media_link made and nobody used yet.
+	links medialink.Store
 }
 
 // New builds the handler. It fails when Access and DevIdentity are both set.
@@ -167,7 +173,10 @@ func New(o Options) (http.Handler, error) {
 		o.Set = NewAccountSet(o.Accounts)
 	}
 	a := &app{o: o, set: o.Set}
-	a.mcp = mcpserver.Handler(mcpserver.Options{List: a.set.mcpAccounts, Reader: o.Reader, Now: o.Now})
+	a.mcp = mcpserver.Handler(mcpserver.Options{
+		List: a.set.mcpAccounts, Reader: o.Reader, Now: o.Now, Links: &a.links,
+		Origin: func(r *http.Request) string { return oauth.Origin(o.PublicURL, r) },
+	})
 	a.tokens = o.Tokens
 	if o.Hub != nil {
 		a.tokens = tokens.Multi(o.Tokens, o.Hub)
@@ -442,6 +451,8 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) error {
 		}))(w, r)
 	case path == "/api/v1/changes":
 		return a.logged(a.bearer(a.tokens, false, a.changes))(w, r)
+	case path == medialink.Path && r.Method == http.MethodGet:
+		return a.logged(a.mediaLink)(w, r)
 	case strings.HasPrefix(path, "/v1/"):
 		rest := strings.TrimPrefix(path, "/v1")
 		return a.logged(a.bearer(a.tokens, false, func(w http.ResponseWriter, r *http.Request) error { return a.api(w, r, rest) }))(w, r)
@@ -1065,5 +1076,46 @@ func (a *app) media(w http.ResponseWriter, r *http.Request, c *AccountCtx, rest 
 			return nil
 		}
 	}
+	return nil
+}
+
+// mediaLink serves the attachment behind a link get_media_link made. The
+// token is the whole credential, so every refusal reads the same, and it is
+// used up before the bucket is asked: a second try needs a new link.
+func (a *app) mediaLink(w http.ResponseWriter, r *http.Request) error {
+	h := w.Header()
+	h.Set("cache-control", "private, no-store")
+	h.Set("referrer-policy", "no-referrer")
+	h.Set("x-content-type-options", "nosniff")
+	h.Set("x-robots-tag", "noindex")
+	token, _ := query(r, "t")
+	l, ok := a.links.Take(token, a.now())
+	if !ok {
+		return fail(w, http.StatusNotFound, "this link is used, expired or unknown")
+	}
+	// An account removed since takes its links with it.
+	c := a.set.Get(l.Account)
+	if c == nil || c.Objects == nil {
+		return fail(w, http.StatusNotFound, "this link is used, expired or unknown")
+	}
+	res, err := c.Objects.Get(r.Context(), l.Key, objects.GetOptions{})
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.Status != http.StatusOK {
+		a.o.Log(fmt.Sprintf("[api] media link %s %s: store answered %d", l.Account, l.Key, res.Status))
+		return fail(w, http.StatusBadGateway, "the object store failed")
+	}
+	if v := res.Header.Get("content-length"); v != "" {
+		h.Set("content-length", v)
+	}
+	// Always a download: a page or an SVG someone sent must not run here.
+	h.Set("content-type", l.Mime)
+	h.Set("content-security-policy", "sandbox")
+	h.Set("content-disposition", mime.FormatMediaType("attachment", map[string]string{"filename": l.Name}))
+	w.WriteHeader(http.StatusOK)
+	// The status is out: a client that leaves mid-stream is not our error.
+	io.Copy(w, res.Body)
 	return nil
 }

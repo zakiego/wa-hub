@@ -20,14 +20,17 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zakiego/wa-hub/internal/accounts"
 	"github.com/zakiego/wa-hub/internal/db"
+	"github.com/zakiego/wa-hub/internal/medialink"
 	"github.com/zakiego/wa-hub/internal/objects"
 	"github.com/zakiego/wa-hub/internal/outbox"
 	"github.com/zakiego/wa-hub/internal/queries"
@@ -52,6 +55,10 @@ type Options struct {
 	// Reader reads documents and voice notes for get_media; nil serves
 	// images and text only.
 	Reader reader.Reader
+	// Links keeps the download links get_media_link makes; the app serves
+	// them at medialink.Path, on the origin Origin gives for a request.
+	Links  *medialink.Store
+	Origin func(*http.Request) string
 	Now    func() int64
 }
 
@@ -59,7 +66,7 @@ type Options struct {
 // context (tokens.WithPrincipal). A server is built per request for it.
 func Handler(o Options) http.Handler {
 	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		return newServer(o, tokens.PrincipalFrom(r.Context()))
+		return newServer(o, tokens.PrincipalFrom(r.Context()), o.Origin(r))
 	}, &mcp.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: true,
@@ -83,13 +90,15 @@ type server struct {
 	o    Options
 	p    *tokens.Principal
 	byID map[string]*Account
+	// origin is where the caller reached wa-hub, for the links it gets.
+	origin string
 }
 
-func newServer(o Options, p *tokens.Principal) *mcp.Server {
+func newServer(o Options, p *tokens.Principal, origin string) *mcp.Server {
 	if o.List != nil {
 		o.Accounts = o.List()
 	}
-	s := &server{o: o, p: p, byID: map[string]*Account{}}
+	s := &server{o: o, p: p, byID: map[string]*Account{}, origin: origin}
 	for i := range o.Accounts {
 		s.byID[o.Accounts[i].Account.ID] = &o.Accounts[i]
 	}
@@ -210,7 +219,7 @@ func (s *server) readTools() []tool {
 		},
 		{
 			name: "get_chat", title: "Read a chat", idempotent: true,
-			desc: "Messages in one chat, oldest first, ending at the newest unless `before` (a message id: older page) or `around` (a message id from search_messages: the page around it) is given. Each line starts with [<message id>]. A reply ends with (replying to [<message id>] ...), the message it quotes: pass that id as `around` to read it in context. Attachments show their status; a stored or deferred one can be opened with get_media. Also lists the chat's notes and external refs.",
+			desc: "Messages in one chat, oldest first, ending at the newest unless `before` (a message id: older page) or `around` (a message id from search_messages: the page around it) is given. Each line starts with [<message id>]. A reply ends with (replying to [<message id>] ...), the message it quotes: pass that id as `around` to read it in context. Attachments show their status; a stored or deferred one can be opened with get_media, or downloaded as it is with get_media_link. Also lists the chat's notes and external refs.",
 			params: []param{
 				accountParam,
 				{name: "chat_id", kind: "integer", positive: true, desc: "The [chat <id>] from list_chats or search_messages"},
@@ -238,6 +247,15 @@ func (s *server) readTools() []tool {
 				{name: "message_id", kind: "integer", positive: true, desc: "The [<message id>] of a message with an attachment, from get_chat"},
 			},
 			run: s.getMedia,
+		},
+		{
+			name: "get_media_link", title: "Link to download an attachment", idempotent: false,
+			desc: "A link that downloads one message's attachment as the original file, whatever its type or size: for saving it, or for handing it to another tool that imports a file from a URL. Use get_media to read an attachment instead. The link needs no login, works for one download within 10 minutes, and then stops, so make it right before it is used and never post it anywhere. Answers {url, expiresAt, name, mime, bytes}, as text and as structuredContent. When the file isn't downloaded yet, this asks for it and fails: try again in about a minute.",
+			params: []param{
+				accountParam,
+				{name: "message_id", kind: "integer", positive: true, desc: "The [<message id>] of a message with an attachment, from get_chat"},
+			},
+			run: s.getMediaLink,
 		},
 		{
 			name: "get_stats", title: "Account stats", idempotent: true,
@@ -489,11 +507,23 @@ func (s *server) search(ctx context.Context, args map[string]any) (*mcp.CallTool
 	})), nil
 }
 
-func (s *server) getMedia(ctx context.Context, args map[string]any) (*mcp.CallToolResult, error) {
+// attachment is one message's file, as get_media and get_media_link find it.
+type attachment struct {
+	a *Account
+	// header says who sent it, where, when and what it is.
+	header string
+	row    db.Row
+	key    string
+	// missing says why there is no file to open yet, or ever. "" when key is set.
+	missing string
+}
+
+// attachment looks up the file on args' message, and asks for a deferred one.
+func (s *server) attachment(ctx context.Context, args map[string]any) (*attachment, *mcp.CallToolResult, error) {
 	account := str(args, "account")
 	a, bad := s.open(account)
 	if bad != nil {
-		return bad, nil
+		return nil, bad, nil
 	}
 	zone := a.Account.Policy.Timezone
 	messageID := integer(args, "message_id")
@@ -501,14 +531,14 @@ func (s *server) getMedia(ctx context.Context, args map[string]any) (*mcp.CallTo
              md.voice_note, md.status, md.object_key
            FROM messages m LEFT JOIN media md ON md.message_id = m.id WHERE m.id = ? AND m.account_id = ?`, messageID, a.Account.ID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if row == nil {
-		return failResult(fmt.Sprintf("No message %d in %s. get_chat lists message ids.", messageID, account)), nil
+		return nil, failResult(fmt.Sprintf("No message %d in %s. get_chat lists message ids.", messageID, account)), nil
 	}
 	chat, err := queries.GetChat(ctx, a.DB, a.Account.ID, db.Int(row, "chat_id"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	chatName := "?"
 	if chat != nil {
@@ -540,27 +570,45 @@ func (s *server) getMedia(ctx context.Context, args map[string]any) (*mcp.CallTo
 	if mime != "" {
 		header += ", " + BaseMime(mime)
 	}
-	say := func(body string) *mcp.CallToolResult { return textResult(header + "\n\n" + body) }
+	f := &attachment{a: a, header: header, row: row}
 	if row["md_id"] == nil {
-		return say("This message has no attachment."), nil
+		f.missing = "This message has no attachment."
+		return f, nil, nil
 	}
 	st := db.Str(row, "status")
 	if st == "deferred" || st == "pending" || st == "expired" {
 		if st == "deferred" {
 			if _, _, err := queries.RequestMedia(ctx, a.DB, db.Int(row, "md_id")); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		why := "asked for it now"
 		if st == "expired" {
 			why = "waiting for the phone to re-upload it"
 		}
-		return say("The file isn't downloaded yet (" + why + "). Try again in about a minute."), nil
+		f.missing = "The file isn't downloaded yet (" + why + "). Try again in about a minute."
+		return f, nil, nil
 	}
-	key := db.Str(row, "object_key")
-	if st != "stored" || key == "" {
-		return say("The file wasn't kept (status: " + st + "), so it can't be opened."), nil
+	f.key = db.Str(row, "object_key")
+	if st != "stored" || f.key == "" {
+		f.missing = "The file wasn't kept (status: " + st + "), so it can't be opened."
+		return f, nil, nil
 	}
+	return f, nil, nil
+}
+
+func (s *server) getMedia(ctx context.Context, args map[string]any) (*mcp.CallToolResult, error) {
+	f, bad, err := s.attachment(ctx, args)
+	if f == nil {
+		return bad, err
+	}
+	say := func(body string) *mcp.CallToolResult { return textResult(f.header + "\n\n" + body) }
+	if f.missing != "" {
+		return say(f.missing), nil
+	}
+	a, row, key, header := f.a, f.row, f.key, f.header
+	account, messageID := a.Account.ID, integer(args, "message_id")
+	mime := db.Str(row, "mime")
 	plan := MediaPlan(mime)
 	if plan == PlanNone {
 		return say("This kind of file can't be read through a tool. Open it in the wa-hub dashboard."), nil
@@ -638,6 +686,47 @@ func (s *server) getMedia(ctx context.Context, args map[string]any) (*mcp.CallTo
 		return say("No speech to transcribe."), nil
 	}
 	return say("Transcript (automatic, may be wrong):\n" + ClipText(transcript)), nil
+}
+
+// getMediaLink hands the file over as a link rather than as bytes: a tool
+// result can't carry megabytes, and what comes next is often another server
+// fetching it.
+func (s *server) getMediaLink(ctx context.Context, args map[string]any) (*mcp.CallToolResult, error) {
+	f, bad, err := s.attachment(ctx, args)
+	if f == nil {
+		return bad, err
+	}
+	// An error, unlike get_media's: a script goes on to use the url.
+	if f.missing != "" {
+		return failResult(f.missing), nil
+	}
+	if f.a.Objects == nil {
+		return failResult("The object store is not configured on this wa-hub."), nil
+	}
+	mime := BaseMime(db.Str(f.row, "mime"))
+	if mime == "" {
+		mime = "application/octet-stream"
+	}
+	name := path.Base(strings.ReplaceAll(db.Str(f.row, "filename"), `\`, "/"))
+	if name == "." || name == "/" {
+		name = fmt.Sprintf("%s-%d%s", db.Str(f.row, "kind"), integer(args, "message_id"), extensions[mime])
+	}
+	token, expires, err := s.o.Links.Mint(medialink.Link{Account: f.a.Account.ID, Key: f.key, Name: name, Mime: mime}, s.now())
+	if err != nil {
+		return failResult(err.Error()), nil
+	}
+	url := s.origin + medialink.Path + "?t=" + token
+	at := time.UnixMilli(expires).UTC().Format(time.RFC3339)
+	r := textResult(fmt.Sprintf("%s\n\nDownload (once, until %s): %s", f.header, at, url))
+	r.StructuredContent = map[string]any{"url": url, "expiresAt": at, "name": name, "mime": mime, "bytes": f.row["bytes"]}
+	return r, nil
+}
+
+// extensions name a file WhatsApp sent without a name: a photo, a voice
+// note or a video never has one.
+var extensions = map[string]string{
+	"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
+	"video/mp4": ".mp4", "audio/ogg": ".ogg", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "application/pdf": ".pdf",
 }
 
 func (s *server) getStats(ctx context.Context, args map[string]any) (*mcp.CallToolResult, error) {

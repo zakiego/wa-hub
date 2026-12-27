@@ -164,8 +164,9 @@ func TestMCPNeedsAToken(t *testing.T) {
 	}
 }
 
-// Node (mcp.test.ts): "offers the six read-only tools, each marked read-only".
-func TestMCPOffersSixReadOnlyTools(t *testing.T) {
+// Node (mcp.test.ts): "offers the six read-only tools, each marked read-only",
+// and get_media_link since.
+func TestMCPOffersOnlyReadOnlyTools(t *testing.T) {
 	h := newMCPHub(t, nil)
 	s := h.connect(h.all)
 	list, err := s.ListTools(context.Background(), nil)
@@ -178,7 +179,7 @@ func TestMCPOffersSixReadOnlyTools(t *testing.T) {
 		if !tl.Annotations.ReadOnlyHint || tl.Annotations.DestructiveHint == nil || *tl.Annotations.DestructiveHint {
 			t.Errorf("%s: not marked read-only", tl.Name)
 		}
-		if tl.Annotations.IdempotentHint != (tl.Name != "get_media") || tl.Annotations.OpenWorldHint == nil || *tl.Annotations.OpenWorldHint {
+		if tl.Annotations.IdempotentHint == strings.HasPrefix(tl.Name, "get_media") || tl.Annotations.OpenWorldHint == nil || *tl.Annotations.OpenWorldHint {
 			t.Errorf("%s: idempotent or open world", tl.Name)
 		}
 		sch := tl.InputSchema.(map[string]any)
@@ -193,7 +194,7 @@ func TestMCPOffersSixReadOnlyTools(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want(t, "names", strings.Join(names, ","), "get_chat,get_media,get_stats,list_accounts,list_chats,search_messages")
+	want(t, "names", strings.Join(names, ","), "get_chat,get_media,get_media_link,get_stats,list_accounts,list_chats,search_messages")
 	r := callTool(t, s, "list_chats", map[string]any{"account": "vorneo", "extra": 1})
 	if !r.IsError {
 		t.Fatal("an unknown argument is refused")
@@ -220,6 +221,7 @@ func TestMCPVorneoTokenSeesOnlyVorneo(t *testing.T) {
 		{"get_chat", map[string]any{"account": "personal", "chat_id": 1}},
 		{"search_messages", map[string]any{"account": "personal", "query": "rahasia"}},
 		{"get_media", map[string]any{"account": "personal", "message_id": 1}},
+		{"get_media_link", map[string]any{"account": "personal", "message_id": 1}},
 		{"get_stats", map[string]any{"account": "personal"}},
 	} {
 		r := callTool(t, s, c.tool, c.args)

@@ -42,9 +42,12 @@ Authorization: Bearer <token>
 | `get_chat` | Messages in one chat, with notes and refs. A reply line names the message it quotes by id. |
 | `search_messages` | Full-text search over an account's messages. |
 | `get_media` | One message's attachment: an image as an image, a text file as text. |
+| `get_media_link` | A link that downloads one attachment as the original file. |
 | `get_stats` | Messages in and out per day, new chats and median first-response time in business hours. |
 | `send_message` | Send one plain text. Listed only for a caller with `send` on an account with `policy.send`. |
 
 Every tool but `send_message` is marked read-only. A caller without the `send` scope doesn't see `send_message` at all.
 
 `get_media` reads documents as text and voice notes as transcripts when `CF_AI_ACCOUNT_ID` and `CF_AI_TOKEN` are set (Cloudflare Workers AI). Transcripts also need the account's `transcription` language. Without those, it returns images and text files only. On an account with `media: "on-demand"`, the first call asks for the file and says to try again in about a minute.
+
+`get_media_link` is for the file itself, whatever its type or size: to save it, or to hand it to another service that imports from a URL. The link needs no login, works for one download, and stops after 10 minutes or when the app restarts. Anyone holding it can use it, so make it right before you need it. It follows the same account limits as every other tool.

@@ -157,6 +157,7 @@ apps/server/internal/
   replay        rebuild an archive from raw_events
   httpapi       REST and the dashboard files; tokens, access, queries, stats beside it
   mcpserver     MCP tools; internal/reader reads media for them (Workers AI)
+  medialink     one-time download links for MCP's get_media_link, in memory
   outbox        texts on their way out: the app queues, the ingest sends
   hubdb         the app's own database (hub.db): the accounts and the API keys
   oauth         OAuth 2.1 for /mcp: discovery, registration, consent page, tokens
