@@ -95,9 +95,12 @@ func (s *Server) accounts() []Account {
 }
 
 // Base is the origin clients see.
-func (s *Server) Base(r *http.Request) string {
-	if s.o.PublicURL != "" {
-		return s.o.PublicURL
+func (s *Server) Base(r *http.Request) string { return Origin(s.o.PublicURL, r) }
+
+// Origin is publicURL, or the origin r came in on when that is empty.
+func Origin(publicURL string, r *http.Request) string {
+	if publicURL != "" {
+		return strings.TrimRight(publicURL, "/")
 	}
 	proto := "http"
 	if r.TLS != nil {

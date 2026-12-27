@@ -191,7 +191,7 @@ func TestMCPSendsOnlyWithTheSendScope(t *testing.T) {
 		}
 		return out
 	}
-	if got := names(h.all); len(got) != 6 || strings.Contains(strings.Join(got, " "), "send_message") {
+	if got := names(h.all); len(got) != 7 || strings.Contains(strings.Join(got, " "), "send_message") {
 		t.Fatalf("a read token sees %v", got)
 	}
 	// Called anyway, by name: there is no such tool for this caller.
