@@ -21,7 +21,7 @@ COPY apps/app ./apps/app
 RUN pnpm --filter @wa-hub/app build
 
 # Both binaries. The tag is the go line in apps/server/go.mod, so no toolchain download.
-FROM golang:1.27.4-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 COPY apps/server/go.mod apps/server/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
